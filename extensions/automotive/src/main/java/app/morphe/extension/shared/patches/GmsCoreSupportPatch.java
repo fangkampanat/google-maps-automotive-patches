@@ -113,7 +113,7 @@ public class GmsCoreSupportPatch {
         return UiDensityPatch.isThai(context) ? thai : english;
     }
 
-    /** MicroG-RE's package on the battery whitelist, the command of the README's install step 1. */
+    /** MicroG-RE's package on the battery whitelist: the command Do it now runs, shown when the car's ADB is closed. */
     private static final String WHITELIST_COMMAND = "adb shell dumpsys deviceidle whitelist +" + GMS_CORE_PACKAGE_NAME;
 
     private static void showBatteryOptimizationDialog(Activity context,
@@ -125,18 +125,19 @@ public class GmsCoreSupportPatch {
     }
 
     // The BYD battery dialog. With the car's own ADB answering: "Do it now" runs the command there (CarAdb), "Later"
-    // closes; without it: the command and OK, as before.
-    private static void showBydBatteryDialog(Activity context, String message, boolean carAdb) {
+    // closes; the command shows only if Do it now fails. Without it: the command and OK.
+    private static void showBydBatteryDialog(Activity context, String reason, boolean carAdb) {
         if (context.isFinishing() || context.isDestroyed()) return;
         if (!carAdb) {
+            String message = reason + text(context,
+                    " บน BYD DiLink ตั้งจากหน้าจอไม่ได้ ให้สั่งครั้งเดียวผ่าน ADB:",
+                    " BYD DiLink has no screen for this. Run once over ADB:") + "\n" + WHITELIST_COMMAND;
             showBatteryOptimizationDialog(context, message, text(context, "ตกลง", "OK"), (dialog, id) -> { });
             return;
         }
-        String withButton = message + "\n\n" + text(context,
-                "หรือกด ทำให้เลย เมื่อ Android ถามเรื่องการแก้ไขข้อบกพร่องผ่าน USB ให้ติ๊ก อนุญาตเสมอ แล้วกด อนุญาต"
-                        + " Maps จะสั่งคำสั่งนี้ผ่าน ADB ของรถเอง",
-                "Or tap Do it now. When Android asks \"Allow USB debugging?\", tick \"Always allow\" and tap Allow."
-                        + " Maps then runs this command through the car's own ADB.");
+        String withButton = reason + "\n\n" + text(context,
+                "กด ทำให้เลย เมื่อ Android ถามเรื่องการแก้ไขข้อบกพร่องผ่าน USB ให้ติ๊ก อนุญาตเสมอ แล้วกด อนุญาต",
+                "Tap Do it now. When Android asks \"Allow USB debugging?\", tick \"Always allow\" and tap Allow.");
         Utils.runOnMainThreadDelayed(() -> {
             // Maps Car's Material 3 dialog: Later beside Do it now.
             Dialog dialog = new M3.Builder(context)
@@ -226,30 +227,24 @@ public class GmsCoreSupportPatch {
                 Logger.printInfo(() -> "GmsCore is not whitelisted from battery optimizations");
 
                 if (SharedSettings.GMS_CORE_BATTERY_OPTIMIZATION_DIALOG.get()) {
-                    boolean byd = BydBatteryPatch.isByd();
-                    String message = (byd
-                            ? text(context,
-                            "MicroG-RE ยังไม่อยู่ใน whitelist แบต ตำแหน่งอาจหยุดอัปเดตและ Send to car อาจไม่ทำงาน"
-                                    + " บน BYD DiLink ตั้งจากหน้าจอไม่ได้ ให้สั่งครั้งเดียวผ่าน ADB (ขั้นตอนติดตั้งข้อ 1):",
+                    String reason = text(context,
+                            "MicroG-RE ยังไม่อยู่ใน whitelist แบต ตำแหน่งอาจหยุดอัปเดตและ Send to car อาจไม่ทำงาน",
                             "MicroG-RE is not on the battery whitelist, so location can stop updating and Send to car may"
-                                    + " not work. BYD DiLink has no screen for this. Run once over ADB (Install step 1):")
-                            : text(context,
-                            "MicroG-RE ยังไม่อยู่ใน whitelist แบต ตำแหน่งอาจหยุดอัปเดตและ Send to car อาจไม่ทำงาน"
-                                    + " กด เปิดหน้าตั้งค่า แล้วอนุญาต หรือสั่งครั้งเดียวผ่าน ADB (ขั้นตอนติดตั้งข้อ 1):",
-                            "MicroG-RE is not on the battery whitelist, so location can stop updating and Send to car may"
-                                    + " not work. Tap Open settings and allow it, or run once over ADB (Install step 1):"))
-                            + "\n" + WHITELIST_COMMAND;
+                                    + " not work.");
                     // On a BYD the system's dialog opens but does not whitelist MicroG-RE (DiLink 3): only the ADB
                     // command does. When the car's own ADB answers (owners turn on its wireless ADB to install), the
-                    // dialog offers to run it there; otherwise the button only closes. Other cars get the system's
-                    // dialog and the command.
-                    if (byd) {
+                    // dialog offers to run it there; otherwise it shows the command and the button only closes. Other
+                    // cars get the system's dialog and the command.
+                    if (BydBatteryPatch.isByd()) {
                         Utils.runOnBackgroundThread(() -> {
                             boolean carAdb = CarAdb.portOpen();
                             Logger.printInfo(() -> "Car's ADB on port 5555: " + (carAdb ? "answers" : "closed"));
-                            Utils.runOnMainThread(() -> showBydBatteryDialog(context, message, carAdb));
+                            Utils.runOnMainThread(() -> showBydBatteryDialog(context, reason, carAdb));
                         });
                     } else {
+                        String message = reason + text(context,
+                                " กด เปิดหน้าตั้งค่า แล้วอนุญาต หรือสั่งครั้งเดียวผ่าน ADB:",
+                                " Tap Open settings and allow it, or run once over ADB:") + "\n" + WHITELIST_COMMAND;
                         showBatteryOptimizationDialog(context, message, text(context, "เปิดหน้าตั้งค่า", "Open settings"),
                                 (dialog, id) -> openGmsCoreDisableBatteryOptimizationsIntent(context));
                     }
