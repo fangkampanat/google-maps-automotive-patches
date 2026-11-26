@@ -22,6 +22,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [MicroG-RE 
 ### BYD battery (EV)
 
 - Battery on arrival from the car's own reading (read-only).
+- **Battery icon**: The battery on arrival and at chargers shows as a number inside a horizontal battery, green, yellow or red by level. The map also shows the car's speed and battery. To go back to Maps' own icon or hide the speed and battery, open **Battery icon** in Maps' Settings.
 - Choose the battery to arrive with at charging stops, and see the battery health.
 - **Battery on the phone**, on by default: Maps sends the battery percentage to your Google account every 2 minutes while it runs and again when the percentage drops, and this car's energy model (capacity, weight, consumption, charging curves and the outside temperature, without the battery level) when it starts and every 2 hours. Google Maps on a phone signed in to the same account can then show this car's battery and the battery on arrival. A switch in the BYD battery dialog turns it off. In tests, the phone's battery on arrival was within 1% of the car's.
 - On cars with BYD's energy table, Maps plans with that table adjusted for your car from the A/C draw and guided routes.
@@ -40,7 +41,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [MicroG-RE 
 - **Updates**: A daily check for a new release, on by default. It sends only the patches version. Maps from the ready-made APK in BYD Files can install the next release after you confirm.
 - **Report Maps** icon for problem reports, and a safe mode.
 
-Display size, Language, Driver side, Day/night colors, Floating window, BYD battery, Send to car and Updates are in Maps' Settings. All patches except Android 9 (API 28) are on by default; only that set is tested.
+Display size, Language, Driver side, Day/night colors, Floating window, BYD battery, Battery icon, Send to car and Updates are in Maps' Settings. All patches except Android 9 (API 28) are on by default; only that set is tested.
 
 ## Tested
 
@@ -99,7 +100,7 @@ Reports leave out your location, e-mail, VIN and push tokens, and are deleted af
 ## Patches list
 
 <!-- PATCHES_START -->
-[v0.2.0](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.2.0) · 11 patches
+[v0.2.1-dev.8](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.2.1-dev.8) · 12 patches
 
 Eligible versions: Any version.
 
@@ -111,6 +112,7 @@ Eligible versions: Any version.
 | BYD battery (EV) | Feeds the BYD battery into Maps' EV routing (battery on arrival, chargers). On by default on DiLink 3 cars with BYD's energy tables, unless the car's own data is too far from the table; off on DiLink 5. A Settings row turns it on or off and sets the battery to arrive with at charging stops and at the destination. By default Maps also sends the battery percentage and this car's energy model to your Google account, so Google Maps on your phone can show the battery; a switch there turns that off. |  |
 | BYD location flicker fix | Holds back BYD's brief location off/on flips for up to 3 s, so Maps does not flash its location lockout. |  |
 | BYD navigation volume | Plays Maps' spoken directions on BYD's navigation volume instead of the media volume. |  |
+| Battery icon | Shows the battery on arrival and at chargers as a horizontal battery with the percentage inside, green, yellow or red by level, where Maps shows the percentage beside its battery icon (guidance card, stops, search results). On BYD the map also shows the car's speed and battery. A Battery icon row in Settings switches back to Maps' icon or turns the speed and battery off. |  |
 | Floating Maps window | Shows the next turn, the map and the arrival time in a small window at the bottom right during guidance, when the camera, another app or Home covers Maps. Tap the window to open Maps; drag it to move it, or drag its top-left corner to resize it. On BYD it shows only in D; after P, R or N it comes back after 30 s in D. It needs "Display over other apps"; its Settings row opens that page, turns the window on or off, keeps it off Home and sets its size and opacity. |  |
 | Google Maps Automotive for MicroG-RE | Runs Google Maps for Android Automotive on Android 10 with MicroG-RE 7.3.0, named "Maps" unless the App name option says otherwise. Adds display size, language, driver side and day/night color settings, a problem report, an update check and a safe mode. The cluster map uses the main map's colors and satellite layer. | • App name |
 | Home and Work shortcuts | Turns the third and fourth icons under the search box into Home and Work, but keeps a charging or gas station icon there. Tap Home or Work to start the route to the place saved in your Google account. |  |
