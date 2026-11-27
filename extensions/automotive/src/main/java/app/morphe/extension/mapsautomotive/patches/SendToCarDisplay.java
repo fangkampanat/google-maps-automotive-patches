@@ -7,17 +7,18 @@ import android.content.Intent;
 import android.view.Display;
 
 /**
- * Send to car keeps the trip where Maps is (patch "Send to car on Maps' display").
+ * Send to car keeps the trip where Maps is (part of the Send to car patch).
  * <p>
  * Maps' sent-trip helper starts the trip's screen as a new task with launch display 0, the main display. With
  * Maps in a launcher's frame (a virtual display of the launcher) that pulled Maps out of the frame onto the main
  * display, full screen. When the last MapsActivity is on another display:
  * <ul>
  * <li>Maps may start screens there: the trip starts there;</li>
- * <li>it may not (a launcher's private display; starting there throws SecurityException, seen 2026-11-23 with
- * Kinex): no launch display is set, so Android reuses Maps' task where it is.</li>
+ * <li>it may not (a launcher's private display, where starting there throws SecurityException): no launch display
+ * is set, so Android reuses Maps' task where it is.</li>
  * </ul>
- * Display 0 stays when Maps is on the main display or no MapsActivity is known. Never throws.
+ * Display 0 stays when Maps is on the main display, no MapsActivity is known (also while Send to car is switched
+ * off, see {@link SendToCarPush#mapsActivity}) or the check fails before Maps' display is known. Never throws.
  */
 @SuppressWarnings("unused")
 public final class SendToCarDisplay {
@@ -29,11 +30,12 @@ public final class SendToCarDisplay {
     /** Injection point: replaces ActivityOptions.setLaunchDisplayId(displayId) in the sent-trip helper's start. */
     public static ActivityOptions launchDisplay(ActivityOptions options, int displayId) {
         int chosen = displayId;
+        int current = -1;
         String why = "as Maps asked";
         try {
             Activity maps = SendToCarPush.mapsActivity();
             Display display = maps == null || maps.isFinishing() ? null : ApiCompat.getDisplay(maps);
-            int current = display == null ? -1 : display.getDisplayId();
+            current = display == null ? -1 : display.getDisplayId();
             if (displayId == Display.DEFAULT_DISPLAY && current > Display.DEFAULT_DISPLAY) {
                 ActivityManager manager = (ActivityManager) maps.getSystemService(Activity.ACTIVITY_SERVICE);
                 Intent probe = new Intent(maps, maps.getClass()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -48,8 +50,9 @@ public final class SendToCarDisplay {
                 why = "as Maps asked; Maps is on " + (current < 0 ? "no known display" : "display " + current);
             }
         } catch (Throwable error) {
-            chosen = Display.INVALID_DISPLAY;
-            why = "check failed (" + error + "); no display set";
+            // Off the main display, Maps' 0 would pull Maps out of its frame: no display then. Otherwise Maps' value.
+            chosen = current > Display.DEFAULT_DISPLAY ? Display.INVALID_DISPLAY : displayId;
+            why = "check failed (" + error + "); " + (chosen == displayId ? "as Maps asked" : "no display set");
         }
         ReportLog.i(TAG, "trip screen launch display " + chosen + " (" + why + ")");
         try {

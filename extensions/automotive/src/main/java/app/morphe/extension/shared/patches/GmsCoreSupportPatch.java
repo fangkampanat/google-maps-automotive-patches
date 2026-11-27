@@ -39,6 +39,7 @@ import java.util.Locale;
 import app.morphe.extension.mapsautomotive.patches.BydBatteryPatch;
 import app.morphe.extension.mapsautomotive.patches.CarAdb;
 import app.morphe.extension.mapsautomotive.patches.M3;
+import app.morphe.extension.mapsautomotive.patches.MicroGReminders;
 import app.morphe.extension.mapsautomotive.patches.UiDensityPatch;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.ResourceType;
@@ -116,35 +117,36 @@ public class GmsCoreSupportPatch {
     /** MicroG-RE's package on the battery whitelist: the command Do it now runs, shown when the car's ADB is closed. */
     private static final String WHITELIST_COMMAND = "adb shell dumpsys deviceidle whitelist +" + GMS_CORE_PACKAGE_NAME;
 
+    // [offerDontShow]: "Don't show again" too, on the battery whitelist reminder where the command cannot be run
+    // from Maps (a BYD without the car's ADB, other cars); never on "not running", which means no account or location.
     private static void showBatteryOptimizationDialog(Activity context,
                                                       String dialogMessage,
                                                       String positiveButtonText,
-                                                      DialogInterface.OnClickListener onPositiveClickListener) {
+                                                      DialogInterface.OnClickListener onPositiveClickListener,
+                                                      boolean offerDontShow) {
         showDialog(context, text(context, "ต้องตั้งค่า MicroG-RE", "MicroG-RE needs a setting"), dialogMessage,
-                positiveButtonText, onPositiveClickListener, null, true);
+                positiveButtonText, onPositiveClickListener, null, offerDontShow);
     }
 
-    // "Don't show again" on the MicroG-RE reminders (battery whitelist, not running): turns off the existing
-    // GMS_CORE_BATTERY_OPTIMIZATION_DIALOG setting, which Settings > MicroG-RE reminders turns on again. On by default,
-    // so nothing changes for owners who don't tap it. For head units where the whitelist command can't be run.
     private static String dontShowAgainText(Context context) {
-        return text(context, "ไม่ต้องแสดงอีก", "Don't show again");
+        return text(context, "ไม่ต้องเตือนอีก", "Don't show again");
     }
 
-    private static void dontShowAgain() {
-        SharedSettings.GMS_CORE_BATTERY_OPTIMIZATION_DIALOG.save(false);
-        Logger.printInfo(() -> "MicroG-RE reminders turned off from the dialog");
+    // Turns the battery whitelist reminder off; Settings > MicroG-RE reminder turns it on again.
+    private static void dontShowAgain(Context context) {
+        MicroGReminders.setWhitelistReminder(context, false, "the dialog");
     }
 
     // The BYD battery dialog. With the car's own ADB answering: "Do it now" runs the command there (CarAdb), "Later"
-    // closes; the command shows only if Do it now fails. Without it: the command and OK.
+    // closes; the command shows only if Do it now fails. Without it: the command, OK and "Don't show again" (for
+    // cars whose ADB cannot be reached).
     private static void showBydBatteryDialog(Activity context, String reason, boolean carAdb) {
         if (context.isFinishing() || context.isDestroyed()) return;
         if (!carAdb) {
             String message = reason + text(context,
                     " บน BYD DiLink ตั้งจากหน้าจอไม่ได้ ให้สั่งครั้งเดียวผ่าน ADB:",
                     " BYD DiLink has no screen for this. Run once over ADB:") + "\n" + WHITELIST_COMMAND;
-            showBatteryOptimizationDialog(context, message, text(context, "ตกลง", "OK"), (dialog, id) -> { });
+            showBatteryOptimizationDialog(context, message, text(context, "ตกลง", "OK"), (dialog, id) -> { }, true);
             return;
         }
         String withButton = reason + "\n\n" + text(context,
@@ -158,7 +160,6 @@ public class GmsCoreSupportPatch {
                     .setPositiveButton(text(context, "ทำให้เลย", "Do it now"),
                             (shown, which) -> CarAdb.whitelist(context, GMS_CORE_PACKAGE_NAME, WHITELIST_COMMAND))
                     .setNegativeButton(text(context, "ไว้ทีหลัง", "Later"), null)
-                    .setNeutralButton(dontShowAgainText(context), (shown, which) -> dontShowAgain())
                     .setCancelable(true)
                     .create();
             Utils.showDialog(context, dialog, true, null);
@@ -166,7 +167,7 @@ public class GmsCoreSupportPatch {
     }
 
     // [onShown]: run when the dialog is on screen (possibly again after the app comes back), or null.
-    // [offerDontShow]: a "Don't show again" button too (the MicroG-RE reminders).
+    // [offerDontShow]: a "Don't show again" button too (the battery whitelist reminder).
     private static void showDialog(Activity context,
                                    String title,
                                    String dialogMessage,
@@ -184,7 +185,7 @@ public class GmsCoreSupportPatch {
                     .setMessage(dialogMessage)
                     .setPositiveButton(positiveButtonText, (shown, which) -> onPositiveClickListener.onClick(null, 0))
                     .setCancelable(true);
-            if (offerDontShow) builder.setNegativeButton(dontShowAgainText(context), (shown, which) -> dontShowAgain());
+            if (offerDontShow) builder.setNegativeButton(dontShowAgainText(context), (shown, which) -> dontShowAgain(context));
             Dialog dialog = builder.create();
 
             // Show the dialog
@@ -242,7 +243,9 @@ public class GmsCoreSupportPatch {
             } else if (batteryOptimizationsEnabled(context)) {
                 Logger.printInfo(() -> "GmsCore is not whitelisted from battery optimizations");
 
-                if (SharedSettings.GMS_CORE_BATTERY_OPTIMIZATION_DIALOG.get()) {
+                boolean reminder = MicroGReminders.whitelistReminder(context);
+                if (!reminder) Logger.printInfo(() -> "MicroG-RE whitelist reminder off (Don't show again)");
+                if (SharedSettings.GMS_CORE_BATTERY_OPTIMIZATION_DIALOG.get() && reminder) {
                     String reason = text(context,
                             "MicroG-RE ยังไม่อยู่ใน whitelist แบต ตำแหน่งอาจหยุดอัปเดตและ Send to car อาจไม่ทำงาน",
                             "MicroG-RE is not on the battery whitelist, so location can stop updating and Send to car may"
@@ -262,7 +265,7 @@ public class GmsCoreSupportPatch {
                                 " กด เปิดหน้าตั้งค่า แล้วอนุญาต หรือสั่งครั้งเดียวผ่าน ADB:",
                                 " Tap Open settings and allow it, or run once over ADB:") + "\n" + WHITELIST_COMMAND;
                         showBatteryOptimizationDialog(context, message, text(context, "เปิดหน้าตั้งค่า", "Open settings"),
-                                (dialog, id) -> openGmsCoreDisableBatteryOptimizationsIntent(context));
+                                (dialog, id) -> openGmsCoreDisableBatteryOptimizationsIntent(context), true);
                     }
                     return;
                 }
@@ -283,11 +286,11 @@ public class GmsCoreSupportPatch {
                                         + " location. Open MicroG-RE once, and turn MicroG-RE off in BYD Disable Autostart.");
                         // A head unit seldom has a browser for the guide's page: on a BYD the button only closes.
                         if (BydBatteryPatch.isByd()) {
-                            showBatteryOptimizationDialog(context, message, text(context, "ตกลง", "OK"), (dialog, id) -> { });
+                            showBatteryOptimizationDialog(context, message, text(context, "ตกลง", "OK"), (dialog, id) -> { }, false);
                         } else {
                             checkIfDontKillMyAppSupportsManufacturer();
                             showBatteryOptimizationDialog(context, message, text(context, "เปิดคู่มือ", "Open the guide"),
-                                    (dialog, id) -> openDontKillMyApp(context));
+                                    (dialog, id) -> openDontKillMyApp(context), false);
                         }
                     }
                 }

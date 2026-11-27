@@ -2,40 +2,66 @@ package app.morphe.extension.mapsautomotive.patches;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
 
-import app.morphe.extension.shared.settings.SharedSettings;
-
 /**
- * Settings row for MicroG-RE's reminders when Maps starts: "MicroG-RE needs a setting" (not on the battery whitelist)
- * and "not running in the background". They are on by default. The row turns the existing
- * GMS_CORE_BATTERY_OPTIMIZATION_DIALOG setting on or off; the reminders' own "Don't show again" turns it off too.
- * Useful where the whitelist command can't be run (no reachable ADB, e.g. DiLink 5) and Maps works without it.
+ * The "MicroG-RE needs a setting" reminder when Maps starts (MicroG-RE not on the battery whitelist), on by
+ * default. Where Maps cannot run the whitelist command (a BYD whose ADB cannot be reached, other cars) the
+ * reminder has "Don't show again"; this Settings row turns it on or off. The "not running in the background"
+ * reminder is not affected: without MicroG-RE running, Maps has no account or location.
  */
 public final class MicroGReminders {
-    private static final String TAG = "MorpheMicroGReminders";
+    private static final String TAG = "MorpheGmsCore";
+    private static final String PREFS = "morphe_microg_reminders", WHITELIST = "whitelist";
 
     private MicroGReminders() {
     }
 
-    static boolean on() {
-        return SharedSettings.GMS_CORE_BATTERY_OPTIMIZATION_DIALOG.get();
+    /** Whether the battery whitelist reminder shows when Maps starts (default true). */
+    public static boolean whitelistReminder(Context context) {
+        try {
+            return prefs(context).getBoolean(WHITELIST, true);
+        } catch (Throwable error) {
+            return true;
+        }
+    }
+
+    /** Turns the battery whitelist reminder on or off; [source] names where, for the log. */
+    public static void setWhitelistReminder(Context context, boolean on, String source) {
+        try {
+            prefs(context).edit().putBoolean(WHITELIST, on).apply();
+            ReportLog.i(TAG, "MicroG-RE whitelist reminder " + (on ? "on" : "off") + " from " + source);
+        } catch (Throwable error) {
+            ReportLog.w(TAG, "MicroG-RE whitelist reminder not saved", error);
+        }
+    }
+
+    private static SharedPreferences prefs(Context context) {
+        return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    /** For the problem report: whether the battery whitelist reminder is on. */
+    static boolean report(Context context) {
+        return whitelistReminder(context);
     }
 
     /** Injection point: the row title. */
     public static String getSettingsTitle(Context context) {
-        return UiDensityPatch.isThai(context) ? "การแจ้งเตือน MicroG-RE" : "MicroG-RE reminders";
+        return UiDensityPatch.isThai(context) ? "เตือนตั้งค่า MicroG-RE" : "MicroG-RE reminder";
     }
 
     /** Injection point: the row subtitle, the state. */
     public static String getSettingsSummary(Context context) {
-        return summary(UiDensityPatch.isThai(context), on());
+        return summary(UiDensityPatch.isThai(context), whitelistReminder(context));
     }
 
+    // Both texts are this row's alone: the row's subtitle is found by its text among all rows (another row's "Off").
     private static String summary(boolean thai, boolean on) {
-        return on ? (thai ? "แสดงตอนเปิด Maps" : "Shown when Maps starts") : (thai ? "ปิด" : "Off");
+        return on ? (thai ? "เตือนตอนเปิด Maps" : "Shown when Maps starts")
+                : (thai ? "ไม่เตือนตอนเปิด Maps" : "Not shown when Maps starts");
     }
 
     /** Injection point: the row's click action. */
@@ -47,16 +73,16 @@ public final class MicroGReminders {
         Activity activity = UiDensityPatch.findActivity(context);
         if (activity == null && container != null) activity = UiDensityPatch.findActivity(container.getContext());
         if (activity == null || activity.isFinishing()) {
-            ReportLog.w(TAG, "No activity for the MicroG-RE reminders setting: " + context);
+            ReportLog.w(TAG, "No activity for the MicroG-RE reminder setting: " + context);
             return;
         }
         Activity host = activity;
         boolean thai = UiDensityPatch.isThai(host);
-        boolean before = on();
+        boolean before = whitelistReminder(host);
         String[] labels = {
-                thai ? "แสดง (ค่าเริ่มต้น) · เมื่อ MicroG-RE ไม่อยู่ใน whitelist แบตหรือไม่ได้ทำงานเบื้องหลัง"
-                        : "Show (default) · when MicroG-RE is not on the battery whitelist or not running",
-                thai ? "ไม่แสดง · Maps ไม่เตือนเรื่องนี้ตอนเริ่ม" : "Don't show · Maps starts without these reminders",
+                thai ? "เตือน (ค่าเริ่มต้น) · เมื่อ MicroG-RE ไม่อยู่ใน whitelist แบต"
+                        : "Show (default) · when MicroG-RE is not on the battery whitelist",
+                thai ? "ไม่เตือน" : "Don't show",
         };
         new M3.Builder(host)
                 .setTitle(getSettingsTitle(host))
@@ -64,8 +90,7 @@ public final class MicroGReminders {
                     dialog.dismiss();
                     boolean after = which == 0;
                     if (after == before) return;
-                    SharedSettings.GMS_CORE_BATTERY_OPTIMIZATION_DIALOG.save(after);
-                    ReportLog.i(TAG, "MicroG-RE reminders " + (after ? "on" : "off") + " in Settings");
+                    setWhitelistReminder(host, after, "Settings");
                     // Maps builds the row once per visit: its subtitle is changed in place.
                     TextView row = findText(container != null ? container : host.getWindow().getDecorView(),
                             summary(thai, before));
