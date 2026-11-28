@@ -452,6 +452,7 @@ final class ReportBuilder {
                 .put("floating_maps", SafeMode.included(SafeMode.FLOATING_MAPS) ? FloatingMaps.report(context) : JSONObject.NULL)
                 .put("gps_interval", SafeMode.included(SafeMode.GPS_INTERVAL) ? GpsInterval.report() : JSONObject.NULL)
                 .put("motion_sensors", SafeMode.included(SafeMode.MOTION_SENSORS) ? MotionSensors.report() : JSONObject.NULL)
+                .put("wheel_speed", SafeMode.included(SafeMode.WHEEL_SPEED) ? WheelSpeed.report() : JSONObject.NULL)
                 .put("window", window);
     }
 

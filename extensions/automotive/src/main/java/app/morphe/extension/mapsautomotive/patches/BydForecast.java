@@ -105,13 +105,55 @@ final class BydForecast {
             return count;
         }
 
-        /** For a log line: "stops=2 arrive_wh=20100 km=102.3 min=85 quality=live charge_stops=0". */
+        /**
+         * For a log line: "stops=2 arrive_wh=20100 km=102.3 min=85 quality=live charge_stops=0", and with a charging stop
+         * " charging=" {@link #chargingText}.
+         */
         String describe() {
+            String charging = chargingText();
             return String.format(Locale.ROOT, "stops=%d arrive_wh=%s km=%.1f min=%d quality=%s charge_stops=%d",
                     stops.size(), energyText(finalArrivalWh()), totalDistanceM() / 1000.0, Math.round(totalTimeS() / 60.0),
-                    qualityName(quality), chargeStops());
+                    qualityName(quality), chargeStops()) + (charging.isEmpty() ? "" : " charging=" + charging);
+        }
+
+        /**
+         * The stops with charging_info as Maps gives them, "2:16900>45000Wh@120000W/2580s,…": the stop's number, the
+         * expected arrival energy ("?" without one), the minimum departure energy, the charger's rated power and the
+         * estimated charging time; "" without such a stop. They show how Maps' server times a charge on the model's curves.
+         */
+        String chargingText() {
+            StringBuilder text = new StringBuilder();
+            for (int i = 0; i < stops.size(); i++) {
+                Stop stop = stops.get(i);
+                if (!stop.charging) continue;
+                if (text.length() > 0) text.append(',');
+                text.append(i + 1).append(':').append(stop.hasArrival ? Integer.toString(stop.arrivalWh) : "?").append('>')
+                        .append(stop.minDepartureWh).append("Wh@").append(stop.chargePowerW).append("W/")
+                        .append(stop.chargeTimeS).append('s');
+            }
+            return text.toString();
+        }
+
+        /**
+         * Whether the charging plan differs from {@code logged}'s, the last forecast logged (null: none yet): another stop
+         * count, other stops with charging_info, another charger power, or a minimum departure
+         * {@link BydForecast#PLAN_DEPARTURE_STEP_WH} or more from the logged one. The arrival and the time move on the way and do not
+         * count, nor does a departure that wavers by less. A new plan is logged.
+         */
+        boolean chargingPlanChanged(Forecast logged) {
+            if (logged == null || stops.size() != logged.stops.size()) return true;
+            for (int i = 0; i < stops.size(); i++) {
+                Stop stop = stops.get(i), before = logged.stops.get(i);
+                if (stop.charging != before.charging) return true;
+                if (stop.charging && (stop.chargePowerW != before.chargePowerW
+                        || Math.abs((long) stop.minDepartureWh - before.minDepartureWh) >= PLAN_DEPARTURE_STEP_WH)) return true;
+            }
+            return false;
         }
     }
+
+    /** A minimum departure energy that moves less than this (Wh) from the logged one is the same charging plan. */
+    static final int PLAN_DEPARTURE_STEP_WH = 1000;
 
     /** Parses VehicleEnergyForecast bytes; throws IllegalArgumentException on malformed input. */
     static Forecast parse(byte[] proto) {

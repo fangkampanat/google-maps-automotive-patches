@@ -758,6 +758,7 @@ public final class ReportPatch {
             case SafeMode.LOCATION_LOCKOUT_DELAY: return thai ? "แก้ตำแหน่งกะพริบของ BYD" : "BYD location flicker fix";
             case SafeMode.GPS_INTERVAL: return thai ? "ขอ GPS ทุก 500 ms บน BYD" : "BYD GPS interval";
             case SafeMode.MOTION_SENSORS: return thai ? "เซนเซอร์การเคลื่อนที่ของ BYD" : "BYD motion sensors";
+            case SafeMode.WHEEL_SPEED: return thai ? "ความเร็วรถ BYD ให้ Maps" : "BYD speed for Maps";
             case SafeMode.BYD_NAVIGATION_VOLUME: return thai ? "ระดับเสียงนำทางของ BYD" : "BYD navigation volume";
             case SafeMode.NAVIGATION_SPEECH: return thai ? "เสียงนำทางจากเครื่องในรถ (TTS)" : "Navigation speech (head unit voice)";
             case SafeMode.TTS_WARMUP: return thai ? "เตรียมเสียงนำทางล่วงหน้า (TTS)" : "Voice guidance warm-up (TTS)";
@@ -783,6 +784,7 @@ public final class ReportPatch {
             case SafeMode.LOCATION_LOCKOUT_DELAY: return thai ? "หน้าจอตำแหน่งปิดกะพริบเมื่อ GPS หลุด" : "the location lockout flashes when GPS drops";
             case SafeMode.GPS_INTERVAL: return thai ? "Maps ขอ GPS ทุก 100 ms ระหว่างนำทาง" : "Maps asks for GPS every 100 ms during guidance";
             case SafeMode.MOTION_SENSORS: return thai ? "Maps ไม่ใช้เซนเซอร์การเคลื่อนที่ของรถ" : "Maps uses none of the car's motion sensors";
+            case SafeMode.WHEEL_SPEED: return thai ? "Maps ไม่ได้รับความเร็วจากรถ" : "Maps gets no speed from the car";
             case SafeMode.BYD_NAVIGATION_VOLUME: return thai ? "เสียงนำทางใช้ระดับเสียงเพลง" : "voice guidance follows the media volume";
             case SafeMode.NAVIGATION_SPEECH: return thai ? "ถ้าเสียงออนไลน์ของ Google ใช้ไม่ได้ อาจไม่มีชื่อถนน" : "without Google's online voice, street names may be missing";
             case SafeMode.TTS_WARMUP: return thai ? "เสียงนำทางแรกอาจเป็นเสียงสำรอง" : "the first prompt may use the canned voice";

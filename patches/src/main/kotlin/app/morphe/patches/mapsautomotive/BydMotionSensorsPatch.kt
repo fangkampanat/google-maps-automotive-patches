@@ -5,7 +5,10 @@ import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
+import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
@@ -14,8 +17,13 @@ import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstructio
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
+import com.android.tools.smali.dexlib2.iface.reference.TypeReference
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
 import java.util.logging.Logger
 
 // Maps' inertial stage (dead reckoning between GPS fixes) starts only with an uncalibrated gyroscope (type 16) or a
@@ -33,6 +41,20 @@ import java.util.logging.Logger
 // Required: one such class, a getDefaultSensor(16) in its constructor, getType() in onSensorChanged and
 // onFlushCompleted, an onSensorChanged whose first instruction no branch reaches, and one start method calling
 // registerListener; else the patch fails.
+//
+// The car's speed (WheelSpeed, 0.2.1-dev.13): on an Android Automotive car, Maps' car service maps the car's speed
+// (CarPropertyValue) to a speed event at most every 200 ms (gjp.kE: a 200,000,000 ns window, new fug(F)) and posts it on
+// its event bus (GmmEventBusImpl, qxo.c, as hfz.onChangeEvent does); its dead reckoning, "car moving" state and recorder
+// subscribe to it. DiLink 3 has no car service. The patch:
+// - adds WheelSpeed.postToMaps(Object, float), which casts to the bus, builds the speed event and posts it with the same
+//   call, and makes WheelSpeed.post call it;
+// - calls WheelSpeed.start(bus) right after Maps' location pipeline (the method that creates the inertial monitor,
+//   ody.run) registers the subscriber set holding its dead reckoning's speed subscriber (const-class of the event, then
+//   the bus's register call), with that call's bus;
+// - calls WheelSpeed.stop() right before the pipeline's stop (nsl.run) deletes the inertial monitor (the one call of the
+//   method that calls nativeDeleteInertialsMonitor outside finalize).
+// Required: one speed event, one event bus with one post method that the car service's property listener calls, public
+// event, constructor, bus and post method, one pipeline start, one stop call no branch reaches; else the patch fails.
 
 private const val MOTION_SENSORS_CLASS = "Lapp/morphe/extension/mapsautomotive/patches/MotionSensors;"
 private const val LIMITED_AXES_GYRO = "android.sensor.gyroscope_limited_axes_uncalibrated"
@@ -45,13 +67,22 @@ private const val GET_DEFAULT_SENSOR = "$SENSOR_MANAGER->getDefaultSensor(I)$SEN
 private const val GET_TYPE = "$SENSOR->getType()I"
 private const val REGISTER_LISTENER = "$SENSOR_MANAGER->registerListener($SENSOR_LISTENER${SENSOR}II$HANDLER)Z"
 private const val TYPE_GYROSCOPE_UNCALIBRATED = 16
+private const val WHEEL_SPEED_CLASS = "Lapp/morphe/extension/mapsautomotive/patches/WheelSpeed;"
+private const val OBJECT = "Ljava/lang/Object;"
+private const val CAR_PROPERTY_VALUE = "Landroid/car/hardware/CarPropertyValue;"
+private const val INERTIALS_MONITOR = "Lcom/google/android/apps/gmm/location/navigation/InertialsMonitorJniCpp;"
+private const val CREATE_INERTIALS_MONITOR = "$INERTIALS_MONITOR->nativeCreateInertialsMonitor([BZZJLjava/lang/String;)J"
+private const val DELETE_INERTIALS_MONITOR = "$INERTIALS_MONITOR->nativeDeleteInertialsMonitor(J)V"
+private const val BUS_REGISTER = "GmmEventBusImpl.register "
+/** The car service's speed window: at most one speed event per 200 ms. */
+private const val SPEED_WINDOW_NS = 200_000_000L
 private val motionLogger = Logger.getLogger("app.morphe.patches.mapsautomotive.BydMotionSensorsPatch")
 
 @Suppress("unused")
 val bydMotionSensorsPatch = bytecodePatch(
     name = "BYD motion sensors",
     description = "On BYD DiLink 3 cars with the Dolphin's motion sensors, Maps' dead reckoning between GPS fixes " +
-        "uses the car's gyroscope and accelerometer. Tested on a Dolphin only.",
+        "uses the car's gyroscope and accelerometer, and with BYD battery on, the car's speed. Tested on a Dolphin only.",
     default = true,
 ) {
     compatibleWith(compatibility)
@@ -70,6 +101,16 @@ val bydMotionSensorsPatch = bytecodePatch(
         hookSensorEvents(input)
         routeRegistrations(input)
         IncludedFeatures.features += "motion_sensors"
+
+        requireExtensionMethod(WHEEL_SPEED_CLASS, "start", listOf(OBJECT), "V")
+        requireExtensionMethod(WHEEL_SPEED_CLASS, "stop", listOf(), "V")
+        requireExtensionMethod(WHEEL_SPEED_CLASS, "post", listOf(OBJECT, "F"), "V")
+        val event = speedEvent()
+        val bus = eventBus(event)
+        addSpeedPost(event, bus)
+        hookPipelineStart(event, bus)
+        hookPipelineStop()
+        IncludedFeatures.features += "wheel_speed"
     }
 }
 
@@ -195,3 +236,198 @@ private fun BytecodePatchContext.routeRegistrations(input: ClassDef) {
     }
     motionLogger.info("Motion sensors: ${sites.size} registerListener call(s) in ${start.definingClass}->${start.name} routed")
 }
+
+// The speed event: the type the car service's 200 ms speed mapper builds with a float, and the event interface the
+// mapper returns.
+private class SpeedEvent(val type: String, val eventInterface: String)
+
+private fun BytecodePatchContext.speedEvent(): SpeedEvent {
+    val found = mutableListOf<Pair<Method, String>>()
+    classDefForEach { classDef ->
+        if (classDef.type.startsWith("Lapp/morphe/")) return@classDefForEach
+        classDef.methods.forEach { method ->
+            if (method.parameterTypes.map { it.toString() } != listOf(CAR_PROPERTY_VALUE)) return@forEach
+            val code = method.implementation?.instructions ?: return@forEach
+            if (code.none { (it as? WideLiteralInstruction)?.wideLiteral == SPEED_WINDOW_NS }) return@forEach
+            val built = code.mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+                .filter { it.name == "<init>" && it.parameterTypes.map { type -> type.toString() } == listOf("F") }
+                .map { it.definingClass }.distinct()
+            built.singleOrNull()?.let { found += method to it }
+        }
+    }
+    val (mapper, type) = found.singleOrNull()
+        ?: throw PatchException(
+            "Expected one car speed mapper, found ${found.joinToString { "${it.first.definingClass}->${it.first.name} (${it.second})" }}",
+        )
+    val eventClass = classDefBy(type)
+    val publicConstructor = eventClass.methods.any {
+        it.name == "<init>" && it.parameterTypes.map { p -> p.toString() } == listOf("F") && AccessFlags.PUBLIC.isSet(it.accessFlags)
+    }
+    if (!AccessFlags.PUBLIC.isSet(eventClass.accessFlags) || !publicConstructor) {
+        throw PatchException("Speed event $type or its float constructor is not public")
+    }
+    motionLogger.info("Wheel speed: event $type (${mapper.definingClass}->${mapper.name} returns ${mapper.returnType})")
+    return SpeedEvent(type, mapper.returnType)
+}
+
+// The event bus: the class whose register method holds "GmmEventBusImpl.register ", and its post method: the one that
+// takes the event interface, returns void and calls another such method of the class, and that a car property listener
+// (a method taking a CarPropertyValue) calls.
+private class EventBus(val type: String, val registerKey: String, val postKey: String)
+
+private fun BytecodePatchContext.eventBus(event: SpeedEvent): EventBus {
+    val registers = mutableListOf<Method>()
+    classDefForEach { classDef ->
+        if (classDef.type.startsWith("Lapp/morphe/")) return@classDefForEach
+        classDef.methods.forEach { method ->
+            val holds = method.implementation?.instructions?.any {
+                ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == BUS_REGISTER
+            } == true
+            if (holds) registers += method
+        }
+    }
+    val register = registers.singleOrNull()
+        ?: throw PatchException("Expected one event bus register method, found ${registers.joinToString { "${it.definingClass}->${it.name}" }}")
+    val busClass = classDefBy(register.definingClass)
+    fun Method.takesEvent() = returnType == "V" && parameterTypes.map { it.toString() } == listOf(event.eventInterface)
+    val posts = busClass.methods.filter { method ->
+        method.takesEvent() && method.implementation?.instructions?.any { instruction ->
+            val called = (instruction as? ReferenceInstruction)?.reference as? MethodReference
+            called != null && called.definingClass == busClass.type && called.name != method.name &&
+                called.returnType == "V" && called.parameterTypes.map { it.toString() } == listOf(event.eventInterface)
+        } == true
+    }
+    val post = posts.singleOrNull()
+        ?: throw PatchException("Expected one post method in ${busClass.type}, found ${posts.joinToString { it.name }}")
+    if (!AccessFlags.PUBLIC.isSet(busClass.accessFlags) || !AccessFlags.PUBLIC.isSet(post.accessFlags) ||
+        AccessFlags.STATIC.isSet(post.accessFlags)
+    ) {
+        throw PatchException("Event bus ${busClass.type} or its post method ${post.name} is not public and virtual")
+    }
+    val postKey = "${busClass.type}->${post.name}(${event.eventInterface})V"
+    var listenerCalls = 0
+    classDefForEach { classDef ->
+        if (classDef.type.startsWith("Lapp/morphe/")) return@classDefForEach
+        classDef.methods.forEach { method ->
+            if (method.parameterTypes.map { it.toString() } != listOf(CAR_PROPERTY_VALUE)) return@forEach
+            listenerCalls += method.implementation?.instructions?.count { memberKey(it) == postKey } ?: 0
+        }
+    }
+    if (listenerCalls == 0) throw PatchException("No car property listener posts with $postKey")
+    val registerKey = "${register.definingClass}->${register.name}" +
+        register.parameterTypes.joinToString("", "(", ")") + register.returnType
+    motionLogger.info(
+        "Wheel speed: event bus ${busClass.type}, register ${register.name}, post ${post.name} " +
+            "($listenerCalls call(s) from car property listeners)",
+    )
+    return EventBus(busClass.type, registerKey, postKey)
+}
+
+// WheelSpeed.postToMaps(Object bus, float m/s): (bus) bus.post(new event(m/s)); WheelSpeed.post calls it.
+private fun BytecodePatchContext.addSpeedPost(event: SpeedEvent, bus: EventBus) {
+    val wheelSpeed = mutableClassDefBy(WHEEL_SPEED_CLASS)
+    if (wheelSpeed.methods.any { it.name == "postToMaps" }) throw PatchException("$WHEEL_SPEED_CLASS already has postToMaps")
+    wheelSpeed.methods.add(
+        ImmutableMethod(
+            WHEEL_SPEED_CLASS,
+            "postToMaps",
+            listOf(ImmutableMethodParameter(OBJECT, null, null), ImmutableMethodParameter("F", null, null)),
+            "V",
+            AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+            null,
+            null,
+            MutableMethodImplementation(3),
+        ).toMutable().apply {
+            addInstructions(
+                0,
+                """
+                    check-cast p0, ${bus.type}
+                    new-instance v0, ${event.type}
+                    invoke-direct { v0, p1 }, ${event.type}-><init>(F)V
+                    invoke-virtual { p0, v0 }, ${bus.postKey}
+                    return-void
+                """.trimIndent(),
+            )
+        },
+    )
+    val stub = wheelSpeed.methods.single {
+        it.name == "post" && it.returnType == "V" && it.parameterTypes.map { type -> type.toString() } == listOf(OBJECT, "F")
+    }
+    val code = stub.implementation!!.instructions.toList()
+    if (code.size != 1 || code[0].opcode != Opcode.RETURN_VOID) {
+        throw PatchException("$WHEEL_SPEED_CLASS->post is not the empty stub (${code.map { it.opcode }})")
+    }
+    stub.addInstructions(0, "invoke-static { p0, p1 }, $WHEEL_SPEED_CLASS->postToMaps(${OBJECT}F)V")
+    motionLogger.info("Wheel speed: WheelSpeed.post builds ${event.type} and calls ${bus.postKey}")
+}
+
+// Maps' location pipeline start: the one method that creates the inertial monitor and loads the speed event's class;
+// the first register call after that class goes on with WheelSpeed.start(bus).
+private fun BytecodePatchContext.hookPipelineStart(event: SpeedEvent, bus: EventBus) {
+    val starts = mutableListOf<Method>()
+    classDefForEach { classDef ->
+        if (classDef.type.startsWith("Lapp/morphe/")) return@classDefForEach
+        classDef.methods.forEach { method ->
+            val code = method.implementation?.instructions ?: return@forEach
+            if (code.any { memberKey(it) == CREATE_INERTIALS_MONITOR } && code.any { it.loadsClass(event.type) }) starts += method
+        }
+    }
+    val start = starts.singleOrNull()
+        ?: throw PatchException("Expected one location pipeline start, found ${starts.joinToString { "${it.definingClass}->${it.name}" }}")
+    val mutable = mutableMethodOf(start)
+    val code = mutable.implementation!!.instructions.toList()
+    val loads = code.indices.filter { code[it].loadsClass(event.type) }
+    val load = loads.singleOrNull()
+        ?: throw PatchException("Expected one const-class ${event.type} in ${start.definingClass}->${start.name}, found $loads")
+    val index = (load + 1 until code.size).firstOrNull { memberKey(code[it]) == bus.registerKey }
+        ?: throw PatchException("No ${bus.registerKey} after const-class ${event.type} in ${start.definingClass}->${start.name}")
+    val call = code[index] as? FiveRegisterInstruction
+    if (call == null || call.opcode != Opcode.INVOKE_VIRTUAL || call.registerCount != 3) {
+        throw PatchException("Unexpected register call at $index in ${start.definingClass}->${start.name}")
+    }
+    mutable.addInstructions(
+        index + 1,
+        "invoke-static/range { v${call.registerC} .. v${call.registerC} }, $WHEEL_SPEED_CLASS->start($OBJECT)V",
+    )
+    motionLogger.info("Wheel speed: WheelSpeed.start after the register call at $index in ${start.definingClass}->${start.name}")
+}
+
+// Maps' location pipeline stop: the one call, outside finalize, of the method that deletes the inertial monitor;
+// WheelSpeed.stop() goes right before it.
+private fun BytecodePatchContext.hookPipelineStop() {
+    val deletes = mutableListOf<Method>()
+    classDefForEach { classDef ->
+        if (classDef.type.startsWith("Lapp/morphe/")) return@classDefForEach
+        classDef.methods.forEach { method ->
+            if (method.implementation?.instructions?.any { memberKey(it) == DELETE_INERTIALS_MONITOR } == true) deletes += method
+        }
+    }
+    val delete = deletes.singleOrNull()
+        ?: throw PatchException(
+            "Expected one method deleting the inertial monitor, found ${deletes.joinToString { "${it.definingClass}->${it.name}" }}",
+        )
+    val deleteKey = "${delete.definingClass}->${delete.name}" + delete.parameterTypes.joinToString("", "(", ")") + delete.returnType
+    val sites = mutableListOf<Pair<Method, Int>>()
+    classDefForEach { classDef ->
+        if (classDef.type.startsWith("Lapp/morphe/")) return@classDefForEach
+        classDef.methods.forEach { method ->
+            if (method.name == "finalize") return@forEach
+            val code = method.implementation?.instructions?.toList() ?: return@forEach
+            code.indices.filter { memberKey(code[it]) == deleteKey }.forEach { sites += method to it }
+        }
+    }
+    val (stop, index) = sites.singleOrNull()
+        ?: throw PatchException(
+            "Expected one call of $deleteKey outside finalize, found ${sites.joinToString { "${it.first.definingClass}->${it.first.name}@${it.second}" }}",
+        )
+    val mutable = mutableMethodOf(stop)
+    // Code inserted before a branch target would be skipped by that branch.
+    if (mutable.implementation!!.instructions[index].location.labels.isNotEmpty()) {
+        throw PatchException("The call of $deleteKey in ${stop.definingClass}->${stop.name} is a branch target")
+    }
+    mutable.addInstructions(index, "invoke-static { }, $WHEEL_SPEED_CLASS->stop()V")
+    motionLogger.info("Wheel speed: WheelSpeed.stop before $deleteKey at $index in ${stop.definingClass}->${stop.name}")
+}
+
+private fun Instruction.loadsClass(type: String) =
+    opcode == Opcode.CONST_CLASS && ((this as ReferenceInstruction).reference as TypeReference).type == type

@@ -52,12 +52,12 @@ public final class SafeMode {
     static final String UI_DENSITY = "ui_density", LANGUAGE = "language", DRIVER_SIDE = "driver_side", COLOR_SCHEME = "color_scheme",
             BUILDINGS_3D = "buildings_3d", CLUSTER_SATELLITE = "cluster_satellite", HOME_WORK = "home_work",
             SEARCH_CARD_COLLAPSED = "search_card_collapsed", FLOATING_MAPS = "floating_maps", BYD_BATTERY = "byd_battery", BATTERY_ICON = "battery_icon", SEND_TO_CAR = "send_to_car",
-            LOCATION_LOCKOUT_DELAY = "location_lockout_delay", GPS_INTERVAL = "gps_interval", MOTION_SENSORS = "motion_sensors",
+            LOCATION_LOCKOUT_DELAY = "location_lockout_delay", GPS_INTERVAL = "gps_interval", MOTION_SENSORS = "motion_sensors", WHEEL_SPEED = "wheel_speed",
             BYD_NAVIGATION_VOLUME = "byd_navigation_volume", NAVIGATION_SPEECH = "navigation_speech", TTS_WARMUP = "tts_warmup",
             WINDOW_REFRESH = "window_refresh", SETTINGS_ROWS = "settings_rows";
     /** Every switchable feature, in the report screen's order. */
     static final String[] FEATURES = {UI_DENSITY, LANGUAGE, DRIVER_SIDE, COLOR_SCHEME, CLUSTER_SATELLITE, BUILDINGS_3D, HOME_WORK,
-            SEARCH_CARD_COLLAPSED, FLOATING_MAPS, BYD_BATTERY, BATTERY_ICON, SEND_TO_CAR, LOCATION_LOCKOUT_DELAY, GPS_INTERVAL, MOTION_SENSORS, BYD_NAVIGATION_VOLUME, NAVIGATION_SPEECH,
+            SEARCH_CARD_COLLAPSED, FLOATING_MAPS, BYD_BATTERY, BATTERY_ICON, SEND_TO_CAR, LOCATION_LOCKOUT_DELAY, GPS_INTERVAL, MOTION_SENSORS, WHEEL_SPEED, BYD_NAVIGATION_VOLUME, NAVIGATION_SPEECH,
             TTS_WARMUP, WINDOW_REFRESH, SETTINGS_ROWS};
     /** In the core patch; the others are in the APK only when their own patch was included. */
     private static final List<String> CORE = Arrays.asList(UI_DENSITY, LANGUAGE, DRIVER_SIDE, COLOR_SCHEME, CLUSTER_SATELLITE,

@@ -71,7 +71,8 @@ import app.morphe.extension.shared.Utils;
  * The model is built from one of BYD DiCarServer's energy-model files as DiCarServer
  * builds one ({@link BydVehicleEnergyFile}), with this car's battery and outside temperature. The file
  * is the table whose capacity is nearest the car's (420_1, 81_1 or 128_2), so other BYD cars
- * get a table of their size. The mass is the table's, which includes the driver, plus the people the
+ * get a table of their size; 81_1, which has AC charging curves only, also gets 420_1's DC curve. Charging curves are sent
+ * to full, as Google's fields read (BYD stores them from empty). The mass is the table's, which includes the driver, plus the people the
  * user picks in the dialog. With 420_1, the Dolphin Standard Range's table, on the Dolphin (model id
  * 186) the Dolphin's motor power and charging rate are sent too. If no file can be used, Maps gets a fallback model: the road load
  * scaled to the learned consumption. With a file the learned consumption is only shown, for comparison.
@@ -249,6 +250,12 @@ public final class BydBatteryPatch {
     private static volatile long lastForecastAt;
     private static volatile String lastForecastText;
     private static volatile int lastForecastStops = -1;
+    // The last forecast logged (its charging plan decides the next line, BydForecast.Forecast.chargingPlanChanged), and
+    // the newest charging stops seen (chargingText), the capacity then (-1 unknown) and when, for the report.
+    private static volatile BydForecast.Forecast lastLoggedForecast;
+    private static volatile String lastChargingText;
+    private static volatile int lastChargingCapacityWh = -1;
+    private static volatile long lastChargingAt;
     // Maps sends an empty forecast when its main process starts (MviControllerImpl.onCreate resets the listener). Until a
     // forecast with stops arrives in this process, empty ones do not end a guided drive restored from storage.
     private static volatile boolean forecastSeen;
@@ -443,11 +450,19 @@ public final class BydBatteryPatch {
             long count = forecastCount.incrementAndGet();
             String text = forecast.describe();
             int stops = forecast.isEmpty() ? 0 : forecast.stops.size();
-            // The first forecast, the end of guidance and changes in the stops; every forecast is in the drive records.
-            if (count == 1 || stops != lastForecastStops) {
+            // The first forecast, the end of guidance, changes in the stops and new charging plans against the last one
+            // logged; every forecast is in the drive records.
+            if (count == 1 || stops != lastForecastStops || forecast.chargingPlanChanged(lastLoggedForecast)) {
                 ReportLog.i(TAG, "energy forecast " + count + ": " + text + (fresh ? " battery_wh=" + batteryWh : " battery=stale"));
+                lastLoggedForecast = forecast;
             }
             lastForecastStops = stops;
+            if (forecast.chargeStops() > 0) {
+                // Kept after guidance ends (its empty forecast has no stop) for the report.
+                lastChargingText = forecast.chargingText();
+                lastChargingCapacityWh = fresh ? sampleCapacityWh : -1;
+                lastChargingAt = now;
+            }
             lastForecastText = text;
             lastForecastAt = now;
         } catch (Throwable error) {
@@ -786,6 +801,7 @@ public final class BydBatteryPatch {
         for (String name : BydVehicleEnergyFile.tableOrder(capacityWh)) {
             try (InputStream in = assets.open(name)) {
                 BydVehicleEnergyFile file = BydVehicleEnergyFile.read(in, name);
+                if (file.lacksDcCurve()) borrowDcCurves(assets, file);
                 ReportLog.i(TAG, "BYD energy-model file for " + capacityWh + " Wh: " + file.describe());
                 return file;
             } catch (Throwable error) {
@@ -794,6 +810,19 @@ public final class BydBatteryPatch {
         }
         ReportLog.w(TAG, "No BYD energy-model file usable, using the fallback model");
         return null;
+    }
+
+    /**
+     * A table without a DC charging curve (every 81_* table stops at 11 kW AC, so Maps timed every charging stop at
+     * 11 kW) takes the DC curve of 420_1 in the same DiCarServer; if that cannot be read, the table is sent as it is.
+     */
+    private static void borrowDcCurves(AssetManager assets, BydVehicleEnergyFile file) {
+        try (InputStream in = assets.open(BydVehicleEnergyFile.DC_CURVE_TABLE)) {
+            file.borrowDcCurves(BydVehicleEnergyFile.read(in, BydVehicleEnergyFile.DC_CURVE_TABLE));
+        } catch (Throwable error) {
+            ReportLog.w(TAG, "No DC charging curve for " + file.name + ": " + BydVehicleEnergyFile.DC_CURVE_TABLE + " "
+                    + BydEnergyReader.describe(error));
+        }
     }
 
     /** The Dolphin's motor power and charging rate go with its table on the Dolphin only. */
@@ -2528,6 +2557,8 @@ public final class BydBatteryPatch {
                         ? String.format(Locale.ROOT, thai ? "ตาราง BYD %s (DiCarServer) · เลือกจากความจุ %.1f" + NBSP + "kWh"
                         : "BYD %s tables (DiCarServer) · chosen for %.1f" + NBSP + "kWh", file.table(), energyFileCapacityWh / 1000.0)
                         + (!file.lossesReordered ? "" : thai ? " · เรียงค่าตารางที่สลับกลับแล้ว" : " · transposed values put back")
+                        + (file.borrowedDcTable() == null ? "" : (thai ? " · โค้งชาร์จ DC จากตาราง " : " · DC charging curve from ")
+                        + file.borrowedDcTable())
                         + (!sendsDolphinPower(file) ? "" : String.format(Locale.ROOT, thai
                         ? " · มอเตอร์ %d" + NBSP + "kW · ชาร์จ DC %d" + NBSP + "kW"
                         : " · motor %d" + NBSP + "kW · DC charging %d" + NBSP + "kW", PEAK_MOTOR_POWER_W / 1000, MAX_CHARGING_RATE_W / 1000))
@@ -2899,6 +2930,11 @@ public final class BydBatteryPatch {
         return (int) Math.round(soc);
     }
 
+    /** Whether BYD battery runs with the BYD SDK's reader, which reads the display speed ({@link #speedKmh}). */
+    static boolean readsBydSpeed() {
+        return active && reader instanceof BydEnergyReader;
+    }
+
     /** For the speed on the map: the car's display speed, km/h, one BYD SDK call on the caller's thread; NaN when unknown. */
     static double speedKmh() {
         BydBatterySource source = reader;
@@ -3203,6 +3239,8 @@ public final class BydBatteryPatch {
                 .put("measured_capacity_wh", on ? measuredCapacityWh() : JSONObject.NULL)
                 .put("model_source", !on || !energyFileChecked ? "none" : file != null ? "byd_file" : "fallback")
                 .put("table", file != null ? file.table() : JSONObject.NULL)
+                .put("dc_curve", file != null ? file.dcCurveSource() : JSONObject.NULL)
+                .put("curves_to_full", file != null ? file.curvesToFullText() : JSONObject.NULL)
                 .put("table_losses", file != null ? (file.lossesReordered ? "reordered" : "as_stored") : JSONObject.NULL)
                 .put("mass_kg", file != null ? massKg(file) : JSONObject.NULL)
                 .put("load_kg", on ? loadKg : JSONObject.NULL)
@@ -3383,12 +3421,18 @@ public final class BydBatteryPatch {
     }
 
     private static JSONObject forecastReport(long now) throws JSONException {
-        long at = lastForecastAt;
+        long at = lastForecastAt, chargingAt = lastChargingAt;
+        String charging = lastChargingText;
+        int chargingCapacity = lastChargingCapacityWh;
         return new JSONObject()
                 .put("provider", forecastProvider != null ? forecastProvider : JSONObject.NULL)
                 .put("count", forecastCount.get())
                 .put("last", lastForecastText != null ? lastForecastText : JSONObject.NULL)
-                .put("last_age_s", at != 0 ? (now - at) / 1000 : JSONObject.NULL);
+                .put("last_age_s", at != 0 ? (now - at) / 1000 : JSONObject.NULL)
+                // The newest charging stops Maps planned (BydForecast.Forecast.chargingText) and the capacity then.
+                .put("last_charging", charging != null ? charging : JSONObject.NULL)
+                .put("last_charging_capacity_wh", charging != null && chargingCapacity >= 0 ? chargingCapacity : JSONObject.NULL)
+                .put("last_charging_age_s", charging != null && chargingAt != 0 ? (now - chargingAt) / 1000 : JSONObject.NULL);
     }
 
     /** The last 20 drive summaries (no altitude profile), the drive in progress first when there is one. */
