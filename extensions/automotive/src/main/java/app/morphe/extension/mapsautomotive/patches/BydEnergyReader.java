@@ -33,6 +33,8 @@ final class BydEnergyReader implements BydBatterySource {
         double recentConsumptionKwhPer100Km = Double.NaN;
         /** Display-speed signal, accepted only with metric speed and mileage units. */
         double speedKmh = Double.NaN;
+        /** GPS speed of the last fresh fix (BydAltitude.speedKmh), for data only: never used to accept a reading. */
+        double gpsKmh = Double.NaN;
         int consumptionUnit = -1;
         int speedUnit = -1;
         int mileageUnit = -1;

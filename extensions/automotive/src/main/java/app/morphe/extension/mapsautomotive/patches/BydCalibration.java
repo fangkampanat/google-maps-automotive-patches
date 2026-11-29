@@ -40,6 +40,11 @@ import java.util.Locale;
  * this code replayed over the Dolphin's records from 11-07: priced with the factor at each start, 22 guided trips erred
  * 0.75 points rms with rules 3 and 0.69 with rules 4; the factor the car had saved, summed by earlier builds, 0.98).
  * <p>
+ * Without BYD's table (DiLink 5, 0.2.1-dev.15) the same traction factor multiplies the fallback model's road load
+ * ({@link #withoutAux}): that model sends Maps no auxiliary power and DiLink 5 has no battery current, so none is
+ * learned and none is taken off either side (the factor carries it), and no outside temperature is needed. The speed may
+ * be the GPS speed. Its file is its own; it does not replay drive records.
+ * <p>
  * Plain Java without Android APIs, so the JVM probe and the PC replay run it. Thread-safe: the worker feeds readings,
  * Maps' sender thread the forecasts, the dialog and the report read the status. Never throws for odd input.
  */
@@ -293,6 +298,8 @@ final class BydCalibration {
 
     private final BydModelParts.Params prior;
     private final String identity;
+    // The fallback model's calibration: no auxiliary power learned, sent or taken off (withoutAux).
+    private final boolean noAux;
     // The pack factor: BMS energy and current × cell voltage, Wh.
     private double packBmsWh, packCellWh;
     // Standing time (s) and current × cell voltage × time (W·s) per knot, the A/C on or unknown; and with the A/C off.
@@ -359,15 +366,49 @@ final class BydCalibration {
 
     /** A fresh calibration; {@code prior} gives the table's auxiliary power at each knot, {@code identity} the table. */
     BydCalibration(BydModelParts.Params prior, String identity) {
+        this(prior, identity, false);
+    }
+
+    private BydCalibration(BydModelParts.Params prior, String identity, boolean noAux) {
         this.prior = prior;
         this.identity = identity == null ? "" : identity;
+        this.noAux = noAux;
+    }
+
+    /**
+     * The fallback model's calibration from {@link #save()}'s text (null: none saved), {@code identity} the curve its factor
+     * multiplies: no auxiliary power, and seeded (no drive records are replayed). Another curve clears the factor, as
+     * another table does. Never throws.
+     */
+    static BydCalibration withoutAux(String saved, String identity) {
+        double[] none = new double[BydModelParts.AUX_KNOTS_C.length];
+        BydModelParts.Params prior = new BydModelParts.Params(1, 1, 1, 1, none, new boolean[none.length], Double.NaN, 0);
+        BydCalibration c = load(saved, prior, identity, true);
+        c.markSeeded();
+        return c;
+    }
+
+    /** The identity a saved text was measured with ({@link #save()}'s t line), null when there is none. Never throws. */
+    static String savedIdentity(String saved) {
+        if (saved == null) return null;
+        String[] lines = saved.split("\n");
+        if (lines.length == 0 || !HEADER.equals(lines[0].trim())) return null;
+        for (int i = 1; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.startsWith("t,")) return line.substring(2);
+        }
+        return null;
     }
 
     /** From {@link #save()}'s text; a fresh one with a note when the text is not this version or is damaged. Never throws. */
     static BydCalibration load(String saved, BydModelParts.Params prior, String identity) {
-        BydCalibration fresh = new BydCalibration(prior, identity);
+        return load(saved, prior, identity, false);
+    }
+
+    private static BydCalibration load(String saved, BydModelParts.Params prior, String identity, boolean noAux) {
+        BydCalibration fresh = new BydCalibration(prior, identity, noAux);
         if (saved == null) return fresh;
-        BydCalibration loaded = new BydCalibration(prior, identity);
+        BydCalibration loaded = new BydCalibration(prior, identity, noAux);
         try {
             String[] lines = saved.split("\n");
             if (!HEADER.equals(lines[0].trim())) throw new IllegalArgumentException("header");
@@ -507,7 +548,8 @@ final class BydCalibration {
             charging = false;
         }
         int dE = r.energyWh - p.energyWh;
-        if (charging || Math.abs(dE) > MAX_STEP_WH) return;
+        // Without auxiliary power (withoutAux) neither the pack factor nor the standing power is learned.
+        if (charging || Math.abs(dE) > MAX_STEP_WH || noAux) return;
         double pc = cellPower(p), rc = cellPower(r);
         if (Double.isNaN(pc) || Double.isNaN(rc)) return;
         double cellW = (pc + rc) / 2;
@@ -575,9 +617,12 @@ final class BydCalibration {
         c.table = table;
         double temp = last != null && last.outsideC != UNKNOWN ? last.outsideC : Double.NaN;
         Boolean acOn = last != null ? last.acOn : null;
-        c.auxTrueW = Double.isNaN(temp) ? Double.NaN : auxWattsLocked(temp, acOn);
-        // What Maps was sent (the table's is not used: its drain at time); in a replay, the adjusted model's tag.
-        c.auxAssumedW = Double.isNaN(temp) || table ? Double.NaN
+        c.auxTrueW = noAux ? 0 : Double.isNaN(temp) ? Double.NaN : auxWattsLocked(temp, acOn);
+        // What Maps was sent (the table's is not used: its drain at time); in a replay, the adjusted model's tag. The
+        // fallback model sends none, so nothing is taken off and no temperature is needed.
+        c.auxAssumedW = table ? Double.NaN
+                : noAux ? 0
+                : Double.isNaN(temp) ? Double.NaN
                 : seeding ? seedAuxW
                 : frozen != null ? frozen.params().auxWatts(temp, frozen.acOn) : c.auxTrueW;
         c.factor = table ? 1 : sentFactor;
@@ -615,6 +660,36 @@ final class BydCalibration {
     /** The table went to Maps after all (the adjusted model failed to encode). */
     synchronized void modelFailed(int massKg, long wall) {
         sent(true, 1, "T:" + massKg, wall);
+    }
+
+    /**
+     * The fallback model ({@link #withoutAux}): the factor its road load gets now, as {@link #model} gives it (frozen during
+     * a route, the speed relation's or the route's own, times {@link #SAFE_MARGIN}); {@code curve} names the road load it
+     * multiplies, so the forecasts know which model Maps had.
+     */
+    synchronized double fallbackFactor(String curve, long wall) {
+        Frozen values = route && frozen != null ? frozen : current(Double.NaN, null);
+        double factor = (route && frozen != null && !Double.isNaN(tripFactor) ? tripFactor : values.factor) * SAFE_MARGIN;
+        sent(false, factor, "F:" + curve + ":" + factor, wall);
+        return factor;
+    }
+
+    /** Maps got a model this calibration did not price (the fallback without its factor): nothing counts until the next. */
+    synchronized void notPriced(String curve, long wall) {
+        sent(true, 1, "N:" + curve, wall);
+    }
+
+    /** Whether any route counted yet: the factor is then relative to this curve or table. */
+    synchronized boolean hasEvidence() {
+        return routes > 0 || mapsTractionWh > 0;
+    }
+
+    /**
+     * Whether another curve may replace this one: no route counted and none open, checked at once (a route that ends on
+     * Maps' sender thread adds its evidence only while it is open; review of dev.15).
+     */
+    synchronized boolean canChangeCurve() {
+        return !route && !hasEvidence();
     }
 
     /** The measured auxiliary power (W) at a temperature now, the prior where not learned. */
@@ -1265,6 +1340,7 @@ final class BydCalibration {
     }
 
     private double auxWattsLocked(double tempC, Boolean acOn) {
+        if (noAux) return 0;
         double pack = packFactor();
         double off = offWatts(pack);
         if (Boolean.FALSE.equals(acOn) && !Double.isNaN(off)) return off;
