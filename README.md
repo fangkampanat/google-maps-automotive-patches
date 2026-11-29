@@ -4,7 +4,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [MicroG-RE 
 
 [BYD Files](https://tryy.cc/byd), PIN: 344993
 
-![The patched Maps on a BYD Dolphin: route preview to The Mall Korat showing "Arrive with 46%" and "Return with -8%"](docs/gmaps-cars-byd.webp)
+![The patched Maps on a BYD Dolphin during guidance: the car's speed (0 km/h) and battery (15%) at the top left, and the arrival in 44 min (41 km, 16:51) with 4% battery](docs/byd-24017.webp)
 
 ## Features
 
