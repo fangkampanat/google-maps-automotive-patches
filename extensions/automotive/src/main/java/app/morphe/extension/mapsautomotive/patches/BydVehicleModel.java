@@ -449,7 +449,7 @@ final class BydVehicleModel {
     private static String speedText(long metres, long durationMs) {
         double covered = durationMs > 0 ? gpsSeconds * 1000.0 / durationMs : 0;
         return String.format(Locale.ROOT, ";mean_kmh=%.1f;gps_coverage=%.2f;gps_mean_kmh=%s;gps_rms_kmh=%s",
-                durationMs > 0 ? metres * 3.6 / durationMs : 0, covered,
+                durationMs > 0 ? metres * 3600.0 / durationMs : 0, covered,
                 gpsSeconds > 0 ? String.format(Locale.ROOT, "%.1f", gpsKmhSeconds / gpsSeconds) : "none",
                 gpsSeconds > 0 ? String.format(Locale.ROOT, "%.1f", Math.sqrt(gpsSquareSeconds / gpsSeconds)) : "none");
     }
@@ -464,7 +464,7 @@ final class BydVehicleModel {
                     .put("kwh_100km", Math.round(measured * 100) / 100.0)
                     .put("accepted", accepted)
                     .put("regen_wh", regenWh)
-                    .put("mean_kmh", durationMs > 0 ? Math.round(metres * 36.0 / durationMs) / 10.0 : 0)
+                    .put("mean_kmh", durationMs > 0 ? Math.round(metres * 36000.0 / durationMs) / 10.0 : 0)
                     .put("gps_coverage", durationMs > 0 ? Math.round(gpsSeconds * 100000.0 / durationMs) / 100.0 : 0)
                     .put("gps_mean_kmh", gpsSeconds > 0 ? (Object) (Math.round(gpsKmhSeconds / gpsSeconds * 10) / 10.0) : JSONObject.NULL)
                     .put("gps_rms_kmh", gpsSeconds > 0
