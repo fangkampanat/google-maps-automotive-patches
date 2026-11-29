@@ -42,7 +42,7 @@ import java.util.logging.Logger
 // onFlushCompleted, an onSensorChanged whose first instruction no branch reaches, and one start method calling
 // registerListener; else the patch fails.
 //
-// The car's speed (WheelSpeed, 0.2.1-dev.13): on an Android Automotive car, Maps' car service maps the car's speed
+// The car's speed (WheelSpeed): on an Android Automotive car, Maps' car service maps the car's speed
 // (CarPropertyValue) to a speed event at most every 200 ms (gjp.kE: a 200,000,000 ns window, new fug(F)) and posts it on
 // its event bus (GmmEventBusImpl, qxo.c, as hfz.onChangeEvent does); its dead reckoning, "car moving" state and recorder
 // subscribe to it. DiLink 3 has no car service. The patch:

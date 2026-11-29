@@ -27,20 +27,20 @@ import java.util.Locale;
  * route to its ends). The current, read every 10 s, is too coarse for that while driving (a drive on 2026-11-07: ±11 % per
  * 1.5 kWh against the BMS), though fine for the standing power and the pack factor. While Maps forecasts a route (guidance
  * or a route preview) the values sent are frozen at its start; new values apply from the next route. From
- * {@link #TRIP_FROM_KM} into a route the traction factor sent follows that route's own use instead (0.2.1-dev.7) while
+ * {@link #TRIP_FROM_KM} into a route the traction factor sent follows that route's own use instead while
  * Maps takes it (checked at every change, {@link #TRIP_FOLLOWS}), and every factor sent is times
  * {@link #SAFE_MARGIN}; the evidence divides by the factor Maps had, so neither is learned. A long open-road route
- * starts instead with the factor this car's long drives give for the speed Maps expects of it (0.2.1-dev.8,
+ * starts instead with the factor this car's long drives give for the speed Maps expects of it (see
  * {@link #SPEED_FROM_KM}), and the route's own comparison counts from {@link #TRIP_SKIP_KM}.
  * Routes with more than one stop are not used, nor a stretch shortly after a model change or one whose
  * distance does not match the odometer, one with a speed reading missing, or one with the car charging (standing with
  * current into the battery, or the battery rising while standing). A stretch where the car stood or crept (under 200 m
  * by its speed readings, or the odometer did not move) counts like a moving one, Maps' re-pricing included, as a whole
- * trip counts it. Rules 3 counted only its battery there, which also dropped Maps' price for the metres crept (2026-11-22,
- * this code replayed over the Dolphin's records from 11-07: priced with the factor at each start, 22 guided trips erred
+ * trip counts it. Rules 3 counted only its battery there, which also dropped Maps' price for the metres crept (with
+ * this code replayed over the Dolphin's records: priced with the factor at each start, 22 guided trips erred
  * 0.75 points rms with rules 3 and 0.69 with rules 4; the factor the car had saved, summed by earlier builds, 0.98).
  * <p>
- * Without BYD's table (DiLink 5, 0.2.1-dev.15) the same traction factor multiplies the fallback model's road load
+ * Without BYD's table (DiLink 5) the same traction factor multiplies the fallback model's road load
  * ({@link #withoutAux}): that model sends Maps no auxiliary power and DiLink 5 has no battery current, so none is
  * learned and none is taken off either side (the factor carries it), and no outside temperature is needed. The speed may
  * be the GPS speed. Its file is its own; it does not replay drive records.
@@ -54,7 +54,7 @@ final class BydCalibration {
      * The rules the saved traction evidence was measured with, the s line's third field: 1 (a test build that writes none
      * and ignores it, so it still loads the file) BMS steps with Maps' re-pricing at standstill, 2 the 10 s current with
      * standing stretches left out, 3 BMS steps with Maps' change at standstill not counted, 4 BMS steps with Maps' change
-     * counted at standstill too, 5 as 4 with the speed relation's sums (the v line, 0.2.1-dev.8). A file of other rules
+     * counted at standstill too, 5 as 4 with the speed relation's sums (the v line). A file of other rules
      * loads as a fresh calibration that relearns from the drive records (so a rules 4 file gets the relation at once).
      */
     static final int RULES = 5;
@@ -87,14 +87,14 @@ final class BydCalibration {
     static final double FACTOR_PRIOR_WH = 8000, MIN_FACTOR = 0.85, MAX_FACTOR = 1.25, FACTOR_HALVE_WH = 40000;
     static final double FACTOR_PRIOR_WIDE_WH = 3000;
     /**
-     * Every factor sent is times this (0.2.1-dev.7): Maps' arrival reads a little low rather than high, the miss the
-     * Dolphin's owner minds less ("จอ 18% ถึงจริง 20%"). Over 6 long guided trips (this code replayed over the records,
+     * Every factor sent is times this: Maps' arrival reads a little low rather than high, the miss the
+     * driver minds less (shown 18%, arrived with 20%). Over 6 long guided trips (this code replayed over the records,
      * Maps re-pricing at the factor sent) it cut Maps' figures above the arrival by more than 1 point from 40% to 13% of
      * the forecasts, together with {@link #TRIP_FROM_KM}.
      */
     static final double SAFE_MARGIN = 1.03;
     /**
-     * During a route (0.2.1-dev.7): from this many km by the odometer, the factor sent is the route's start factor times
+     * During a route: from this many km by the odometer, the factor sent is the route's start factor times
      * (the route's actual traction + {@link #TRIP_PRIOR_WH}) / (the start factor × Maps' traction at factor 1 +
      * {@link #TRIP_PRIOR_WH}), so a short stretch moves it little; the ratio within these bounds; a new value only when
      * it is at least {@link #TRIP_STEP} from the one sent and {@link #TRIP_STEP_KM} after the last change (each change
@@ -104,7 +104,7 @@ final class BydCalibration {
     static final double TRIP_FROM_KM = 30, TRIP_PRIOR_WH = 7000, TRIP_MIN_RATIO = 0.80, TRIP_MAX_RATIO = 1.25,
             TRIP_STEP = 0.02, TRIP_STEP_KM = 10;
     /**
-     * The route's own comparison counts its stretches from this many km by the odometer (0.2.1-dev.8): the first km of a
+     * The route's own comparison counts its stretches from this many km by the odometer: the first km of a
      * trip use more than the rest (the Dolphin, 8 long trips: 15% over Maps' price in the first 15 km, 5% after; likely the
      * A/C cooling a parked car), which turned a change at 34 km the wrong way. The learning counts the whole route.
      */
@@ -122,7 +122,7 @@ final class BydCalibration {
      * back to the factor Maps last took on it (else its start factor) and counts no stretch and makes no change for
      * {@link #TRIP_QUIET_MS} (Maps might take a model late); ignored ({@link #TRIP_IGNORES}) it makes no other change, but a
      * route that changed under the check (a re-route, a stop added: Maps' answer cannot be read; 1 of 16 long routes in
-     * the Dolphin's records changed within the first check after departure) may change again after that (0.2.1-dev.8).
+     * the Dolphin's records changed within the first check after departure) may change again after that.
      * The S lines' tags say when a check waits or the route is quiet ({@link #tagFlag}), so a replay of the records leaves
      * out the same stretches ({@link #TAG_QUIET_MS} after each such reading).
      */
@@ -132,7 +132,7 @@ final class BydCalibration {
     /** The S line's tag writes the factor sent with 3 decimals: a replay accepts it this far past the bounds. */
     static final double TAG_ROUNDING = 0.0005;
     /**
-     * The speed relation (0.2.1-dev.8). On the open road a driver may keep a steady pace whatever Maps expects: a route
+     * The speed relation. On the open road a driver may keep a steady pace whatever Maps expects: a route
      * Maps expects to be slow is then driven faster than Maps prices it and uses more, a fast one less (the Dolphin, 14
      * drives of 30 km or more: the factor a drive needed 0.89–1.24, correlation −0.64 with Maps' expected speed, while
      * its moving speed stayed 73 ± 6 km/h). Learned from each route counted over at least {@link #RELATION_KM} km whose
@@ -156,7 +156,7 @@ final class BydCalibration {
      * {@link #SPEED_SEEN_WH}, checked as any ({@link #TRIP_FOLLOWS}), the route's own comparison then relative to it. A
      * relation without a slope changes nothing. (Maps re-prices the rest by itself too: within a minute, in the first 6 min
      * of 16 long routes in the Dolphin's records, at most 361 Wh, so half of SPEED_SEEN_WH is above it; a route the check
-     * misreads would teach the relation a wrong point.) This code live over the Dolphin's records from 11-07 (7 long guided
+     * misreads would teach the relation a wrong point.) This code live over the Dolphin's records (7 long guided
      * trips; the relation learned as it went, Maps re-pricing at the factor sent): Maps' figure 2 min after departure
      * 3.96 → 3.17 points rms against the arrival, over the whole trips 2.37 → 1.98, above the arrival by more than 1 point
      * 12% → 13% of the time; with a Maps that never takes a change the learned factor is the one without changes. (The
@@ -472,7 +472,7 @@ final class BydCalibration {
                 // Evidence measured with other rules is not mixed in. A fresh calibration replays the drive records on the
                 // car (BydBatteryPatch seeds one that is not seeded), so the factor is relearned at once with these rules;
                 // the auxiliary power and the pack factor come back from the same records. (Rules 3 to 4 on the Dolphin:
-                // the saved factor 1.10, summed since 11-07 by earlier builds; the replay 1.07.)
+                // the saved factor 1.10, summed by earlier builds; the replay 1.07.)
                 fresh.notes.add("calib_rules_changed;rules=" + rules + "->" + RULES + ";relearn_from_records");
                 fresh.changed = true;
                 return fresh;
@@ -686,7 +686,7 @@ final class BydCalibration {
 
     /**
      * Whether another curve may replace this one: no route counted and none open, checked at once (a route that ends on
-     * Maps' sender thread adds its evidence only while it is open; review of dev.15).
+     * Maps' sender thread adds its evidence only while it is open).
      */
     synchronized boolean canChangeCurve() {
         return !route && !hasEvidence();
@@ -847,8 +847,8 @@ final class BydCalibration {
             while (end < text.length() && (Character.isDigit(text.charAt(end)) || text.charAt(end) == '-')) end++;
             double factor = Double.parseDouble(text.substring(0, slash));
             double watts = Integer.parseInt(text.substring(slash + 1, end));
-            // A factor sent: the learned one within the wide bounds, times the speed relation's ratio (dev.8), a route's own
-            // ratio and the margin (dev.7); the tag has 3 decimals (the widest, 3.21875, reads "3.219").
+            // A factor sent: the learned one within the wide bounds, times the speed relation's ratio, a route's own
+            // ratio and the margin; the tag has 3 decimals (the widest, 3.21875, reads "3.219").
             if (!(factor >= WIDE_MIN_FACTOR * SPEED_MIN_RATIO * TRIP_MIN_RATIO - TAG_ROUNDING
                     && factor <= WIDE_MAX_FACTOR * SPEED_MAX_RATIO * TRIP_MAX_RATIO * SAFE_MARGIN + TAG_ROUNDING)
                     || watts < 0 || watts > MAX_AUX_W) return null;
@@ -1080,7 +1080,7 @@ final class BydCalibration {
         if (seeding || frozen == null || table || c.table) return;
         // Maps priced this forecast with a model sent before the route (a route started within a reading of the last one's
         // end, which changed the factor): Maps moves to the route's at the next reading unchecked, so no stretch counts
-        // for TRIP_QUIET_MS, and the start waits for a forecast priced with the route's factor (review of dev.8).
+        // for TRIP_QUIET_MS, and the start waits for a forecast priced with the route's factor.
         if (!(Math.abs(c.factor / (frozen.factor * SAFE_MARGIN) - 1) < 1e-9)) {
             if (!(c.wall < quietUntil)) {
                 notes.add(String.format(Locale.ROOT, "calib_route_model;maps=%.3f;route=%.3f;quiet", c.factor,
@@ -1195,10 +1195,10 @@ final class BydCalibration {
             follows = sameRoute && known(step) && known(expected) && Math.abs(expected) > 0
                     && step / expected >= (checkFirst ? TRIP_FIRST_SHARE : TRIP_LATER_SHARE);
         }
-        // The route changed under the check (a re-route, a stop added): Maps' answer cannot be read (0.2.1-dev.8). Going back
+        // The route changed under the check (a re-route, a stop added): Maps' answer cannot be read. Going back
         // assumes Maps takes the model sent back as it takes any (the car's Maps re-priced each change within a forecast,
         // without a re-route; a Maps that read a model only when it re-plans would keep the change after the re-route,
-        // as with dev.7's).
+        // as an older build did).
         boolean undecided = ready && !sameRoute;
         if (follows) {
             tripMaps = TRIP_FOLLOWS;

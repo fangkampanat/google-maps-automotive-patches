@@ -69,7 +69,7 @@ final class BydVehicleEnergyFile {
             TEMP_CURVE_AT_POWER = 2, CHARGER_POWER = 1, TIME_TO_FULL = 2, ENERGY_TO_FULL = 1, TIME_TO_FULL_SECS = 2;
     /**
      * A charging curve above this charger power is a DC one. Every 81_* table stops at 11 kW AC (DiCarServer 3.4.0 and
-     * 2.1.0), so Maps' server timed every charging stop of a car on 81_1 at 11 kW (an owner's report, 2026-11-27).
+     * 2.1.0), so Maps' server timed every charging stop of a car on 81_1 at 11 kW (an owner's report).
      */
     private static final int MAX_AC_POWER_W = 22000;
     /**
@@ -1006,7 +1006,7 @@ final class BydVehicleEnergyFile {
      * <p>
      * BYD's tables store each point as the energy charged and the time from empty, with (0, 0) implied when not stored
      * (81_1 starts at 10%): 420_1's 100 kW curve charges to 50% at 52 kW, to 70% at 54 kW and to full at 25 kW. Google's
-     * fields are energy_to_full_wh and time_to_full_secs, and Maps' server reads them so: on the Dolphin (2026-11-28)
+     * fields are energy_to_full_wh and time_to_full_secs, and Maps' server reads them so: on the Dolphin
      * four charging stops fit only that reading, which priced 0–30% at 25 kW and 70–100% at 52 kW. DiCarServer sends the
      * points as stored. Each point (e, t), the origin included, becomes (full − e, last time − t), in rising order, so
      * a charge from a to b takes t(b) − t(a), as in the table.

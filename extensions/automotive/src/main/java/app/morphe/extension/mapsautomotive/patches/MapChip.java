@@ -34,7 +34,7 @@ import java.lang.ref.WeakReference;
  * km/h as the dashboard shows it (BYD SDK, twice a second; none in P) and the battery as the dashboard shows it (BYD
  * battery's reading, every 10 s), drawn as the horizontal battery with the number inside, colored by level. Only on
  * MapsActivity on the car's main display, full screen or a split-screen pane at least 45% of the display wide: Maps'
- * cards and buttons take about 620 px of a pane (Quick Controls' 40:60 split, 2026-11-22), so a 50:50 pane leaves about
+ * cards and buttons take about 620 px of a pane (Quick Controls' 40:60 split), so a 50:50 pane leaves about
  * 330 px beside them for the pill and a 40% pane too little. BYD keeps both panes resumed, so the pill follows Maps'
  * resume and pause there too. Not in picture-in-picture, not in the floating window (LimitedMapsActivity, on its own
  * display) or another small window. Hidden while BYD battery has no fresh reading. A tap opens BYD battery's dialog.

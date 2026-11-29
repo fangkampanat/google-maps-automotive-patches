@@ -1,7 +1,7 @@
 package app.morphe.extension.mapsautomotive.patches;
 
 /**
- * The BYD battery card's badges (0.2.1-dev.6): the level of each value and its colors by day and by night. No Android
+ * The BYD battery card's badges: the level of each value and its colors by day and by night. No Android
  * types, so the thresholds can be checked off the car.
  * <p>
  * Levels: km per 1% of SOC 3.5 and up good, 3.0 to 3.4 warn, below bad (as shown, one decimal); outside 15 to 32 °C good,

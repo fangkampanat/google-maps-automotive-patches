@@ -75,7 +75,7 @@ import app.morphe.extension.shared.Utils;
  * to full, as Google's fields read (BYD stores them from empty). The mass is the table's, which includes the driver, plus the people the
  * user picks in the dialog. With 420_1, the Dolphin Standard Range's table, on the Dolphin (model id
  * 186) the Dolphin's motor power and charging rate are sent too. If no file can be used, Maps gets a fallback model: the road load
- * scaled to the learned consumption, and from 0.2.1-dev.15 that curve times a traction factor measured against Maps' own
+ * scaled to the learned consumption, and that curve times a traction factor measured against Maps' own
  * forecasts as with a table ({@link #encodeFallback}). With a file the learned consumption is only shown, for comparison.
  * Read-only: no ADB, no shell, no raw binder calls, no vehicle writes. Maps' uploads of the battery
  * percentage and of the model to the account need the car permission this app never holds; both go
@@ -300,7 +300,7 @@ public final class BydBatteryPatch {
     private static boolean calibrationTried, calibrationDirty, calibrationFailureLogged, adjustedFailureLogged, calibrationSaveFailureLogged;
     private static long calibrationSavedAt;
     private static BydVehicleEnergyFile calibrationFile;
-    // The fallback model's calibration (0.2.1-dev.15, cars without BYD's table such as DiLink 5; Automatic only): the
+    // The fallback model's calibration (cars without BYD's table such as DiLink 5; Automatic only): the
     // traction factor from Maps' forecasts times the learner's curve (BydCalibration.withoutAux). The curve follows the
     // learner until a route counts, then stays, as the factor is relative to it, until the dialog's reset. Its own file.
     private static final String FALLBACK_CALIBRATION_FILE = "morphe_byd_calibration_fallback.txt";

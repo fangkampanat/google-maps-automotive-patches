@@ -30,8 +30,8 @@ final class BydVehicleModel {
     // Scaling its road-load curve is an experimental normalization, NOT an exact server inverse.
     private static final double REFERENCE_CONSUMPTION = 5758.0 * 100.0 / 68737.0;
     /**
-     * Automatic (0.2.1-dev.15): through Maps Car's OEM slot Maps prices this curve at 1.42× the reference's (M4,
-     * 2026-10-24, the Dolphin: 48% for 132 km, 17.7 kWh/100 km, planned with 12.5 sent), so the learned value scales
+     * Automatic: through Maps Car's OEM slot Maps prices this curve at 1.42× the reference's (a
+     * long drive on the Dolphin: 48% for 132 km, 17.7 kWh/100 km, planned with 12.5 sent), so the learned value scales
      * against 8.377 × 1.42. Only the rolling term A follows it; the drag C keeps the reference's value, so an average
      * learned in town and with the A/C on does not multiply the air drag at motorway speed too (issue #21, a Sealion 7
      * at 125 km/h: Maps planned 2.0× the battery used). Fixed and Manual keep the curve as before.
@@ -128,7 +128,7 @@ final class BydVehicleModel {
     }
 
     /**
-     * The road load the fallback calibration's factor multiplies (BydBatteryPatch, 0.2.1-dev.15): an Automatic model's
+     * The road load the fallback calibration's factor multiplies (BydBatteryPatch): an Automatic model's
      * curve and the consumption it came from. Its {@link #identity} is the calibration's, so a saved calibration keeps
      * its curve while the learner moves on.
      */

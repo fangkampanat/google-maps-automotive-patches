@@ -208,7 +208,7 @@ final class BydForecast {
      * The forecast line of the drive records:
      * "F,&lt;wall&gt;,&lt;batteryWh&gt;,&lt;quality&gt;,&lt;stops&gt;,&lt;finalArrivalWh&gt;,&lt;totalDistanceM&gt;,&lt;totalTimeS&gt;,&lt;toEmptyM&gt;,&lt;chargeStops&gt;",
      * an empty field where a value is unknown (battery below 0, no arrival energy, no distance to empty). The stops with
-     * charging_info, a charger as the destination included (0.2.1-dev.4; older lines end at the distance to empty).
+     * charging_info, a charger as the destination included (older lines end at the distance to empty).
      */
     static String eventLine(long wall, Forecast f, int batteryWh) {
         StringBuilder line = new StringBuilder("F,").append(wall).append(',');

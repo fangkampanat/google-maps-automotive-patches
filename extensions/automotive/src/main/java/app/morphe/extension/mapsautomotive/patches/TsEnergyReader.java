@@ -156,7 +156,7 @@ final class TsEnergyReader implements BydBatterySource {
             }
             TreeSet<String> strings = new TreeSet<>();
             for (Field field : Class.forName(ADAPTER_CLASS).getFields()) {
-                // Constants only: a static String the adapter sets while running could hold the car's data (review of dev.15).
+                // Constants only: a static String the adapter sets while running could hold the car's data.
                 int modifiers = field.getModifiers();
                 if (!Modifier.isStatic(modifiers) || !Modifier.isFinal(modifiers) || field.getType() != String.class) continue;
                 Object value = field.get(null);

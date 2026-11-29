@@ -19,8 +19,8 @@ import java.util.Map;
  * on by default on a BYD that has the sensors below.
  * <p>
  * Maps' inertial stage (dead reckoning between GPS fixes) starts only with an uncalibrated gyroscope (type 16), which
- * BYD DiLink 3 lacks, so Maps uses no motion sensor there. The Dolphin's head unit has two IMUs (car probe,
- * 2026-11-27): smi130 in the turning screen, whose accelerometer reports one fixed value, and smi230, fixed in the car,
+ * BYD DiLink 3 lacks, so Maps uses no motion sensor there. The Dolphin's head unit has two IMUs (a car
+ * probe): smi130 in the turning screen, whose accelerometer reports one fixed value, and smi230, fixed in the car,
  * which the car's own dead reckoning reads every 20 ms. On a BYD with that pair, Maps' inertial input gets it:
  * the gyroscope as its type 16 (Maps reads values 0-2 and subtracts a bias only when there are 6, so none) and the
  * accelerometer as its default one. Android's gravity and linear acceleration are left out, as on a phone without
