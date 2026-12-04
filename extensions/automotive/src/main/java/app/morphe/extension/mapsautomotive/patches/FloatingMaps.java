@@ -16,6 +16,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -34,6 +35,7 @@ import android.service.notification.StatusBarNotification;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.PixelCopy;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
@@ -42,6 +44,7 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -160,6 +163,14 @@ public final class FloatingMaps {
     private static final java.util.Map<View, Integer> pipHidden = new WeakHashMap<>();
     private static volatile int pipHides;
     private static volatile String pipMap, pipStrip;
+    // Back from PiP to full screen, Maps opens itself again like a tap on its icon: BYD's DiLink keeps its Home dock
+    // (app shortcuts, car widgets) over Maps otherwise, since a PiP window going full screen is not an app start to it.
+    private static final Set<Activity> pipWasOn = Collections.newSetFromMap(new WeakHashMap<>());
+    private static volatile int pipReopens;
+    private static volatile String pipReopen;
+    private static volatile String pipCover;
+    private static View coverView;
+    private static Bitmap coverBitmap;
 
     private FloatingMaps() {
     }
@@ -667,8 +678,10 @@ public final class FloatingMaps {
             if (content == null) return;
             if (!activity.isInPictureInPictureMode()) {
                 restorePipView(decor);
+                if (pipWasOn.remove(activity)) reopenAfterPip(activity);
                 return;
             }
+            pipWasOn.add(activity);
             View map = largestMapView(content);
             if (map == null) {
                 pipMap = "none";
@@ -693,6 +706,219 @@ public final class FloatingMaps {
             pipError = String.valueOf(error);
             note("PiP view not set", error);
         }
+    }
+
+    // Shortly after PiP ends: if Maps is full screen with the focus (not closed from PiP), Maps' task goes behind Home
+    // for a moment and its launch intent brings it back, a real switch from Home to Maps as a tap on Maps' icon makes.
+    // (Starting it while it is already in front changes nothing for DiLink.) Auto-enter PiP is off meanwhile, so going
+    // behind Home doesn't make a PiP window; the next look sets it again.
+    // So the switch can't be seen, a still picture of Maps covers the screen meanwhile (when Maps may draw over other
+    // apps), both steps run without animations, and the picture goes once Maps is back with the focus.
+    private static void reopenAfterPip(Activity activity) {
+        WeakReference<Activity> owner = new WeakReference<>(activity);
+        waitForFocusThenBounce(owner, SystemClock.uptimeMillis());
+    }
+
+    // Maps gets the focus a moment after the PiP window grows; checked every 50 ms for up to 1.5 s.
+    private static void waitForFocusThenBounce(WeakReference<Activity> owner, long since) {
+        main.postDelayed(() -> {
+            Activity maps = owner.get();
+            if (maps == null || maps.isFinishing() || maps.isDestroyed() || maps.isInPictureInPictureMode()) return;
+            if (inFront.contains(maps) && maps.hasWindowFocus()) {
+                coverThen(maps, () -> bounce(owner));
+            } else if (SystemClock.uptimeMillis() - since > 1500) {
+                pipReopen = "skipped (closed or no focus)";
+            } else {
+                waitForFocusThenBounce(owner, since);
+            }
+        }, 50);
+    }
+
+    private static void bounce(WeakReference<Activity> owner) {
+        Activity maps = owner.get();
+        if (maps == null || maps.isFinishing() || maps.isDestroyed() || maps.isInPictureInPictureMode()) {
+            removeCover();
+            return;
+        }
+        try {
+            Intent intent = maps.getPackageManager().getLaunchIntentForPackage(maps.getPackageName());
+            if (intent == null) {
+                intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(maps, maps.getClass());
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                    | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            Intent launch = intent;
+            if (Build.VERSION.SDK_INT >= 31) {
+                maps.setPictureInPictureParams(new PictureInPictureParams.Builder().setAutoEnterEnabled(false).build());
+            }
+            pipOn.remove(maps);
+            pipOff.remove(maps);
+            boolean behind = maps.moveTaskToBack(true);
+            maps.overridePendingTransition(0, 0);
+            main.postDelayed(() -> {
+                try {
+                    application.startActivity(launch, ActivityOptions.makeCustomAnimation(application, 0, 0).toBundle());
+                    pipReopens++;
+                    pipReopen = behind ? "switched" : "started (not moved behind)";
+                    ReportLog.i(TAG, "back from PiP: Maps switched to again from Home (" + pipReopens + ")");
+                    removeCoverWhenBack(SystemClock.uptimeMillis());
+                } catch (Throwable error) {
+                    pipReopen = String.valueOf(error);
+                    note("Maps not opened again after PiP", error);
+                    removeCover();
+                }
+            }, 150);
+        } catch (Throwable error) {
+            pipReopen = String.valueOf(error);
+            note("Maps not opened again after PiP", error);
+            removeCover();
+        }
+    }
+
+    // Copies Maps' window into a bitmap (and the map's SurfaceView, if it is one, under the window's picture, which is
+    // see-through there) and shows it in an overlay at the window's place, then runs next. Without the permission, or if
+    // a copy fails, next runs at once (the switch is then seen, but still works).
+    private static void coverThen(Activity maps, Runnable next) {
+        try {
+            removeCover();
+            if (Build.VERSION.SDK_INT < 26 || !Settings.canDrawOverlays(application)) {
+                pipCover = "none (display over other apps not allowed)"; ReportLog.i(TAG, "switch cover: " + pipCover);
+                next.run();
+                return;
+            }
+            View decor = maps.getWindow().getDecorView();
+            int width = decor.getWidth(), height = decor.getHeight();
+            if (width <= 0 || height <= 0) {
+                pipCover = "none (no window size)"; ReportLog.i(TAG, "switch cover: " + pipCover);
+                next.run();
+                return;
+            }
+            int[] where = new int[2];
+            decor.getLocationOnScreen(where);
+            View map = largestMapView(decor);
+            SurfaceView surface = map instanceof SurfaceView && map.getWidth() > 0 && map.getHeight() > 0
+                    ? (SurfaceView) map : null;
+            Bitmap windowPicture = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            PixelCopy.request(maps.getWindow(), windowPicture, windowResult -> {
+                if (windowResult != PixelCopy.SUCCESS) {
+                    windowPicture.recycle();
+                    pipCover = "none (window copy failed " + windowResult + ")"; ReportLog.i(TAG, "switch cover: " + pipCover);
+                    next.run();
+                    return;
+                }
+                if (surface == null) {
+                    showCover(windowPicture, width, height, where, next);
+                    return;
+                }
+                try {
+                    int[] at = new int[2];
+                    surface.getLocationInWindow(at);
+                    int[] decorAt = new int[2];
+                    decor.getLocationInWindow(decorAt);
+                    Bitmap mapPicture = Bitmap.createBitmap(surface.getWidth(), surface.getHeight(), Bitmap.Config.ARGB_8888);
+                    PixelCopy.request(surface, mapPicture, mapResult -> {
+                        if (mapResult != PixelCopy.SUCCESS) {
+                            mapPicture.recycle();
+                            windowPicture.recycle();
+                            pipCover = "none (map copy failed " + mapResult + ")"; ReportLog.i(TAG, "switch cover: " + pipCover);
+                            next.run();
+                            return;
+                        }
+                        try {
+                            Bitmap picture = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                            Canvas canvas = new Canvas(picture);
+                            canvas.drawColor(Color.BLACK);
+                            canvas.drawBitmap(mapPicture, at[0] - decorAt[0], at[1] - decorAt[1], null);
+                            canvas.drawBitmap(windowPicture, 0, 0, null);
+                            mapPicture.recycle();
+                            windowPicture.recycle();
+                            showCover(picture, width, height, where, next);
+                        } catch (Throwable error) {
+                            pipCover = "none (" + error + ")"; ReportLog.i(TAG, "switch cover: " + pipCover);
+                            next.run();
+                        }
+                    }, main);
+                } catch (Throwable error) {
+                    windowPicture.recycle();
+                    pipCover = "none (" + error + ")"; ReportLog.i(TAG, "switch cover: " + pipCover);
+                    next.run();
+                }
+            }, main);
+        } catch (Throwable error) {
+            pipCover = "none (" + error + ")"; ReportLog.i(TAG, "switch cover: " + pipCover);
+            next.run();
+        }
+    }
+
+    private static void showCover(Bitmap bitmap, int width, int height, int[] where, Runnable next) {
+        try {
+            WindowManager windows = (WindowManager) application.getSystemService(Context.WINDOW_SERVICE);
+            WindowManager.LayoutParams params = new WindowManager.LayoutParams(width, height,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    // Touchable: Android 12 keeps a window that passes touches through at most 80% opaque (Home
+                    // would show through); a touch meanwhile is simply dropped.
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.OPAQUE);
+            params.gravity = Gravity.TOP | Gravity.LEFT;
+            params.x = where[0];
+            params.y = where[1];
+            params.windowAnimations = 0;
+            if (Build.VERSION.SDK_INT >= 28) {
+                params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            }
+            params.setTitle("Maps Car switch cover");
+            ImageView view = new ImageView(application);
+            view.setOnTouchListener((touched, event) -> true);
+            view.setScaleType(ImageView.ScaleType.FIT_XY);
+            view.setImageBitmap(bitmap);
+            windows.addView(view, params);
+            coverView = view;
+            coverBitmap = bitmap;
+            pipCover = "shown"; ReportLog.i(TAG, "switch cover: " + pipCover);
+            main.postDelayed(() -> { if (coverView == view) removeCover(); }, 5000);
+            // Two frames so the picture is on screen before Maps goes behind Home.
+            view.postOnAnimation(() -> view.postOnAnimation(next));
+        } catch (Throwable error) {
+            bitmap.recycle();
+            pipCover = "none (" + error + ")"; ReportLog.i(TAG, "switch cover: " + pipCover);
+            next.run();
+        }
+    }
+
+    // Once a Maps screen is in front with the focus, the picture goes after a short wait for Maps' first frames;
+    // after 3 s it goes anyway.
+    private static void removeCoverWhenBack(long since) {
+        if (coverView == null) return;
+        boolean back = false;
+        for (Activity activity : inFront) {
+            if (!activity.isFinishing() && activity.hasWindowFocus() && !activity.isInPictureInPictureMode()) back = true;
+        }
+        if (back) {
+            main.postDelayed(FloatingMaps::removeCover, 120);
+        } else if (SystemClock.uptimeMillis() - since > 3000) {
+            pipCover = "removed after timeout"; ReportLog.i(TAG, "switch cover: " + pipCover);
+            removeCover();
+        } else {
+            main.postDelayed(() -> removeCoverWhenBack(since), 30);
+        }
+    }
+
+    private static void removeCover() {
+        View view = coverView;
+        Bitmap bitmap = coverBitmap;
+        coverView = null;
+        coverBitmap = null;
+        if (view != null) {
+            try {
+                ((WindowManager) application.getSystemService(Context.WINDOW_SERVICE)).removeViewImmediate(view);
+                ReportLog.i(TAG, "switch cover removed");
+            } catch (Throwable error) {
+                note("switch cover not removed", error);
+            }
+        }
+        if (bitmap != null) bitmap.recycle();
     }
 
     // The biggest visible TextureView or SurfaceView: Maps' map (a GL texture view).
@@ -1761,6 +1987,9 @@ public final class FloatingMaps {
                 .put("pip_text_scale", pipTextScale(context))
                 .put("pip_map", pipMap != null ? pipMap : JSONObject.NULL)
                 .put("pip_hides", pipHides)
-                .put("pip_strip", pipStrip != null ? pipStrip : JSONObject.NULL);
+                .put("pip_strip", pipStrip != null ? pipStrip : JSONObject.NULL)
+                .put("pip_reopens", pipReopens)
+                .put("pip_reopen", pipReopen != null ? pipReopen : JSONObject.NULL)
+                .put("pip_cover", pipCover != null ? pipCover : JSONObject.NULL);
     }
 }
