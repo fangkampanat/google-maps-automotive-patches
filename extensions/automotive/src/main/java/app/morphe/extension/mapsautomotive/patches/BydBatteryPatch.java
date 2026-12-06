@@ -2438,8 +2438,8 @@ public final class BydBatteryPatch {
 
         /**
          * A guided trip: start and end with how it ended, its distance, the stops added and a charge; then Maps' battery
-         * on arrival at the start against the battery on arrival (or, while guiding, Maps' latest), and the route preview
-         * before it. Brief: percentages and the difference only.
+         * on arrival at the start and 2 min later against the battery on arrival (or, while guiding, Maps' latest), and the
+         * route preview before it. Brief: percentages and the difference only.
          */
         private String driveText(BydForecast.Guided drive, boolean thai, boolean brief) {
             StringBuilder out = new StringBuilder();
@@ -2458,8 +2458,14 @@ public final class BydBatteryPatch {
             if (!brief && drive.resumes > 0) {
                 out.append(String.format(Locale.ROOT, thai ? " · นำทางต่อ %d ครั้ง" : " · guidance restarted %d×", drive.resumes));
             }
+            String first = levelText(drive.firstArrivalWh, drive.firstShownPercent, drive.capacityWh, brief);
             out.append('\n').append(brief ? (thai ? "Maps ทำนาย " : "Maps forecast ") : (thai ? "Maps ทำนายตอนออก " : "Maps at the start "))
-                    .append(levelText(drive.firstArrivalWh, drive.firstShownPercent, drive.capacityWh, brief));
+                    .append(first);
+            // Maps' figure 2 min later, where a long route's start factor shows (brief: only when it reads otherwise).
+            if (drive.twoMinWall != 0 && drive.twoMinArrivalWh != BydForecast.NO_ENERGY) {
+                String later = levelText(drive.twoMinArrivalWh, drive.twoMinShownPercent, drive.capacityWh, brief);
+                if (!brief || !later.equals(first)) out.append(thai ? " · 2 นาทีต่อมา " : " · 2 min later ").append(later);
+            }
             if (open) {
                 out.append(thai ? " · ล่าสุด " : " · latest ")
                         .append(levelText(drive.lastArrivalWh, drive.lastShownPercent, drive.capacityWh, brief));
@@ -2609,14 +2615,9 @@ public final class BydBatteryPatch {
                     : " · started at ×%.2f from BYD's trip log", s.center) : "")
                     + (s.learning ? (thai ? " · ยังเรียนรู้" : " · still learning") : "")
                     + wideText(s.wideBy, thai));
-            // The speed relation (BydCalibration.RELATION_*): the factor a long open-road route starts with at Maps' speeds.
-            line(text, thai ? "ทางไกลถนนโล่ง" : "Long open roads", !Double.isNaN(s.relationAt75)
-                    ? String.format(Locale.ROOT, thai
-                    ? "×%.2f เมื่อ Maps คาด 60" + NBSP + "กม./ชม. · ×%.2f ที่ 75 · ×%.2f ที่ 90 (จากการขับไกล %d ครั้ง)"
-                    : "×%.2f when Maps expects 60" + NBSP + "km/h · ×%.2f at 75 · ×%.2f at 90 (from %d long drives)",
-                    s.relationAt60, s.relationAt75, s.relationAt90, s.relationRoutes)
-                    : String.format(Locale.ROOT, thai ? "ใช้ค่าเดียวจนกว่าจะได้การขับไกล %d ครั้ง (ตอนนี้ %d)"
-                    : "One factor until %d long drives are learned (%d so far)", BydCalibration.RELATION_MIN_ROUTES, s.relationRoutes));
+            // The speed relation (BydCalibration.RELATION_*): the factor a long open-road route starts with at Maps' base road load
+            // per km (at factor 1).
+            line(text, thai ? "ทางไกลถนนโล่ง" : "Long open roads", relationText(s, thai));
             // After a failure Maps has the table, so nothing "applies" yet. During a route: its start's factor (on a long
             // open-road route the speed relation's), then the one it may follow from TRIP_FROM_KM (one stop, the odometer
             // known, Maps taking it); Maps gets either times SAFE_MARGIN.
@@ -2629,13 +2630,14 @@ public final class BydBatteryPatch {
                         : "ignores".equals(s.tripMaps) ? String.format(Locale.ROOT, thai
                         ? "Maps ไม่รับค่าที่ปรับ เส้นทางนี้กลับไปใช้ ×%.2f" : "Maps did not take a change; this route is back on ×%.2f", back)
                         : "pending".equals(s.speedStart) ? String.format(Locale.ROOT, thai
-                        ? "เส้นทางนี้กำลังลอง ×%.2f ตามความเร็วที่ Maps คาด %.0f" + NBSP + "กม./ชม. รอดูว่า Maps รับไหม"
-                        : "This route is trying ×%.2f for Maps' %.0f" + NBSP + "km/h and checking that Maps takes it",
-                        s.routeSpeedFactor, s.routeSpeedKmh)
+                        ? "เส้นทางนี้กำลังลอง ×%.2f ตามแรงต้านพื้นฐานของ Maps %.1f" + NBSP + "kWh/100" + NBSP + "km รอดูว่า Maps รับไหม"
+                        : "This route is trying ×%.2f for Maps' base road load of %.1f" + NBSP + "kWh/100" + NBSP
+                        + "km and checking that Maps takes it", s.routeSpeedFactor, s.routeWhKm / 10)
                         : onSpeed ? String.format(Locale.ROOT, thai
-                        ? "เส้นทางนี้เริ่มที่ ×%.2f ตามความเร็วที่ Maps คาด %.0f" + NBSP + "กม./ชม. อาจปรับตามที่ใช้จริงหลัง %.0f" + NBSP + "กม."
-                        : "This route starts with ×%.2f for Maps' %.0f" + NBSP + "km/h and may follow its own use after %.0f" + NBSP + "km",
-                        s.routeSpeedFactor, s.routeSpeedKmh, BydCalibration.TRIP_FROM_KM)
+                        ? "เส้นทางนี้เริ่มที่ ×%.2f ตามแรงต้านพื้นฐานของ Maps %.1f" + NBSP + "kWh/100" + NBSP + "km อาจปรับตามที่ใช้จริงหลัง %.0f" + NBSP + "กม."
+                        : "This route starts with ×%.2f for Maps' base road load of %.1f" + NBSP + "kWh/100" + NBSP
+                        + "km and may follow its own use after %.0f" + NBSP + "km", s.routeSpeedFactor, s.routeWhKm / 10,
+                        BydCalibration.TRIP_FROM_KM)
                         : "pending".equals(s.tripMaps) && !Double.isNaN(s.tripFactor) ? String.format(Locale.ROOT, thai
                         ? "เส้นทางนี้กำลังลองค่าใหม่ (×%.2f) รอดูว่า Maps รับไหม" : "This route is trying ×%.2f and checking that Maps takes it", s.tripFactor)
                         : !Double.isNaN(s.tripFactor) ? String.format(Locale.ROOT, thai
@@ -2972,12 +2974,20 @@ public final class BydBatteryPatch {
                     + wideText(s.wideBy, thai)
                     + (s.route && !Double.isNaN(s.tripFactor) ? String.format(Locale.ROOT, thai
                     ? " · เส้นทางนี้ ×%.2f ตามที่ใช้จริง" : " · this route ×%.2f from its own use", s.tripFactor) : ""));
-            if (!Double.isNaN(s.relationAt75)) {
-                line(text, thai ? "ทางไกลถนนโล่ง" : "Long open roads", String.format(Locale.ROOT, thai
-                        ? "×%.2f เมื่อ Maps คาด 60" + NBSP + "กม./ชม. · ×%.2f ที่ 75 · ×%.2f ที่ 90 (จากการขับไกล %d ครั้ง)"
-                        : "×%.2f when Maps expects 60" + NBSP + "km/h · ×%.2f at 75 · ×%.2f at 90 (from %d long drives)",
-                        s.relationAt60, s.relationAt75, s.relationAt90, s.relationRoutes));
-            }
+            if (!Double.isNaN(s.relationAtMean)) line(text, thai ? "ทางไกลถนนโล่ง" : "Long open roads", relationText(s, thai));
+        }
+
+        // The speed relation's line (BydCalibration.RELATION_*): the factor a long open-road route starts with when Maps'
+        // base road load (at factor 1) is the learned routes' mean and RELATION_SHOWN_SPREAD either side, or how many long
+        // drives it still needs.
+        private String relationText(BydCalibration.Status s, boolean thai) {
+            double mean = s.relationMeanWhKm / 10, spread = BydCalibration.RELATION_SHOWN_SPREAD;
+            return !Double.isNaN(s.relationAtMean) ? String.format(Locale.ROOT, thai
+                    ? "×%.2f เมื่อแรงต้านพื้นฐานของ Maps %.1f" + NBSP + "kWh/100" + NBSP + "km · ×%.2f ที่ %.1f · ×%.2f ที่ %.1f (จากการขับไกล %d ครั้ง)"
+                    : "×%.2f when Maps' base road load is %.1f" + NBSP + "kWh/100" + NBSP + "km · ×%.2f at %.1f · ×%.2f at %.1f (from %d long drives)",
+                    s.relationAtLow, mean * (1 - spread), s.relationAtMean, mean, s.relationAtHigh, mean * (1 + spread), s.relationRoutes)
+                    : String.format(Locale.ROOT, thai ? "ใช้ค่าเดียวจนกว่าจะได้การขับไกล %d ครั้ง (ตอนนี้ %d)"
+                    : "One factor until %d long drives are learned (%d so far)", BydCalibration.RELATION_MIN_ROUTES, s.relationRoutes);
         }
 
         // A row of the given table; without a sub line when sub is null.
@@ -3777,14 +3787,16 @@ public final class BydBatteryPatch {
                 .put("trip_km", finiteOrNull(s.tripKm))
                 .put("trip_maps", s.tripMaps)
                 .put("route_speed_kmh", finiteOrNull(s.routeSpeedKmh))
+                .put("route_wh_km", finiteOrNull(s.routeWhKm))
                 .put("route_speed_factor", finiteOrNull(s.routeSpeedFactor))
                 .put("speed_start", s.speedStart)
                 .put("speed_relation", new JSONObject()
                         .put("routes", s.relationRoutes)
                         .put("slope", finiteOrNull(s.relationSlope))
-                        .put("factor_at_60", finiteOrNull(s.relationAt60))
-                        .put("factor_at_75", finiteOrNull(s.relationAt75))
-                        .put("factor_at_90", finiteOrNull(s.relationAt90)))
+                        .put("mean_wh_km", finiteOrNull(s.relationMeanWhKm))
+                        .put("factor_15_below_mean", finiteOrNull(s.relationAtLow))
+                        .put("factor_at_mean", finiteOrNull(s.relationAtMean))
+                        .put("factor_15_above_mean", finiteOrNull(s.relationAtHigh)))
                 .put("seeded", s.seeded)
                 .put("factor_center", s.center)
                 .put("trip_log_ratio", finiteOrNull(s.tripLogRatio))
@@ -3819,14 +3831,16 @@ public final class BydBatteryPatch {
                 .put("trip_km", finiteOrNull(s.tripKm))
                 .put("trip_maps", s.tripMaps)
                 .put("route_speed_kmh", finiteOrNull(s.routeSpeedKmh))
+                .put("route_wh_km", finiteOrNull(s.routeWhKm))
                 .put("route_speed_factor", finiteOrNull(s.routeSpeedFactor))
                 .put("speed_start", s.speedStart)
                 .put("speed_relation", new JSONObject()
                         .put("routes", s.relationRoutes)
                         .put("slope", finiteOrNull(s.relationSlope))
-                        .put("factor_at_60", finiteOrNull(s.relationAt60))
-                        .put("factor_at_75", finiteOrNull(s.relationAt75))
-                        .put("factor_at_90", finiteOrNull(s.relationAt90)))
+                        .put("mean_wh_km", finiteOrNull(s.relationMeanWhKm))
+                        .put("factor_15_below_mean", finiteOrNull(s.relationAtLow))
+                        .put("factor_at_mean", finiteOrNull(s.relationAtMean))
+                        .put("factor_15_above_mean", finiteOrNull(s.relationAtHigh)))
                 .put("factor_wide", s.wide)
                 .put("factor_wide_by", s.wideBy != null ? s.wideBy : JSONObject.NULL)
                 .put("factor_learning", s.learning);
@@ -3891,8 +3905,8 @@ public final class BydBatteryPatch {
     }
 
     /**
-     * The last 10 guided trips: Maps' battery on arrival at the start and later, and the battery when guidance ended; the
-     * route preview before each, the stops, restarts and charges.
+     * The last 10 guided trips: Maps' battery on arrival at the start, 2 min later and last, and the battery when guidance
+     * ended; the route preview before each, the stops, restarts and charges.
      */
     private static JSONArray guidedReport() throws JSONException {
         JSONArray out = new JSONArray();
@@ -3910,6 +3924,10 @@ public final class BydBatteryPatch {
                     .put("first_time_s", drive.firstTimeS)
                     .put("first_stops", drive.firstStops)
                     .put("first_quality", drive.firstQuality)
+                    .put("two_min_wall", drive.twoMinWall != 0 ? drive.twoMinWall : JSONObject.NULL)
+                    .put("two_min_arrival_wh", drive.twoMinWall != 0 ? energyOrNull(drive.twoMinArrivalWh) : JSONObject.NULL)
+                    .put("two_min_arrival_shown_percent", drive.twoMinWall != 0 && drive.twoMinShownPercent >= 0
+                            ? drive.twoMinShownPercent : JSONObject.NULL)
                     .put("last_arrival_wh", energyOrNull(drive.lastArrivalWh))
                     .put("last_arrival_shown_percent", drive.lastShownPercent >= 0 ? drive.lastShownPercent : JSONObject.NULL)
                     .put("last_distance_m", drive.lastDistanceM)
