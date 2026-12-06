@@ -171,9 +171,11 @@ final class BydCalibration {
      * (Wh), and the speed bands (else BYD's trip log) on the same side (above {@link #AGREE_ABOVE} for a factor above
      * {@link #MAX_FACTOR}, below {@link #AGREE_BELOW} for one below {@link #MIN_FACTOR}); with neither, this much
      * traction energy alone ({@link #WIDE_ALONE_WH}). A car that uses 1.5–2× BYD's table (model 128, one owner's report)
-     * could never get past 1.25 before.
+     * could never get past 1.25 before. Up to 0.2.1 the upper bound was 2.0: model 128 on table 81_1 (MC-V64T-P2Q1, 0.2.0)
+     * learned 2.58 over 7 routes and 485 km, its three long guided trips needed 2.5–2.8 and, held at 2.0, arrived 3.4–9.4
+     * kWh below Maps' first figure (218 km: 35% shown, 21% at the end); its 17 km trip needed about 2.4 too.
      */
-    static final double WIDE_MIN_FACTOR = 0.6, WIDE_MAX_FACTOR = 2.0, WIDE_MIN_WH = 3000, WIDE_ALONE_WH = 8000;
+    static final double WIDE_MIN_FACTOR = 0.6, WIDE_MAX_FACTOR = 3.0, WIDE_MIN_WH = 3000, WIDE_ALONE_WH = 8000;
     static final double AGREE_ABOVE = 1.15, AGREE_BELOW = 0.95;
     static final int WIDE_MIN_ROUTES = 2;
     /**
@@ -848,7 +850,7 @@ final class BydCalibration {
             double factor = Double.parseDouble(text.substring(0, slash));
             double watts = Integer.parseInt(text.substring(slash + 1, end));
             // A factor sent: the learned one within the wide bounds, times the speed relation's ratio, a route's own
-            // ratio and the margin; the tag has 3 decimals (the widest, 3.21875, reads "3.219").
+            // ratio and the margin; the tag has 3 decimals (the widest, 4.828125, reads "4.828").
             if (!(factor >= WIDE_MIN_FACTOR * SPEED_MIN_RATIO * TRIP_MIN_RATIO - TAG_ROUNDING
                     && factor <= WIDE_MAX_FACTOR * SPEED_MAX_RATIO * TRIP_MAX_RATIO * SAFE_MARGIN + TAG_ROUNDING)
                     || watts < 0 || watts > MAX_AUX_W) return null;

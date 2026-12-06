@@ -130,6 +130,8 @@ public final class BydBatteryPatch {
      * (which reads high in stop-and-go traffic) outside its own. That verdict is kept and turns the default off from the
      * next start, with a notice; the owner's choice still wins.
      */
+    // MISMATCH_BANDS_HIGH stayed 2.0 when the learning's upper bound went to 3.0 (0.2.2-dev.1, BydCalibration): a model
+    // outside the list that far from its table starts off with the notice, and the owner can turn it on.
     private static final double MISMATCH_BANDS_LOW = 0.6, MISMATCH_BANDS_HIGH = 2.0, MISMATCH_LOG_LOW = 0.5, MISMATCH_LOG_HIGH = 3.0;
     private static final String KEY_MISMATCH = "model_mismatch", KEY_MISMATCH_TEXT = "model_mismatch_text";
     /** The speed bands decide once they have this many finished pools (10 km each). */
@@ -142,6 +144,15 @@ public final class BydBatteryPatch {
     private static final int MIN_BEV_WH = 26000;
     /** Hybrid-size readings in a row (10 s apart) before the verdict is stored: one stale reading at boot is not one. */
     private static final int HYBRID_READINGS = 6;
+    /**
+     * The BYD SDK there but refusing every read (SecurityException "[getDouble] permission deny!" on DiLink 5.0 and 5.1
+     * head units that ship it: MC-FDB0-XXWH, MC-7Y2F-808S): this many refused reads in a row (10 s apart) before any
+     * reading in the process store a verdict that turns the default off from the next start, with the reason in the
+     * dialog. It holds for the head unit's build and the patches version it was found with (an update of either checks
+     * again); a reading withdraws it; the owner's choice still wins.
+     */
+    private static final int DENIED_READS = 6;
+    private static final String KEY_DENIED = "sdk_denied", KEY_DENIED_TEXT = "sdk_denied_text", KEY_DENIED_BUILD = "sdk_denied_build";
     /** BYD's trip log as last read: the table it was priced against, its summary and ratio (JSON). */
     private static final String KEY_TRIP_LOG = "trip_log";
     /**
@@ -230,6 +241,13 @@ public final class BydBatteryPatch {
     // Worker thread only.
     private static long nextHealthAt, nextTemperatureAt;
     private static boolean healthReadFailed;
+    // Worker thread only: refused BYD SDK reads in a row, and whether a reading came in this process.
+    private static int deniedReads;
+    private static boolean readingSeen;
+    /** Refused reads reached DENIED_READS in this process (the dialog, the Settings row and the report). */
+    private static volatile boolean deniedNow;
+    /** The refused-reads verdict as this process read it first: it decides the default until the next start. */
+    private static Boolean startDenied;
     private static int loggedHealthRaw = BydBatteryHealth.UNAVAILABLE;
     private static Context context;
     private static String authority;
@@ -575,6 +593,7 @@ public final class BydBatteryPatch {
                 // The TS adapter's raw values reach the report even when no reading passes.
                 if (reader instanceof TsEnergyReader) ReportBuilder.saveSnapshot(context, false);
             } else {
+                if (reader instanceof BydEnergyReader) readingAllowed();
                 // Data only (the learning windows' speed, the standing drain, DiLink 5's drive records): never decides a reading.
                 sample.gpsKmh = BydAltitude.speedKmh(context);
                 publish(sample);
@@ -601,6 +620,7 @@ public final class BydBatteryPatch {
             BydVehicleModel.unavailable("sdk_error");
             BydSpeedBands.unavailable();
             if (failures++ % 30 == 0) ReportLog.w(TAG, "BYD read failed: " + BydEnergyReader.describe(error));
+            if (reader instanceof BydEnergyReader) readingDenied(error);
         }
         readHealth();
         if (energyModel != null && SystemClock.elapsedRealtime() - lastSampleAt > FRESH_MS) {
@@ -1564,6 +1584,75 @@ public final class BydBatteryPatch {
         }
     }
 
+    // Worker thread only. A refused BYD SDK read before any reading in this process: DENIED_READS in a row store the verdict,
+    // which keeps the default off from the next start. Another failure starts the count again.
+    private static void readingDenied(Throwable error) {
+        if (readingSeen || !(error instanceof SecurityException)) {
+            deniedReads = 0;
+            return;
+        }
+        if (++deniedReads != DENIED_READS) return;
+        deniedNow = true;
+        String text = BydEnergyReader.describe(error);
+        if (text.length() > 120) text = text.substring(0, 120);
+        try {
+            context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean(KEY_DENIED, true)
+                    .putString(KEY_DENIED_TEXT, text).putString(KEY_DENIED_BUILD, deniedBuild()).apply();
+        } catch (RuntimeException ignored) {
+            // The notice still shows in this process.
+        }
+        ReportLog.i(TAG, "BYD SDK refused " + DENIED_READS + " reads in a row (" + text
+                + "): not supported on this car, off by default from the next start");
+        ReportBuilder.saveSnapshot(context, true);
+    }
+
+    // Worker thread only. The first BYD SDK reading in this process withdraws a refused-reads verdict.
+    private static void readingAllowed() {
+        if (readingSeen) return;
+        readingSeen = true;
+        deniedReads = 0;
+        boolean stored = storedDenied(context);
+        if (!deniedNow && !stored) return;
+        deniedNow = false;
+        try {
+            context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean(KEY_DENIED, false).apply();
+        } catch (RuntimeException ignored) {
+            // Withdrawn at the next start's reading.
+        }
+        ReportLog.i(TAG, "BYD SDK reading works: the refused-reads verdict is withdrawn");
+    }
+
+    /** The refused-reads verdict as this process started with it (see {@link #readingDenied}). */
+    private static boolean denied(Context context) {
+        Boolean value = startDenied;
+        if (value != null) return value;
+        value = storedDenied(context);
+        startDenied = value;
+        return value;
+    }
+
+    // The stored verdict, when it was found on this head unit build with this patches version.
+    private static boolean storedDenied(Context context) {
+        try {
+            SharedPreferences preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
+            return preferences.getBoolean(KEY_DENIED, false) && deniedBuild().equals(preferences.getString(KEY_DENIED_BUILD, ""));
+        } catch (RuntimeException error) {
+            return false;
+        }
+    }
+
+    private static String deniedBuild() {
+        return Build.FINGERPRINT + " " + Utils.getPatchesReleaseVersion();
+    }
+
+    private static String deniedText(Context context) {
+        try {
+            return context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getString(KEY_DENIED_TEXT, "");
+        } catch (RuntimeException error) {
+            return "";
+        }
+    }
+
     // Worker thread only. A reading published after hybrid-size ones: the dialog's hybrid notice goes. A full-size one
     // ([capacityWh] above 0: SOC 10% or more, at least MIN_BEV_WH) shows those were not this car's battery: the count starts
     // again and a verdict they stored in this process is withdrawn. 0: published for another reason (the owner's choice,
@@ -1697,11 +1786,13 @@ public final class BydBatteryPatch {
             return (thai ? "ปิดชั่วคราว (เปิดคืนใน " : "Off for now (back on in ") + ReportPatch.reportPlace(context, thai) + ")";
         }
         if (!isEnabled(context)) {
+            if (isByd() && hasBydSdk() && denied(context)) return thai ? "ปิด · ระบบรถไม่ให้อ่านแบต" : "Off · the car refuses battery reads";
             if (untestedByd(context) && mismatch(context)) return thai ? "ปิด · ข้อมูลรถไม่เข้ากัน" : "Off · car data does not fit";
             if (untestedByd(context)) return thai ? "ปิด · ยังไม่ได้ทดสอบรุ่นนี้" : "Off · model not tested";
             return thai ? "ปิด" : "Off";
         }
         if (!active) return thai ? "เปิด · ไม่พบระบบรถ BYD" : "On · no BYD system found";
+        if (deniedNow) return thai ? "เปิด · ระบบรถไม่ให้อ่านแบต" : "On · the car refuses battery reads";
         if (smallBatteryWh > 0) return thai ? "เปิด · แบตขนาดไฮบริด ไม่ส่งให้ Maps" : "On · hybrid-size battery, not sent to Maps";
         double soc = lastSoc;
         if (Double.isNaN(soc)) return thai ? "เปิด · รอแบตเตอรี่" : "On · waiting for the battery";
@@ -1782,7 +1873,10 @@ public final class BydBatteryPatch {
         private final TextView[] chips = new TextView[LOADS_KG.length];
         private final TextView[] chargingStopChips = new TextView[ArrivalBattery.CHARGING_STOP_CHOICES.length];
         private final TextView[] destinationChips = new TextView[ArrivalBattery.DESTINATION_CHOICES.length];
-        private int paintedChargingStop = -1, paintedDestination = -1;
+        // Charging stops Maps adds by itself (ChargingStops): "Maps adds them", then "Don't add".
+        private final TextView[] stopsChips = new TextView[2];
+        private TextView stopsCaption;
+        private int paintedChargingStop = -1, paintedDestination = -1, paintedStops = -1;
         // The average over all speeds, then city, mixed, highway and above 90% SOC.
         private final Row[] rows = new Row[5];
         // Per 1% of SOC: above 90%, 90% and below, then the whole battery (the main view's km per 1%).
@@ -1952,6 +2046,7 @@ public final class BydBatteryPatch {
             arrivalChips(ArrivalBattery.DESTINATION, destinationChips, thai ? "ที่ปลายทาง อย่างน้อย" : "At the destination, at least");
             arrivalCaption = text(14, secondary, false);
             arrival.addView(arrivalCaption);
+            stopsRow();
 
             // Battery on the phone (PhoneBattery), one switch, on by default: Maps' uploads to the Google account carry the
             // battery percentage and the car's energy model while it is on. A change applies at Maps' next upload of each.
@@ -2083,8 +2178,10 @@ public final class BydBatteryPatch {
             boolean enabled = isEnabled(host);
             if (toggle.isChecked() != enabled) toggle.setChecked(enabled);
             if (!enabled || !active) {
-                boolean untested = !enabled && untestedByd(host), far = untested && mismatch(host);
-                status.setText(!enabled ? (far ? (thai ? "ปิด · ข้อมูลรถไม่เข้ากัน" : "Off · the car's data does not fit")
+                boolean refused = !enabled && isByd() && hasBydSdk() && denied(host);
+                boolean untested = !enabled && !refused && untestedByd(host), far = untested && mismatch(host);
+                status.setText(!enabled ? (refused ? (thai ? "ปิด · ระบบรถไม่ให้อ่านแบต" : "Off · the car refuses battery reads")
+                        : far ? (thai ? "ปิด · ข้อมูลรถไม่เข้ากัน" : "Off · the car's data does not fit")
                         : untested ? (thai ? "ปิด · ยังไม่ได้ทดสอบกับรถรุ่นนี้" : "Off · not tested on this car model")
                         : (thai ? "ปิด" : "Off"))
                         : (thai ? "เปิด · ไม่พบระบบรถ BYD (BYD SDK)" : "On · no BYD vehicle system (BYD SDK) found"));
@@ -2093,6 +2190,9 @@ public final class BydBatteryPatch {
                         + " เปลี่ยนแล้วแอปจะเริ่มใหม่"
                         : "Turn on so Maps knows the battery level, shows the battery on arrival and plans charging stops."
                         + " The app restarts after a change.")
+                        + (!refused ? "" : thai
+                        ? "\n\nระบบของรถคันนี้ไม่ให้แอปอ่านแบต จึงปิดไว้ เปิดเพื่อลองอ่านอีกครั้งได้"
+                        : "\n\nThis car's system did not let apps read the battery, so this starts off. Turn it on to check again.")
                         + (!far ? "" : thai
                         ? "\n\nข้อมูลที่วัดจากรถคันนี้ไม่เข้ากับ BYD battery (" + mismatchShown(host, true)
                         + ") จึงปิดไว้ เปิดเองได้ แต่แบตเมื่อถึงปลายทางอาจคลาดเคลื่อนมาก"
@@ -2124,6 +2224,7 @@ public final class BydBatteryPatch {
                     : fresh
                     ? readAt == 0 ? (thai ? "เปิด · รอ Maps อ่านข้อมูล" : "On · waiting for Maps to read")
                     : (thai ? "เปิด · ส่งให้ Maps แล้ว" : "On · sent to Maps")
+                    : deniedNow ? (thai ? "เปิด · ระบบรถไม่ให้อ่านแบต" : "On · the car refuses battery reads")
                     : sampledAt == 0 ? (thai ? "เปิด · รออ่านแบตเตอรี่จากรถ" : "On · waiting for the car's battery")
                     : (thai ? "เปิด · ไม่มีข้อมูลล่าสุด ถอนข้อมูลจาก Maps แล้ว" : "On · no recent reading, withdrawn from Maps"));
             BydVehicleModel.Status model = BydVehicleModel.status();
@@ -2210,6 +2311,11 @@ public final class BydBatteryPatch {
                 paintChoices(destinationChips, ArrivalBattery.DESTINATION_CHOICES, destination);
             }
             arrivalCaption.setText(arrivalCaption(thai));
+            int stops = ChargingStops.added(host) ? 0 : 1;
+            if (paintedStops != stops) {
+                paintedStops = stops;
+                for (int i = 0; i < stopsChips.length; i++) M3.chip(stopsChips[i], colors, i == stops);
+            }
 
             show(phone, true);
             boolean phoneOn = PhoneBattery.isOn(host);
@@ -2600,6 +2706,36 @@ public final class BydBatteryPatch {
                 levelChips[i] = chip;
             }
             arrival.addView(chipRow);
+        }
+
+        // Charging stops Maps adds by itself: two chips; a change restarts Maps (it builds its EV features at its start).
+        private void stopsRow() {
+            TextView caption = text(14, secondary, false);
+            caption.setText(thai ? "จุดชาร์จระหว่างทาง" : "Charging stops on the way");
+            caption.setPadding(0, px(8), 0, 0);
+            arrival.addView(caption);
+            LinearLayout chipRow = horizontal();
+            String[] labels = thai ? new String[]{"ให้ Maps เพิ่มเอง", "ไม่ต้องเพิ่ม"} : new String[]{"Maps adds them", "Don't add"};
+            for (int i = 0; i < stopsChips.length; i++) {
+                boolean add = i == 0;
+                TextView chip = text(15, primary, false);
+                chip.setGravity(Gravity.CENTER);
+                chip.setMinHeight(px(48));
+                chip.setPadding(px(6), px(4), px(6), px(4));
+                chip.setText(labels[i]);
+                chip.setOnClickListener(view -> {
+                    if (ChargingStops.added(host) != add) confirmChargingStops(host, add);
+                });
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1);
+                params.setMargins(i == 0 ? 0 : px(4), px(4), i == stopsChips.length - 1 ? 0 : px(4), px(4));
+                chipRow.addView(chip, params);
+                stopsChips[i] = chip;
+            }
+            arrival.addView(chipRow);
+            stopsCaption = text(14, secondary, false);
+            stopsCaption.setText(thai ? "ไม่ต้องเพิ่ม: Maps วางเส้นทางโดยไม่เพิ่มจุดชาร์จเอง ยังค้นหาสถานีชาร์จแล้วเพิ่มเป็นจุดแวะได้"
+                    : "Don't add: Maps plans the route without adding charging stops. You can still add a charger by search.");
+            arrival.addView(stopsCaption);
         }
 
         private void selectArrival(String level, int choice) {
@@ -3115,6 +3251,20 @@ public final class BydBatteryPatch {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, context.getResources().getDisplayMetrics());
     }
 
+    // Maps builds its EV features at its start, so a new charging stops choice restarts the app. Cancel changes nothing.
+    private static void confirmChargingStops(Activity activity, boolean add) {
+        boolean thai = UiDensityPatch.isThai(activity);
+        new M3.Builder(activity)
+                .setTitle(add ? (thai ? "ให้ Maps เพิ่มจุดชาร์จเอง?" : "Let Maps add charging stops?")
+                        : (thai ? "ไม่ให้ Maps เพิ่มจุดชาร์จเอง?" : "Stop Maps from adding charging stops?"))
+                .setMessage(thai ? "Maps จะเริ่มใหม่ การนำทางที่กำลังทำงานจะหยุด" : "Maps restarts. Active navigation stops.")
+                .setPositiveButton(thai ? "เปลี่ยนและเริ่มใหม่" : "Change and restart", (dialog, which) -> {
+                    if (ChargingStops.choose(activity, add)) Utils.restartApp(activity);
+                })
+                .setNegativeButton(thai ? "ยกเลิก" : "Cancel", null)
+                .show();
+    }
+
     // Maps reads the vehicle type and creates its listeners at start, so the app restarts. The battery
     // dialog stays open behind this one, so Cancel returns to it unchanged.
     private static void confirmRestart(Activity activity, boolean enable) {
@@ -3223,7 +3373,7 @@ public final class BydBatteryPatch {
      * verdict ({@link #checkMismatch}). Wider than {@link #testedModel}, never used for it.
      */
     private static boolean defaultOn(Context context) {
-        if (!hasBydSdk()) return false;
+        if (!hasBydSdk() || denied(context)) return false;
         return defaultOnModel(modelId(context)) || hasEnergyTables(context) && !mismatch(context);
     }
 
@@ -3496,6 +3646,7 @@ public final class BydBatteryPatch {
                 .put("learner", on ? learnerReport() : JSONObject.NULL)
                 .put("speed_bands", on ? speedBandsReport() : JSONObject.NULL)
                 .put("arrival", ArrivalBattery.report(context))
+                .put("charging_stops", ChargingStops.report(context))
                 .put("phone", PhoneBattery.report(context))
                 .put("forecasts", on ? forecastReport(now) : JSONObject.NULL)
                 .put("guided_drives", on ? guidedReport() : JSONObject.NULL)
@@ -3511,6 +3662,9 @@ public final class BydBatteryPatch {
                 .put("model_mismatch_stored", storedMismatch(context) ? mismatchText(context) : JSONObject.NULL)
                 .put("model_check_text", mismatchText(context).isEmpty() ? JSONObject.NULL : mismatchText(context))
                 .put("small_battery_wh", smallBatteryWh > 0 ? smallBatteryWh : JSONObject.NULL)
+                // BYD SDK reads refused: the verdict this process started with, and whether this process saw them.
+                .put("sdk_denied", denied(context) ? deniedText(context) : JSONObject.NULL)
+                .put("sdk_denied_now", deniedNow)
                 .put("energy_tables", energyTables != null ? energyTables : JSONObject.NULL)
                 .put("drive_log", on ? BydDriveLog.status() : JSONObject.NULL)
                 .put("standing", on ? BydStandingDrain.report() : JSONObject.NULL)

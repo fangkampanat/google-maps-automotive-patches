@@ -749,6 +749,7 @@ public final class ReportPatch {
             case SafeMode.COLOR_SCHEME: return thai ? "สีกลางวัน/กลางคืน" : "Day/night colors";
             case SafeMode.CLUSTER_SATELLITE: return thai ? "ดาวเทียมบนแผนที่หน้าปัด" : "Satellite on the cluster map";
             case SafeMode.BUILDINGS_3D: return thai ? "อาคาร 3 มิติ (3D buildings)" : "3D buildings";
+            case SafeMode.SPEED_LIMITS: return thai ? "ป้ายจำกัดความเร็ว" : "Speed limits";
             case SafeMode.HOME_WORK: return thai ? "ปุ่มบ้านและที่ทำงาน" : "Home and Work shortcuts";
             case SafeMode.SEARCH_CARD_COLLAPSED: return thai ? "การ์ดค้นหาเริ่มแบบย่อ" : "Search card starts collapsed";
             case SafeMode.FLOATING_MAPS: return thai ? "หน้าต่างลอย" : "Floating window";
@@ -775,6 +776,7 @@ public final class ReportPatch {
             case SafeMode.COLOR_SCHEME: return thai ? "ใช้สีของ Maps" : "Maps' colors";
             case SafeMode.CLUSTER_SATELLITE: return thai ? "แผนที่หน้าปัดไม่แสดงดาวเทียม" : "no satellite on the cluster map";
             case SafeMode.BUILDINGS_3D: return thai ? "ชั้นแผนที่ไม่มีอาคาร 3 มิติ" : "no 3D buildings in the map layers";
+            case SafeMode.SPEED_LIMITS: return thai ? "ป้ายจำกัดความเร็วขึ้นเฉพาะตอนนำทาง หรือที่ Google เปิดให้" : "the speed limit shows only in guidance or where Google turns it on";
             case SafeMode.HOME_WORK: return thai ? "ไอคอนใต้ช่องค้นหาเป็นหมวดของ Maps" : "the icons under the search box are Maps' categories";
             case SafeMode.SEARCH_CARD_COLLAPSED: return thai ? "การ์ดค้นหาเปิดแบบเต็ม" : "the search card opens expanded";
             case SafeMode.FLOATING_MAPS: return thai ? "ไม่มีหน้าต่าง Maps เมื่อแอปอื่นบัง" : "no Maps window when another app covers Maps";

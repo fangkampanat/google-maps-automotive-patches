@@ -353,7 +353,10 @@ final class ReportBuilder {
      * The car platform, for head units other than the tested BYD: the automotive feature (Android
      * Automotive), whether Android Automotive's car library and the TS car adapter (the vehicle SDK of
      * DiLink 5) load in this app, the system's shared libraries by name, and the user this app runs as
-     * (Android Automotive keeps apps out of user 0, the system user; DiLink runs them there).
+     * (Android Automotive keeps apps out of user 0, the system user; DiLink runs them there). The feature is read as
+     * the system declares it (the two-argument call, which the patch "Android 9 (API 28)" leaves alone; its
+     * PackageManager28 hides the feature from Maps where Maps gets no car library). car_api: whether Maps gets
+     * android.car (ApiCompat.canCreateCar); ecarx: ECARX's car layer (Geely, Lynk & Co), which turns it off on Android 9.
      */
     private static JSONObject platform(Context context) throws JSONException {
         PackageManager packages = context.getPackageManager();
@@ -368,8 +371,10 @@ final class ReportBuilder {
             // Left empty.
         }
         return new JSONObject()
-                .put("automotive", packages.hasSystemFeature("android.hardware.type.automotive"))
+                .put("automotive", packages.hasSystemFeature("android.hardware.type.automotive", 0))
                 .put("android_car", loads(context, "android.car.Car"))
+                .put("car_api", ApiCompat.carApiAvailable())
+                .put("ecarx", loads(context, ApiCompat.ECARX_CAR_LAYER))
                 .put("ts_car_adapter", loads(context, "com.ts.lib.caradapter.CarAdapterManager"))
                 .put("shared_libraries", libraries)
                 .put("user_id", Process.myUid() / PER_USER_RANGE)
@@ -444,6 +449,8 @@ final class ReportBuilder {
                 .put("driver_side", DriverSide.report(context))
                 .put("color_scheme", ColorScheme.report(context))
                 .put("buildings_3d", SafeMode.included(SafeMode.BUILDINGS_3D) ? Buildings3d.report() : JSONObject.NULL)
+                .put("speed_limits", SafeMode.included(SafeMode.SPEED_LIMITS) ? SpeedLimits.report() : JSONObject.NULL)
+                .put("oem_settings", SpeedLimits.oemSettings(context))
                 .put("cluster_satellite", ClusterSatellite.report())
                 .put("home_work", SafeMode.included(SafeMode.HOME_WORK) ? HomeWorkShortcuts.report() : JSONObject.NULL)
                 .put("search_card_collapsed", SafeMode.included(SafeMode.SEARCH_CARD_COLLAPSED) ? SearchCard.report() : JSONObject.NULL)
