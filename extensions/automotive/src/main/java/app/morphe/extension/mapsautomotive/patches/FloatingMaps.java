@@ -169,6 +169,13 @@ public final class FloatingMaps {
     private static volatile int pipReopens;
     private static volatile String pipReopen;
     private static volatile String pipCover;
+    // A PiP window on screen is closed (not only auto-enter turned off) when it may no longer show: in P, R or N, or
+    // without a gear reading while "Only in D" is on, when guidance ends, or when the floating window is turned off.
+    // [pipClosedAt]: uptime of the last close, so a PiP flag that lags behind isn't closed twice.
+    private static volatile int pipCloses;
+    private static volatile String pipClose, pipWaits;
+    private static long pipClosedAt;
+    private static final long PIP_CLOSE_GAP_MS = 1500;
     private static View coverView;
     private static Bitmap coverBitmap;
 
@@ -301,7 +308,7 @@ public final class FloatingMaps {
         try {
             if (!userOn(application)) {
                 tearDown("turned off");
-                if (!pipOn.isEmpty()) updatePip(false);
+                if (usePip || !pipOn.isEmpty()) updatePip(false, "floating window off");
                 return;
             }
             boolean front = !inFront.isEmpty();
@@ -352,7 +359,18 @@ public final class FloatingMaps {
             boolean gearKnown = guiding && gearWatched();
             if (gearKnown) readGear(now);
             // PiP on leaving Maps: in guidance, and in D when the owner chose "Only in D" (never over the rear camera).
-            if (usePip) updatePip(guiding && (!gearKnown || gearAllows(lastGear, driveSince, now)));
+            // Unlike the card, PiP needs a gear reading then: without one it stays off rather than risk the camera.
+            if (usePip) {
+                boolean onlyD = onlyInDrive(application);
+                int pipGear = gearKnown ? lastGear : BydGear.UNKNOWN;
+                boolean allowed = guiding && pipGearAllows(onlyD, pipGear, driveSince, now);
+                String waits = !guiding ? "guidance ended" : allowed ? null : pipWaitReason(pipGear, gearReader() != null);
+                if (!java.util.Objects.equals(waits, pipWaits)) {
+                    pipWaits = waits;
+                    if (guiding) ReportLog.i(TAG, "picture-in-picture " + (waits == null ? "allowed" : "off: " + waits));
+                }
+                updatePip(allowed, waits);
+            }
             boolean watchCover = false;
             if (guiding && !usePip) {
                 if (front) {
@@ -401,6 +419,22 @@ public final class FloatingMaps {
     static boolean gearAllows(int gear, long driveSince, long now) {
         if (gear == BydGear.UNKNOWN) return true;
         return BydGear.driving(gear) && now - driveSince >= D_HOLD_MS;
+    }
+
+    /**
+     * PiP may open (or stay open) in this gear: always without "Only in D"; with it only on a reading of D (or M, S)
+     * that has held [D_HOLD_MS], never without a reading, so an unread gear can't leave PiP over the rear camera.
+     * Plain Java.
+     */
+    static boolean pipGearAllows(boolean onlyInD, int gear, long driveSince, long now) {
+        if (!onlyInD) return true;
+        return gear != BydGear.UNKNOWN && gearAllows(gear, driveSince, now);
+    }
+
+    /** Why PiP waits in guidance with "Only in D" on, for the log and the report. Plain Java. */
+    static String pipWaitReason(int gear, boolean hasReader) {
+        if (gear == BydGear.UNKNOWN) return hasReader ? "gear not read" : "gear can't be read on this system";
+        return BydGear.driving(gear) ? "until 30 s in D" : "gear " + BydGear.name(gear);
     }
 
     /**
@@ -596,36 +630,61 @@ public final class FloatingMaps {
     }
 
     // Auto-enter PiP on (in guidance) or off for each MapsActivity on screen; it stays set while Maps is covered. Also
-    // notes when Maps goes into or out of the PiP window.
-    private static void updatePip(boolean want) {
+    // notes when Maps goes into or out of the PiP window. Off ([why] says why) also closes a PiP window on screen.
+    private static void updatePip(boolean want, String why) {
         boolean inPip = false;
         for (Activity activity : inFront) {
             if (activity.isFinishing() || activity.isDestroyed() || !MAPS_ACTIVITY.equals(activity.getClass().getName())) continue;
             if (activity.isInPictureInPictureMode()) inPip = true;
             watchPipLayout(activity);
             applyPipView(activity);
-            if ((want ? pipOn : pipOff).contains(activity)) continue;
-            try {
-                int[] ratio = PIP_RATIOS[pipRatioChoice(activity)];
-                PictureInPictureParams.Builder params = new PictureInPictureParams.Builder()
-                        .setAspectRatio(new Rational(ratio[0], ratio[1]));
-                if (Build.VERSION.SDK_INT >= 31) params.setAutoEnterEnabled(want).setSeamlessResizeEnabled(true);
-                activity.setPictureInPictureParams(params.build());
-                pipSets++;
-                pipAuto = want;
-                ReportLog.i(TAG, "picture-in-picture on leaving Maps: " + (want ? "on, " + ratio[0] + ":" + ratio[1] : "off"));
-            } catch (Throwable error) {
-                pipError = String.valueOf(error);
-                note("picture-in-picture not set", error);
-            }
-            (want ? pipOn : pipOff).add(activity);
-            (want ? pipOff : pipOn).remove(activity);
+            if (!(want ? pipOn : pipOff).contains(activity)) setPip(activity, want);
+            if (!want && activity.isInPictureInPictureMode()) closePip(activity, why != null ? why : "not allowed");
         }
         if (inPip != lastInPip) {
             lastInPip = inPip;
             if (inPip) pipEntered++;
             ReportLog.i(TAG, "picture-in-picture " + (inPip ? "entered" : "left"));
             ReportBuilder.saveSnapshot(application, true);
+        }
+    }
+
+    // Auto-enter PiP on or off for one MapsActivity, with the chosen shape.
+    private static void setPip(Activity activity, boolean want) {
+        try {
+            int[] ratio = PIP_RATIOS[pipRatioChoice(activity)];
+            PictureInPictureParams.Builder params = new PictureInPictureParams.Builder()
+                    .setAspectRatio(new Rational(ratio[0], ratio[1]));
+            if (Build.VERSION.SDK_INT >= 31) params.setAutoEnterEnabled(want).setSeamlessResizeEnabled(true);
+            activity.setPictureInPictureParams(params.build());
+            pipSets++;
+            pipAuto = want;
+            ReportLog.i(TAG, "picture-in-picture on leaving Maps: " + (want ? "on, " + ratio[0] + ":" + ratio[1] : "off"));
+        } catch (Throwable error) {
+            pipError = String.valueOf(error);
+            note("picture-in-picture not set", error);
+        }
+        (want ? pipOn : pipOff).add(activity);
+        (want ? pipOff : pipOn).remove(activity);
+    }
+
+    // Closes Maps' PiP window: its task goes behind the others, as when the PiP window is swiped away. Maps keeps
+    // guiding in the background and opens full screen again from its icon. No switch back to Maps follows.
+    private static void closePip(Activity activity, String why) {
+        long now = SystemClock.uptimeMillis();
+        if (now - pipClosedAt < PIP_CLOSE_GAP_MS) return;
+        pipClosedAt = now;
+        pipWasOn.remove(activity);
+        try {
+            boolean closed = activity.moveTaskToBack(true);
+            pipCloses++;
+            pipClose = why + (closed ? "" : " (not moved)");
+            ReportLog.i(TAG, "picture-in-picture closed: " + pipClose);
+            ReportBuilder.saveSnapshot(application, true);
+        } catch (Throwable error) {
+            pipClose = why + ": " + error;
+            pipError = String.valueOf(error);
+            note("picture-in-picture not closed", error);
         }
     }
 
@@ -678,10 +737,18 @@ public final class FloatingMaps {
             if (content == null) return;
             if (!activity.isInPictureInPictureMode()) {
                 restorePipView(decor);
-                if (pipWasOn.remove(activity)) reopenAfterPip(activity);
+                // Not after a close of ours (it moves Maps behind the other apps, it doesn't go full screen).
+                if (pipWasOn.remove(activity) && SystemClock.uptimeMillis() - pipClosedAt > 2 * PIP_CLOSE_GAP_MS) {
+                    reopenAfterPip(activity);
+                }
                 return;
             }
-            pipWasOn.add(activity);
+            // Just entered PiP: a look at the gear and guidance at once, so a PiP window that opened as the camera came
+            // up (R) is closed now, not at the next look.
+            if (pipWasOn.add(activity) && main != null) {
+                main.removeCallbacks(watcher);
+                main.post(watcher);
+            }
             View map = largestMapView(content);
             if (map == null) {
                 pipMap = "none";
@@ -1521,7 +1588,7 @@ public final class FloatingMaps {
             tearDown("picture-in-picture chosen");
             usePip = pipSupported;
         } else {
-            if (!pipOn.isEmpty()) updatePip(false);
+            if (!pipOn.isEmpty()) updatePip(false, "picture-in-picture off in Settings");
             usePip = false;
         }
         pipOn.clear();
@@ -1641,6 +1708,7 @@ public final class FloatingMaps {
         private final int primary, secondary, accent;
         private final LinearLayout content, permission, windowSection, homeRow;
         private final M3.Switch toggle, gearToggle, homeToggle, pipToggle;
+        private final LinearLayout gearRow;
         private final TextView status, intro, gearStatusText, homeStatusText, pipStatusText, resetCaption, reset, handling,
                 sizeTitle;
         private final TextView[] sizeChips, opacityChips, ratioChips;
@@ -1727,13 +1795,13 @@ public final class FloatingMaps {
 
             gearStatusText = text(14, secondary, false);
             gearToggle = new M3.Switch(themed, colors);
-            if (gearAvailable) {
-                LinearLayout gearRow = switchRow(thai ? "แสดงเฉพาะเกียร์ D" : "Only in D", 16, gearStatusText, gearToggle,
-                        () -> setOnlyInDrive(host, !onlyInDrive(host)));
-                gearRow.setMinimumHeight(px(56));
-                gearRow.setPadding(0, px(4), 0, px(4));
-                windowSection.addView(gearRow);
-            }
+            // Shown where the gear can be read, and with PiP chosen also where it can't: PiP then waits for D, so
+            // this is where the owner turns that off.
+            gearRow = switchRow(thai ? "แสดงเฉพาะเกียร์ D" : "Only in D", 16, gearStatusText, gearToggle,
+                    () -> setOnlyInDrive(host, !onlyInDrive(host)));
+            gearRow.setMinimumHeight(px(56));
+            gearRow.setPadding(0, px(4), 0, px(4));
+            windowSection.addView(gearRow);
 
             homeStatusText = text(14, secondary, false);
             homeToggle = new M3.Switch(themed, colors);
@@ -1797,6 +1865,10 @@ public final class FloatingMaps {
             pipToggle.setChecked(pip);
             pipStatusText.setText(!pipSupported
                     ? (thai ? "ระบบนี้ไม่รองรับ (ต้องใช้ Android 12 ขึ้นไป)" : "Not available on this system (needs Android 12+)")
+                    : pip && onlyInDrive(host) && !gearAvailable
+                    ? (thai ? "ปิดอยู่: Maps อ่านเกียร์ในระบบนี้ไม่ได้ (ปิด \"แสดงเฉพาะเกียร์ D\" เพื่อใช้ PiP)"
+                            : "Off: Maps can't read the gear on this system (turn off Only in D to use PiP)")
+                    : pip && onlyInDrive(host) ? (thai ? "แทนหน้าต่างลอย · เฉพาะเกียร์ D" : "Instead of the floating window, only in D")
                     : pip ? (thai ? "แทนหน้าต่างลอย" : "Instead of the floating window")
                     : cardRefused ? (thai ? "แนะนำ: ระบบนี้ไม่ยอมเปิดหน้าต่างลอย" : "Recommended: this system refuses the floating window")
                     : (thai ? "ถ้าหน้าต่างลอยไม่ขึ้นในรถของคุณ" : "If the floating window doesn't show in your car"));
@@ -1813,8 +1885,13 @@ public final class FloatingMaps {
             paintSegments(ratioChips, pipRatioChoice(host));
             boolean only = onlyInDrive(host);
             gearToggle.setChecked(only);
-            gearStatusText.setText(only ? (thai ? "ซ่อนตอน P, R และ N · กลับมาเมื่ออยู่ D ครบ 30 วินาที"
-                    : "Hidden in P, R and N; shows again after 30 s in D") : (thai ? "แสดงทุกเกียร์" : "Shown in every gear"));
+            gearRow.setVisibility(gearAvailable || pip ? View.VISIBLE : View.GONE);
+            gearStatusText.setText(!gearAvailable && only
+                    ? (thai ? "อ่านเกียร์ไม่ได้ · PiP จะไม่เปิด" : "The gear can't be read here, so PiP stays off")
+                    : !only ? (thai ? "แสดงทุกเกียร์" : "Shown in every gear")
+                    : pip ? (thai ? "ปิดตอน P, R และ N · เปิดอีกครั้งเมื่ออยู่ D ครบ 30 วินาที"
+                            : "Closes in P, R and N; opens again after 30 s in D")
+                    : (thai ? "ซ่อนตอน P, R และ N · กลับมาเมื่ออยู่ D ครบ 30 วินาที" : "Hidden in P, R and N; shows again after 30 s in D"));
             boolean offHome = hideOverHome(host);
             homeToggle.setChecked(offHome);
             homeStatusText.setText(offHome ? (thai ? "ซ่อนขณะอยู่หน้า Home" : "Hidden while Home is on screen")
@@ -1990,6 +2067,9 @@ public final class FloatingMaps {
                 .put("pip_strip", pipStrip != null ? pipStrip : JSONObject.NULL)
                 .put("pip_reopens", pipReopens)
                 .put("pip_reopen", pipReopen != null ? pipReopen : JSONObject.NULL)
-                .put("pip_cover", pipCover != null ? pipCover : JSONObject.NULL);
+                .put("pip_cover", pipCover != null ? pipCover : JSONObject.NULL)
+                .put("pip_waits", pipWaits != null ? pipWaits : JSONObject.NULL)
+                .put("pip_closes", pipCloses)
+                .put("pip_close", pipClose != null ? pipClose : JSONObject.NULL);
     }
 }
