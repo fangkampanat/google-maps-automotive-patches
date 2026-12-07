@@ -39,6 +39,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [MicroG-RE 
 - **BYD navigation volume** for spoken directions.
 - **BYD GPS interval**: During guidance on DiLink 3, Maps asks for GPS every 500 ms instead of every 100 ms. The car delivers a fix every 500 ms either way.
 - **BYD motion sensors**: On cars with the same sensors as the Dolphin, Maps gets the car's gyro, accelerometer and speed to place the arrow between GPS fixes. Tested on a Dolphin only. Based on a BYD Seal owner's contribution.
+- **Tunnel arrow**: In tunnels, while the car's speed reaches Maps (BYD motion sensors), the arrow stays normal: not grey, no "Searching for GPS" and no "GPS signal lost". Contributed by a BYD Seal owner.
 - **Navigation speech**: When Google's online voice has no prompt ready, Maps uses the head unit's text-to-speech voice, so you still hear street names. Contributed by a BYD Atto 3 owner.
 - **Updates**: A daily check for a new release, on by default. It sends only the patches version. Maps from the ready-made APK in BYD Files can install the next release after you confirm.
 - **Report Maps** icon for problem reports, and a safe mode.
@@ -122,6 +123,7 @@ Eligible versions: Any version.
 | Navigation speech | Lets Maps use the head unit's text-to-speech voice for spoken directions when Google's online voice has none ready, so you hear street names instead of short canned prompts. |  |
 | Search card starts collapsed | The home screen's search card opens collapsed to the search box; the chevron expands it. |  |
 | Send to car | Lets phone Maps send a trip to the head unit through MicroG-RE (push routes, the notification service identity and maps.app.goo.gl links). A sent trip opens on the display Maps is on, so Maps stays in a launcher's map frame. Adds a Send to car row in Settings: a status check and the car's name in phone Maps (default "Vehicle 1"). |  |
+| Tunnel arrow | Keeps the car arrow normal (not grey, no "Searching for GPS") in tunnels while the car's speed reaches Maps (BYD motion sensors). |  |
 
 <!-- PATCHES_END -->
 
