@@ -184,7 +184,9 @@ final class BydCalibration {
      * traction energy alone ({@link #WIDE_ALONE_WH}). A car that uses 1.5–2× BYD's table (model 128, one owner's report)
      * could never get past 1.25 before. Up to 0.2.1 the upper bound was 2.0: model 128 on table 81_1 (MC-V64T-P2Q1, 0.2.0)
      * learned 2.58 over 7 routes and 485 km, its three long guided trips needed 2.5–2.8 and, held at 2.0, arrived 3.4–9.4
-     * kWh below Maps' first figure (218 km: 35% shown, 21% at the end); its 17 km trip needed about 2.4 too.
+     * kWh below Maps' first figure (218 km: 35% shown, 21% at the end); its 17 km trip needed about 2.4 too. Most of that
+     * came from the table: 2.1.0's 81_1 stores its drag in km/h units and was read as m/s (converted from 0.2.2-dev.5,
+     * {@link BydVehicleEnergyFile#KMH_DRAG_BELOW}).
      */
     static final double WIDE_MIN_FACTOR = 0.6, WIDE_MAX_FACTOR = 3.0, WIDE_MIN_WH = 3000, WIDE_ALONE_WH = 8000;
     static final double AGREE_ABOVE = 1.15, AGREE_BELOW = 0.95;
