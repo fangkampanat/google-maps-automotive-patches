@@ -205,6 +205,7 @@ public final class WheelSpeed {
             post(current, speed);
             lastPosted = speed;
             postedAtMs = android.os.SystemClock.elapsedRealtime();
+            CarSpeedTrail.add(speed);
             postFailuresInRow = 0;
             return true;
         } catch (Throwable error) {

@@ -35,8 +35,8 @@ final class ReportLog {
             "MorpheBydBattery", "MorpheBydDrive", "MorpheBydModel", "MorpheColorScheme", "MorpheDriverSide", "MorpheFloatingMaps", "MorpheGmsCore",
             "MorpheGpsInterval", "MorpheHomeWork", "MorpheLanguage", "MorpheLocationKeeper", "MorpheLocationLockout", "MorpheLocationService",
             "MorpheMotionSensors", "MorpheNavigationSpeech", "MorphePhoneBattery", "MorphePipelinePriority", "MorpheReport", "MorpheSafeMode",
-            "MorpheSearchCard", "MorpheSendToCar", "MorpheSpeedLimits", "MorpheTtsWarmup", "MorpheTunnelArrow", "MorpheTunnelRhythm",
-            "MorpheUiDensity", "MorpheUpdate", "MorpheWatchdog", "MorpheWheelSpeed", "MorpheWindow"};
+            "MorpheSearchCard", "MorpheSendToCar", "MorpheSmoothArrow", "MorpheSpeedLimits", "MorpheTtsWarmup", "MorpheTunnelArrow",
+            "MorpheTunnelRhythm", "MorpheUiDensity", "MorpheUpdate", "MorpheWatchdog", "MorpheWheelSpeed", "MorpheWindow"};
     private static final long MAX_FILE_BYTES = 256 * 1024;
     private static final int MAX_LINE_CHARS = 1024, STACK_FRAMES = 5, CAUSE_FRAMES = 2, MAX_CAUSES = 3, MAX_PENDING = 500;
     private static final String CURRENT = "0.txt", PREVIOUS = "1.txt";
