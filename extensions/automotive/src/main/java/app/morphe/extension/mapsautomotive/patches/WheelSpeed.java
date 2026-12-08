@@ -202,6 +202,7 @@ public final class WheelSpeed {
         try {
             post(current, speed);
             lastPosted = speed;
+            CarSpeedTrail.add(speed);
             postFailuresInRow = 0;
             return true;
         } catch (Throwable error) {
