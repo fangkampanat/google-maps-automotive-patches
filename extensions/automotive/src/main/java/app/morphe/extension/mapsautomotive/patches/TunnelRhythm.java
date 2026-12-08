@@ -1,18 +1,19 @@
 package app.morphe.extension.mapsautomotive.patches;
 
-import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.SystemClock;
-import android.view.View;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.util.Arrays;
 
 import app.morphe.extension.shared.Utils;
 
 /**
- * Tunnel rhythm: Maps publishes a dead-reckoned position about every second without GPS, as with GPS.
+ * Tunnel rhythm (patch "Tunnel rhythm", switch "tunnel_rhythm"): Maps publishes a dead-reckoned position about every
+ * second without GPS, as with GPS.
  * <p>
  * Maps' location pipeline (oec in 26.10.120003.E) restarts a timer, "LocationPipeline lackOfGps", after every
  * location input ({@code location_pipeline_gps_timeout_ms}, 1300 ms). With GPS a fix comes first, so positions
@@ -24,7 +25,8 @@ import app.morphe.extension.shared.Utils;
  * A restart from within the timer task (on the same thread, within {@link #TASK_WINDOW_MS} of its start) gets
  * {@link #TARGET_MS} minus the time the task has already taken (at least {@link #MIN_MS}, at most Maps' own
  * value): the next timer position comes one second after this one. A restart after a location input keeps
- * Maps' value, so nothing changes while GPS is there. Settings row "Tunnel rhythm", on by default.
+ * Maps' value, so nothing changes while GPS is there. A switch in the "Position and arrow" row
+ * ({@link PositionArrow}), applied at once.
  */
 public final class TunnelRhythm {
     static final String TAG = "MorpheTunnelRhythm";
@@ -34,9 +36,15 @@ public final class TunnelRhythm {
     static final long MIN_MS = 300L;
     /** A restart this soon after the timer task started is the task's own restart. */
     static final long TASK_WINDOW_MS = 1_000L;
+    /**
+     * A gap is logged (when it reaches this many timer positions, about 5 s without GPS, and when it ends) only from
+     * this length: short gaps (a garage entrance, a busy head unit) are only counted, so the log keeps its history.
+     */
+    static final int LOG_GAP_POSITIONS = 5;
     private static final int MAX_SAMPLES = 256;
 
-    private static volatile Boolean on;
+    /** The owner's choice, read once; null until read. */
+    private static volatile Boolean chosen;
     // Only touched on Maps' location thread (the timer task and the pipeline's restarts run there).
     private static long taskStartMs;
     private static Thread taskThread;
@@ -44,6 +52,9 @@ public final class TunnelRhythm {
     private static long gapStartMs;
     private static final long[] taskMs = new long[MAX_SAMPLES];
     private static int taskCount;
+    // For the report.
+    private static volatile int gaps, shortened, longestGapS;
+    private static volatile long lastGapAt;
 
     private TunnelRhythm() {
     }
@@ -60,6 +71,12 @@ public final class TunnelRhythm {
             long now = SystemClock.elapsedRealtime();
             boolean fromTask = taskThread == Thread.currentThread() && taskStartMs > 0 && now - taskStartMs <= TASK_WINDOW_MS;
             taskThread = null;
+            if (!enabled()) {
+                // Off (safe mode or the owner's switch): Maps' value, nothing counted or logged.
+                gapPositions = 0;
+                taskCount = 0;
+                return maps;
+            }
             if (!fromTask) {
                 if (gapPositions > 0) gapEnded(now);
                 return maps;
@@ -67,11 +84,11 @@ public final class TunnelRhythm {
             long spent = now - taskStartMs;
             if (taskCount < MAX_SAMPLES) taskMs[taskCount++] = spent;
             if (gapPositions++ == 0) gapStartMs = taskStartMs;
-            if (!enabled()) return maps;
-            long result = Math.max(MIN_MS, Math.min(maps, TARGET_MS - spent));
-            if (gapPositions == 1) {
-                ReportLog.i(TAG, "no GPS: a position every " + TARGET_MS + " ms (Maps: every " + maps + " ms + computing, "
-                        + spent + " ms this time)");
+            long result = choose(maps, spent);
+            if (result != maps) shortened++;
+            if (gapPositions == LOG_GAP_POSITIONS) {
+                ReportLog.i(TAG, "no GPS for " + (now - gapStartMs) / 1000 + " s: a position every " + TARGET_MS
+                        + " ms (Maps: every " + maps + " ms + computing, " + spent + " ms this time)");
             }
             return result;
         } catch (Throwable error) {
@@ -79,72 +96,64 @@ public final class TunnelRhythm {
         }
     }
 
+    /** The restart delay from within the timer task: one second after the task started, within MIN_MS..maps. Plain Java. */
+    static long choose(long maps, long spent) {
+        return Math.max(Math.min(MIN_MS, maps), Math.min(maps, TARGET_MS - spent));
+    }
+
     private static void gapEnded(long now) {
-        long[] sorted = Arrays.copyOf(taskMs, taskCount);
-        Arrays.sort(sorted);
-        long median = sorted.length == 0 ? 0 : sorted[sorted.length / 2];
-        long max = sorted.length == 0 ? 0 : sorted[sorted.length - 1];
-        ReportLog.i(TAG, "location input again after " + (now - gapStartMs) / 1000 + " s: " + gapPositions
-                + " timer positions, computing median " + median + " ms max " + max + " ms ("
-                + (enabled() ? "1 s rhythm" : "switch off, Maps' rhythm") + ")");
+        long seconds = (now - gapStartMs) / 1000;
+        gaps++;
+        lastGapAt = System.currentTimeMillis();
+        if (seconds > longestGapS) longestGapS = (int) Math.min(Integer.MAX_VALUE, seconds);
+        if (gapPositions >= LOG_GAP_POSITIONS) {
+            long[] sorted = Arrays.copyOf(taskMs, taskCount);
+            Arrays.sort(sorted);
+            long median = sorted.length == 0 ? 0 : sorted[sorted.length / 2];
+            long max = sorted.length == 0 ? 0 : sorted[sorted.length - 1];
+            ReportLog.i(TAG, "location input again after " + seconds + " s: " + gapPositions
+                    + " timer positions, computing median " + median + " ms max " + max + " ms");
+        }
         gapPositions = 0;
         taskCount = 0;
     }
 
+    /** The safe-mode switch and the owner's choice. */
     static boolean enabled() {
-        Boolean value = on;
+        if (!SafeMode.on(SafeMode.TUNNEL_RHYTHM)) return false;
+        Boolean value = chosen;
         if (value != null) return value;
         Context context = Utils.isContextSet() ? Utils.getContext() : null;
         if (context == null) return true;
-        value = prefs(context).getBoolean(KEY_ON, true);
-        on = value;
-        ReportLog.i(TAG, "Tunnel rhythm " + (value ? "on" : "off"));
+        value = chosen(context);
+        chosen = value;
         return value;
+    }
+
+    /** The owner's choice in the "Position and arrow" row, on by default. */
+    static boolean chosen(Context context) {
+        return prefs(context).getBoolean(KEY_ON, true);
+    }
+
+    static void setChosen(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_ON, value).apply();
+        chosen = value;
+        ReportLog.i(TAG, "switch -> " + (value ? "on" : "off"));
     }
 
     private static SharedPreferences prefs(Context context) {
         return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    private static void setEnabled(Context context, boolean value) {
-        prefs(context).edit().putBoolean(KEY_ON, value).apply();
-        on = value;
-        ReportLog.i(TAG, "switch -> " + (value ? "on" : "off"));
-    }
-
-    // ---- Settings row ----
-
-    /** Injection point: the row title. */
-    public static String getSettingsTitle(Context context) {
-        return UiDensityPatch.isThai(context) ? "จังหวะในอุโมงค์" : "Tunnel rhythm";
-    }
-
-    /** Injection point: the row subtitle. */
-    public static String getSettingsSummary(Context context) {
-        boolean thai = UiDensityPatch.isThai(context);
-        if (prefs(context).getBoolean(KEY_ON, true)) {
-            return thai ? "เปิด: ตำแหน่งทุกวินาทีเมื่อไม่มี GPS" : "On: a position every second without GPS (tunnels)";
-        }
-        return thai ? "ปิด" : "Off";
-    }
-
-    /** Injection point: the row's click action: one switch, applied at once. */
-    public static Runnable getSettingsAction(Context context, View container) {
-        return () -> {
-            Activity activity = UiDensityPatch.findActivity(context);
-            if (activity == null && container != null) activity = UiDensityPatch.findActivity(container.getContext());
-            if (activity == null || activity.isFinishing()) {
-                ReportLog.w(TAG, "No activity for the tunnel rhythm dialog: " + context);
-                return;
-            }
-            Activity host = activity;
-            boolean thai = UiDensityPatch.isThai(host);
-            new AlertDialog.Builder(host)
-                    .setTitle(getSettingsTitle(host))
-                    .setMultiChoiceItems(new String[]{thai ? "ตำแหน่งทุกวินาทีเมื่อไม่มี GPS" : "A position every second without GPS"},
-                            new boolean[]{prefs(host).getBoolean(KEY_ON, true)}, (dialog, which, isChecked) -> setEnabled(host, isChecked))
-                    .setPositiveButton("OK", null)
-                    .show();
-        };
+    /** For the problem report (main process). */
+    static JSONObject report(Context context) throws JSONException {
+        long last = lastGapAt;
+        return new JSONObject()
+                .put("on", SafeMode.on(SafeMode.TUNNEL_RHYTHM) && chosen(context))
+                .put("chosen", chosen(context))
+                .put("gaps", gaps)
+                .put("shortened", shortened)
+                .put("longest_gap_s", longestGapS)
+                .put("last_gap_at", last != 0 ? ReportBuilder.formatUtc(last) : JSONObject.NULL);
     }
 }

@@ -39,12 +39,14 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [MicroG-RE 
 - **Send to car** from phone Google Maps on the same Google account, with a status check. If a launcher shows Maps in a frame, a sent trip opens in that frame. Contributed by a BYD Seal owner.
 - **BYD navigation volume** for spoken directions.
 - **BYD GPS interval**: During guidance on DiLink 3, Maps asks for GPS every 500 ms instead of every 100 ms. The car delivers a fix every 500 ms either way.
-- **BYD motion sensors**: On cars with the same sensors as the Dolphin or the Seal, Maps gets the car's gyro, accelerometer and speed to place the arrow between GPS fixes. Tested on a Dolphin and a Seal. Based on a BYD Seal owner's contribution.
+- **BYD motion sensors**: On cars with the same sensors as the Dolphin or the Seal, Maps gets the car's gyro, accelerometer and speed to place the arrow between GPS fixes. Tested on a Dolphin, and on a Seal by its owner. Based on a BYD Seal owner's contribution.
+- **Position and arrow**: The arrow doesn't jump back while driving or stopping. In tunnels it stays normal for up to 3 minutes while Maps gets the car's speed, and it moves every second. Maps' position work gets the CPU first, and on Android 10 GPS keeps working while another app covers Maps during guidance or in a launcher's frame. Each is a switch in one Settings row. Contributed by a BYD Seal owner.
+- **Google account**: Choose which Google account in MicroG-RE Maps uses. Contributed by a BYD Seal owner.
 - **Navigation speech**: When Google's online voice has no prompt ready, Maps uses the head unit's text-to-speech voice, so you still hear street names. Contributed by a BYD Atto 3 owner.
 - **Updates**: A daily check for a new release, on by default. It sends only the patches version. Maps from the ready-made APK in BYD Files can install the next release after you confirm.
 - **Report Maps** icon for problem reports, and a safe mode.
 
-Display size, Language, Driver side, Day/night colors, Floating window, BYD battery, Battery icon, Send to car, MicroG-RE reminder, Position priority and Updates are in Maps' Settings. All patches except Android 9 (API 28) and Search card starts collapsed are on by default; only that set is tested.
+Display size, Language, Driver side, Day/night colors, Floating window, BYD battery, Battery icon, Position and arrow, Google account, Send to car, MicroG-RE reminder and Updates are in Maps' Settings. All patches except Android 9 (API 28) and Search card starts collapsed are on by default; only that set is tested.
 
 ## Tested
 
@@ -103,7 +105,7 @@ Reports leave out your location, e-mail, VIN and push tokens, and are deleted af
 ## Patches list
 
 <!-- PATCHES_START -->
-[v0.2.2-dev.6](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.2.2-dev.6) · 15 patches
+[v0.2.2-dev.7](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.2.2-dev.7) · 21 patches
 
 Eligible versions: Any version.
 
@@ -119,15 +121,22 @@ Eligible versions: Any version.
 | Battery icon | Shows the battery on arrival and at chargers as a horizontal battery with the percentage inside, green, yellow or red by level, where Maps shows the percentage beside its battery icon (guidance card, stops, search results). On BYD the map also shows the car's speed and battery. A Battery icon row in Settings switches back to Maps' icon or turns the speed and battery off. |  |
 | Floating Maps window | Shows the next turn, the map and the arrival time in a small window at the bottom right during guidance, when the camera, another app or Home covers Maps. Tap the window to open Maps; drag it to move it, or drag its top-left corner to resize it. On BYD it shows only in D; after P, R or N it comes back after 30 s in D. It needs "Display over other apps"; its Settings row opens that page, turns the window on or off, keeps it off Home and sets its size and opacity. |  |
 | Google Maps Automotive for MicroG-RE | Runs Google Maps for Android Automotive on Android 10 with MicroG-RE 7.3.0, named "Maps" unless the App name option says otherwise. Adds display size, language, driver side and day/night color settings, a problem report, an update check and a safe mode. The cluster map uses the main map's colors and satellite layer. | • App name |
+| Google account switch | Choose which Google account in MicroG-RE Maps uses, in a Google account row in Settings. Another app signed with your key, or adb, can switch it with the broadcast app.morphe.mapsautomotive.SWITCH_ACCOUNT sent to Maps' package. |  |
 | Home and Work shortcuts | Turns the third and fourth icons under the search box into Home and Work, but keeps a charging or gas station icon there. Tap Home or Work to start the route to the place saved in your Google account. |  |
+| Location in the background | On Android 10, keeps Maps' GPS working while another app covers Maps during guidance or with Maps in a launcher's frame, with a notification. A switch in the Position and arrow row in Settings. |  |
 | Navigation speech | Lets Maps use the head unit's text-to-speech voice for spoken directions when Google's online voice has none ready, so you hear street names instead of short canned prompts. |  |
-| Position priority | Starts Maps' position threads ("Location", "Sensors") at Android's display priority and its guidance threads ("NavInternal", "NavState") at the default priority, so positions are not published late on a loaded head unit. Settings row, on by default; a change applies the next time Maps starts. |  |
+| Position priority | Starts Maps' position and guidance threads at a higher CPU priority, so the arrow doesn't fall behind while another app keeps the head unit busy. A switch in the Position and arrow row in Settings. |  |
 | Search card starts collapsed | The home screen's search card opens collapsed to the search box; the chevron expands it. |  |
 | Send to car | Lets phone Maps send a trip to the head unit through MicroG-RE (push routes, the notification service identity and maps.app.goo.gl links). A sent trip opens on the display Maps is on, so Maps stays in a launcher's map frame. Adds a Send to car row in Settings: a status check and the car's name in phone Maps (default "Vehicle 1"). |  |
+| Smooth arrow | Stops the arrow from jumping back while driving or stopping: it aims at where the car is now, not where a late position put it. A switch in the Position and arrow row in Settings. |  |
 | Speed limits | Shows Maps' own speed limit sign also without guidance, on every road where Google's map data has a limit. Google turns it on for this app only in some countries. |  |
+| Tunnel arrow | In tunnels, keeps the arrow normal (no grey arrow, no "Searching for GPS") for up to 3 minutes while Maps gets the car's speed from BYD motion sensors. A switch in the Position and arrow row in Settings. |  |
+| Tunnel rhythm | Without GPS (tunnels), Maps places the arrow about every second instead of every 1.5-2 s. A switch in the Position and arrow row in Settings. |  |
 
 <!-- PATCHES_END -->
 
 ## Credits and license
 
 Built on [Morphe](https://github.com/MorpheApp) and [MicroG-RE](https://github.com/MorpheApp/MicroG-RE). The project is unofficial and not endorsed by Google, BYD or Morphe. Source code is licensed under [GPL-3.0](LICENSE); preserve [NOTICE](NOTICE). Build instructions: [docs/build-setup.md](docs/build-setup.md).
+
+Base pull requests on the `dev` branch, which has the changes since the last release. `main` is the latest release.

@@ -29,8 +29,8 @@ private const val HANDLER_THREAD_INIT = "Landroid/os/HandlerThread;-><init>(Ljav
 @Suppress("unused")
 val pipelinePriorityPatch = bytecodePatch(
     name = "Position priority",
-    description = "Starts Maps' position and guidance threads with a higher CPU priority, so positions are not " +
-        "published late on a loaded head unit (settings row, on by default).",
+    description = "Starts Maps' position and guidance threads at a higher CPU priority, so the arrow doesn't fall behind " +
+        "while another app keeps the head unit busy. A switch in the Position and arrow row in Settings.",
     default = true,
 ) {
     compatibleWith(compatibility)
@@ -39,7 +39,6 @@ val pipelinePriorityPatch = bytecodePatch(
     execute {
         requireExtensionMethod(PIPELINE_PRIORITY, "priority", listOf("I"), "I")
         requireExtensionMethod(PIPELINE_PRIORITY, "priority", listOf("Ljava/lang/String;", "I"), "I")
-        requireExtensionMethod(PIPELINE_PRIORITY, "getSettingsTitle", listOf("Landroid/content/Context;"), "Ljava/lang/String;")
         val (method, index) = threadPriorityCall()
         val register = (method.implementation!!.instructions.elementAt(index) as FiveRegisterInstruction).registerC
         mutableMethodOf(method).addInstructions(
@@ -61,7 +60,8 @@ val pipelinePriorityPatch = bytecodePatch(
                 move-result v$priority
             """,
         )
-        IncludedFeatures.settingsRows += PIPELINE_PRIORITY
+        IncludedFeatures.features += "pipeline_priority"
+        addPositionArrowRow()
     }
 }
 
@@ -105,9 +105,6 @@ private fun BytecodePatchContext.looperThreadConstructor(): Pair<Method, Int> {
         ?: throw PatchException("Expected one looper thread constructor, found ${found.joinToString { it.first.definingClass }}")
 }
 
-private fun Method.string(index: Int): String? =
-    ((implementation!!.instructions.elementAt(index) as? ReferenceInstruction)?.reference as? StringReference)?.string
-
 // The one setThreadPriority(int) call in a method that also holds Maps' "no permission" text, right after the
 // move-result of the priority it sets.
 private fun BytecodePatchContext.threadPriorityCall(): Pair<Method, Int> {
@@ -116,7 +113,7 @@ private fun BytecodePatchContext.threadPriorityCall(): Pair<Method, Int> {
         if (classDef.type.startsWith("Lapp/morphe/")) return@classDefForEach
         classDef.methods.forEach { method ->
             val code = method.implementation?.instructions?.toList() ?: return@forEach
-            if (code.indices.none { method.string(it) == NO_PERMISSION }) return@forEach
+            if (code.none { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == NO_PERMISSION }) return@forEach
             code.forEachIndexed { i, instruction ->
                 if (instruction.opcode != Opcode.INVOKE_STATIC) return@forEachIndexed
                 val ref = (instruction as ReferenceInstruction).reference as? MethodReference ?: return@forEachIndexed

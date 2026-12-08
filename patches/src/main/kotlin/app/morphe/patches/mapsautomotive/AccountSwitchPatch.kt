@@ -17,7 +17,8 @@ import org.w3c.dom.Document
 import org.w3c.dom.Element
 import java.util.logging.Logger
 
-// The Google account Maps uses, chosen from outside (for example another app that keeps a profile per driver).
+// Google account switch: which of the Google accounts in MicroG-RE Maps uses, chosen in a "Google account" row in
+// Maps' Settings or from outside (for example another app that keeps a profile per driver; from PR #29).
 // The car build signs in with the first Google account it sees (both login controllers, oji and ojf:
 // "In eGMM we should always have 0 or 1 accounts") and has no account switcher. The patch
 // - registers the login controller with the extension at the end of its constructor, so a switch can call
@@ -25,7 +26,8 @@ import java.util.logging.Logger
 // - lets the extension reorder the account list right before the startup choice takes element 0, so the
 //   preferred account wins at every start;
 // - adds the switch receivers: one for apps signed with Maps' key (a signature permission declared here),
-//   one for the shell (android.permission.DUMP: adb, or a process running as the shell user).
+//   one for the shell (android.permission.DUMP: adb, or a process running as the shell user);
+// - adds the "Google account" row to Maps' Settings (MapsAccount).
 // Required anchors: a missing or ambiguous controller or choice site fails the patch.
 
 private const val MAPS_ACCOUNT = "Lapp/morphe/extension/mapsautomotive/patches/MapsAccount;"
@@ -47,9 +49,9 @@ private val accountSwitchManifestPatch = resourcePatch {
 
 @Suppress("unused")
 val accountSwitchPatch = bytecodePatch(
-    name = "Google account from outside",
-    description = "Lets another app (signed with Maps' key) or the shell (adb) choose the Google account Maps uses " +
-        "(broadcast $ACTION with the extra account), now and at every start.",
+    name = "Google account switch",
+    description = "Choose which Google account in MicroG-RE Maps uses, in a Google account row in Settings. Another app " +
+        "signed with your key, or adb, can switch it with the broadcast $ACTION sent to Maps' package.",
     default = true,
 ) {
     compatibleWith(compatibility)
@@ -59,9 +61,17 @@ val accountSwitchPatch = bytecodePatch(
         requireExtensionMethod(MAPS_ACCOUNT, "setController", listOf("Ljava/lang/Object;"), "V")
         requireExtensionMethod(MAPS_ACCOUNT, "preferredFirst", listOf("Ljava/util/List;"), "Ljava/util/List;")
         requireExtensionMethod(MAPS_ACCOUNT, "preferredOf", listOf("Ljava/util/List;", "Ljava/lang/Object;"), "Ljava/lang/Object;")
+        requireExtensionMethod(MAPS_ACCOUNT, "getSettingsTitle", listOf("Landroid/content/Context;"), "Ljava/lang/String;")
+        requireExtensionMethod(MAPS_ACCOUNT, "getSettingsSummary", listOf("Landroid/content/Context;"), "Ljava/lang/String;")
+        requireExtensionMethod(
+            MAPS_ACCOUNT, "getSettingsAction",
+            listOf("Landroid/content/Context;", "Landroid/view/View;"), "Ljava/lang/Runnable;",
+        )
 
         val controllers = loginControllers()
         controllers.forEach { controller -> patchController(controller) }
+        IncludedFeatures.features += "maps_account"
+        IncludedFeatures.settingsRows += MAPS_ACCOUNT
     }
 }
 
@@ -88,11 +98,10 @@ private fun BytecodePatchContext.patchController(controller: ClassDef) {
         } ?: throw PatchException("Expected one method with \"$ONE_ACCOUNT_WARNING\" in ${controller.type}")
         val code = choose.implementation!!.instructions.toList()
         val warning = code.indexOfFirst { accountStringOf(it) == ONE_ACCOUNT_WARNING }
-        val get = (warning until code.size).firstOrNull { i ->
-            (code[i].opcode == Opcode.INVOKE_INTERFACE || code[i].opcode == Opcode.INVOKE_VIRTUAL) &&
-                (code[i] as? ReferenceInstruction)?.reference.let { it is MethodReference && it.name == "get" &&
-                    it.parameterTypes.map { t -> t.toString() } == listOf("I") && it.returnType == "Ljava/lang/Object;" }
-        } ?: throw PatchException("No List.get after the account warning in $choose")
+        // The method's one List.get(I) (in 26.10.120003.E: ojf.s() and oji.r()), after the warning.
+        val gets = code.indices.filter { accountMethodKey(code[it]) == LIST_GET }
+        val get = gets.singleOrNull()?.takeIf { it > warning && code[it].opcode == Opcode.INVOKE_INTERFACE }
+            ?: throw PatchException("Expected one List.get(I) after the account warning in $choose, found at $gets")
         val list = (code[get] as FiveRegisterInstruction).registerC
         if (list > 15) throw PatchException("List register v$list out of range in $choose")
         val result = code.getOrNull(get + 1)

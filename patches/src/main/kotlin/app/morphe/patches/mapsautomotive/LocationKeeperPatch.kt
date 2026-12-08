@@ -38,8 +38,8 @@ internal val locationKeeperManifestPatch = resourcePatch {
 @Suppress("unused")
 val locationKeeperPatch = bytecodePatch(
     name = "Location in the background",
-    description = "Keeps Maps' GPS and sensors working while another app covers Maps (Maps in a launcher frame or on " +
-        "the cluster), with a foreground service and its notification (settings row, on by default).",
+    description = "On Android 10, keeps Maps' GPS working while another app covers Maps during guidance or with Maps " +
+        "in a launcher's frame, with a notification. A switch in the Position and arrow row in Settings.",
     default = true,
 ) {
     compatibleWith(compatibility)
@@ -47,10 +47,10 @@ val locationKeeperPatch = bytecodePatch(
 
     execute {
         requireExtensionMethod(LOCATION_KEEPER, "onApplicationCreate", listOf("Landroid/app/Application;"), "V")
-        requireExtensionMethod(LOCATION_KEEPER, "getSettingsTitle", listOf("Landroid/content/Context;"), "Ljava/lang/String;")
         findHierarchyHook(APPLICATION_CLASS, "Maps application onCreate") {
             it.name == "onCreate" && it.returnType == "V" && it.parameterTypes.isEmpty()
         }.addInstruction(0, "invoke-static/range { p0 .. p0 }, $LOCATION_KEEPER->onApplicationCreate(Landroid/app/Application;)V")
-        IncludedFeatures.settingsRows += LOCATION_KEEPER
+        IncludedFeatures.features += "location_keeper"
+        addPositionArrowRow()
     }
 }

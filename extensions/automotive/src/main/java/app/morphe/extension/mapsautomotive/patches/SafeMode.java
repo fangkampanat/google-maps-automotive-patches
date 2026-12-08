@@ -54,10 +54,13 @@ public final class SafeMode {
             SEARCH_CARD_COLLAPSED = "search_card_collapsed", FLOATING_MAPS = "floating_maps", BYD_BATTERY = "byd_battery", BATTERY_ICON = "battery_icon", SEND_TO_CAR = "send_to_car",
             LOCATION_LOCKOUT_DELAY = "location_lockout_delay", GPS_INTERVAL = "gps_interval", MOTION_SENSORS = "motion_sensors", WHEEL_SPEED = "wheel_speed",
             BYD_NAVIGATION_VOLUME = "byd_navigation_volume", NAVIGATION_SPEECH = "navigation_speech", TTS_WARMUP = "tts_warmup",
-            WINDOW_REFRESH = "window_refresh", SETTINGS_ROWS = "settings_rows";
+            WINDOW_REFRESH = "window_refresh", SETTINGS_ROWS = "settings_rows", SMOOTH_ARROW = "smooth_arrow", TUNNEL_ARROW = "tunnel_arrow",
+            TUNNEL_RHYTHM = "tunnel_rhythm", PIPELINE_PRIORITY = "pipeline_priority", LOCATION_KEEPER = "location_keeper",
+            MAPS_ACCOUNT = "maps_account";
     /** Every switchable feature, in the report screen's order. */
     static final String[] FEATURES = {UI_DENSITY, LANGUAGE, DRIVER_SIDE, COLOR_SCHEME, CLUSTER_SATELLITE, BUILDINGS_3D, SPEED_LIMITS, HOME_WORK,
-            SEARCH_CARD_COLLAPSED, FLOATING_MAPS, BYD_BATTERY, BATTERY_ICON, SEND_TO_CAR, LOCATION_LOCKOUT_DELAY, GPS_INTERVAL, MOTION_SENSORS, WHEEL_SPEED, BYD_NAVIGATION_VOLUME, NAVIGATION_SPEECH,
+            SEARCH_CARD_COLLAPSED, FLOATING_MAPS, BYD_BATTERY, BATTERY_ICON, SEND_TO_CAR, MAPS_ACCOUNT, LOCATION_LOCKOUT_DELAY, GPS_INTERVAL, MOTION_SENSORS, WHEEL_SPEED,
+            SMOOTH_ARROW, TUNNEL_ARROW, TUNNEL_RHYTHM, PIPELINE_PRIORITY, LOCATION_KEEPER, BYD_NAVIGATION_VOLUME, NAVIGATION_SPEECH,
             TTS_WARMUP, WINDOW_REFRESH, SETTINGS_ROWS};
     /** In the core patch; the others are in the APK only when their own patch was included. */
     private static final List<String> CORE = Arrays.asList(UI_DENSITY, LANGUAGE, DRIVER_SIDE, COLOR_SCHEME, CLUSTER_SATELLITE,
@@ -197,9 +200,15 @@ public final class SafeMode {
         if (included(BYD_BATTERY)) names.add("BYD battery (EV)");
         if (included(BATTERY_ICON)) names.add("Battery icon");
         if (included(SEND_TO_CAR)) names.add("Send to car");
+        if (included(MAPS_ACCOUNT)) names.add("Google account switch");
         if (included(LOCATION_LOCKOUT_DELAY)) names.add("BYD location flicker fix");
         if (included(GPS_INTERVAL)) names.add("BYD GPS interval");
         if (included(MOTION_SENSORS)) names.add("BYD motion sensors");
+        if (included(SMOOTH_ARROW)) names.add("Smooth arrow");
+        if (included(TUNNEL_ARROW)) names.add("Tunnel arrow");
+        if (included(TUNNEL_RHYTHM)) names.add("Tunnel rhythm");
+        if (included(PIPELINE_PRIORITY)) names.add("Position priority");
+        if (included(LOCATION_KEEPER)) names.add("Location in the background");
         if (included(BYD_NAVIGATION_VOLUME)) names.add("BYD navigation volume");
         if (included(NAVIGATION_SPEECH)) names.add("Navigation speech");
         return names;

@@ -97,6 +97,11 @@ public final class WheelSpeed {
         }
     }
 
+    /** Whether Maps' location pipeline runs with the car's speed (TunnelArrow). */
+    static boolean running() {
+        return bus != null;
+    }
+
     /** Injection point: right before Maps' location pipeline deletes its inertial monitor (the pipeline's stop). */
     public static void stop() {
         try {

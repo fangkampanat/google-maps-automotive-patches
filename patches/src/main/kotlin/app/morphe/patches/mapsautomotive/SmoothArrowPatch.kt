@@ -37,8 +37,8 @@ import java.util.logging.Logger
 // Found by structure: the one method (boolean, one parameter) of a class that implements it from an interface,
 // with "Tried to update polyline down-track animation with invalid values.", AnimationUtils.currentAnimationTimeMillis
 // and two or more g(DDDD)V calls on the curve class. Each hook point must match its exact instruction shape once
-// (route) or twice (latitude, longitude), and every register the patch writes must be dead there (checked by a flow
-// analysis of the method); otherwise the patch fails.
+// (route) or twice (latitude, longitude), and every register the patch writes must be dead there and at the exception
+// handlers the inserted code could throw to (checked by a flow analysis of the method); otherwise the patch fails.
 // The fix timestamp is the location's elapsed-realtime Duration (the field its toString prints as
 // "elapsedrealtime"); the world units per meter is the double field the renderer state gets from the same register
 // that scales the speed (speed * units per meter) before the route branch.
@@ -78,9 +78,8 @@ private val smoothArrowManifestPatch = resourcePatch {
 @Suppress("unused")
 val smoothArrowPatch = bytecodePatch(
     name = "Smooth arrow",
-    description = "Stops the car arrow from jumping back and forth while driving: Maps' arrow aims at where the car is " +
-        "now instead of where it was when the (late) position was taken, and never runs backwards while moving " +
-        "(settings row \"Smooth arrow\", on by default).",
+    description = "Stops the arrow from jumping back while driving or stopping: it aims at where the car is now, not " +
+        "where a late position put it. A switch in the Position and arrow row in Settings.",
     default = true,
 ) {
     compatibleWith(compatibility)
@@ -91,14 +90,9 @@ val smoothArrowPatch = bytecodePatch(
         requireExtensionMethod(SMOOTH_ARROW, "freeEnd", listOf("D", "D", "Ljava/lang/Object;"), "D")
         requireExtensionMethod(SMOOTH_ARROW, "routeEndVelocity", listOf("D"), "D")
         requireExtensionMethod(SMOOTH_ARROW, "freeVelocity", listOf("D"), "D")
-        requireExtensionMethod(SMOOTH_ARROW, "getSettingsTitle", listOf("Landroid/content/Context;"), "Ljava/lang/String;")
-        requireExtensionMethod(SMOOTH_ARROW, "getSettingsSummary", listOf("Landroid/content/Context;"), "Ljava/lang/String;")
-        requireExtensionMethod(
-            SMOOTH_ARROW, "getSettingsAction",
-            listOf("Landroid/content/Context;", "Landroid/view/View;"), "Ljava/lang/Runnable;",
-        )
         hookArrowCurves()
-        IncludedFeatures.settingsRows += SMOOTH_ARROW
+        IncludedFeatures.features += "smooth_arrow"
+        addPositionArrowRow()
     }
 }
 
@@ -120,8 +114,9 @@ private fun BytecodePatchContext.hookArrowCurves() {
         code[i].opcode == Opcode.INVOKE_VIRTUAL_RANGE && ref.name == "g" && ref.returnType == "V" &&
             ref.parameterTypes.map { it.toString() } == listOf("D", "D", "D", "D")
     }
-    val curveType = curveCalls.map { code[it].methodRef()!!.definingClass }.distinct().singleOrNull()
-        ?: throw PatchException("Smooth arrow: g(DDDD)V calls on more than one class in $method")
+    val curveClasses = curveCalls.map { code[it].methodRef()!!.definingClass }.distinct()
+    val curveType = curveClasses.singleOrNull()
+        ?: throw PatchException("Smooth arrow: expected range g(DDDD)V calls on one class in $method, found on $curveClasses")
 
     val route = routeHook(method, code, flow, curveCalls, locationRegister, elapsed)
     val free = freeHooks(code, flow, curveType, locationRegister, elapsed)
@@ -246,9 +241,17 @@ private fun BytecodePatchContext.routeHook(
 
     val at = call - 2
     if (at in flow.targets) throw PatchException("Smooth arrow: the route hook point $at is a branch target")
-    val low = flow.deadLowPair(at, setOf(curve - 2, curve - 1, curve))
+    // The hook writes curve-2 .. curve+8 (curve+1 .. curve+6 only by its result) and a free pair; it reads the speed,
+    // the location and the renderer state, which must stay outside all of them.
+    val curveRegisters = (curve - 2)..(curve + 8)
+    if (state in curveRegisters || locationRegister in curveRegisters) {
+        throw PatchException("Smooth arrow: renderer state v$state or location v$locationRegister among the route curve's registers")
+    }
+    val low = flow.deadLowPair(at, curveRegisters.toSet() + setOf(state, locationRegister, speed, speed + 1))
         ?: throw PatchException("Smooth arrow: no dead 4-bit register pair at $at")
-    flow.requireDead(at, listOf(curve - 2, curve - 1, curve, curve + 7, curve + 8, low, low + 1), "route end")
+    val written = listOf(curve - 2, curve - 1, curve, curve + 7, curve + 8, low, low + 1)
+    flow.requireDead(at, written, "route end")
+    flow.requireDeadAtHandlers(at, written, "route end")
     val smali = """
         move-wide/from16 v${curve + 7}, v$speed
         move-object/from16 v$low, v$locationRegister
@@ -261,6 +264,8 @@ private fun BytecodePatchContext.routeHook(
     """.trimIndent()
     // After Maps' own endVelocity = speed (call - 2): the end velocity from the car speed, when routeEnd used it.
     if (call - 1 in flow.targets) throw PatchException("Smooth arrow: the route end velocity point ${call - 1} is a branch target")
+    // Its call can throw with the route end's registers still written: the same rule at its handlers.
+    flow.requireDeadAtHandlers(call - 1, written, "route end velocity")
     val velocitySmali = """
         invoke-static/range { v${curve + 7} .. v${curve + 8} }, $SMOOTH_ARROW->routeEndVelocity(D)D
         move-result-wide v${curve + 7}
@@ -305,12 +310,17 @@ private fun freeHooks(
 
         val at = add + 1
         if (at in flow.targets) throw PatchException("Smooth arrow: the off-route hook point $at is a branch target")
+        if (locationRegister in curve..(curve + 7)) {
+            throw PatchException("Smooth arrow: location v$locationRegister among the off-route curve's registers")
+        }
         val dead = mutableListOf(curve + 7)
         if (moved) dead += listOf(velocity, velocity + 1)
-        val low = flow.deadLowRegister(at, dead.toSet() + travel + (travel + 1))
+        val low = flow.deadLowRegister(at, (curve..(curve + 7)).toSet() + setOf(travel, travel + 1, locationRegister))
             ?: throw PatchException("Smooth arrow: no dead 4-bit register at $at")
         flow.requireDead(at, dead + low, "off-route end")
+        flow.requireDeadAtHandlers(at, dead + low, "off-route end")
         if (call in flow.targets) throw PatchException("Smooth arrow: the off-route curve call $call is a branch target")
+        flow.requireDeadAtHandlers(call, dead + low, "off-route end velocity")
         methods += ref.toKey()
         hooks += call to """
             invoke-static/range { v$velocity .. v${velocity + 1} }, $SMOOTH_ARROW->freeVelocity(D)D
@@ -347,6 +357,8 @@ private class Flow(method: Method) {
     private val indexAt = HashMap<Int, Int>()
     private val tries = method.implementation!!.tryBlocks
     private val successors: List<List<Int>>
+    /** The exception handlers each instruction can throw to. */
+    private val handlers: List<List<Int>>
     val targets: Set<Int>
 
     init {
@@ -355,6 +367,15 @@ private class Flow(method: Method) {
             addresses[i] = address
             indexAt[address] = i
             address += instruction.codeUnits
+        }
+        handlers = code.indices.map { i ->
+            val instruction = code[i]
+            if (instruction is SwitchPayload || instruction.opcode == Opcode.ARRAY_PAYLOAD || !instruction.opcode.canThrow()) {
+                return@map emptyList()
+            }
+            tries.filter { addresses[i] >= it.startCodeAddress && addresses[i] < it.startCodeAddress + it.codeUnitCount }
+                .flatMap { block -> block.exceptionHandlers.map { index(it.handlerCodeAddress) } }
+                .distinct()
         }
         val targetSet = mutableSetOf<Int>()
         successors = code.indices.map { i ->
@@ -371,10 +392,7 @@ private class Flow(method: Method) {
                     jumps += target
                 }
             }
-            if (instruction.opcode.canThrow()) {
-                tries.filter { addresses[i] >= it.startCodeAddress && addresses[i] < it.startCodeAddress + it.codeUnitCount }
-                    .forEach { block -> block.exceptionHandlers.forEach { jumps += index(it.handlerCodeAddress) } }
-            }
+            jumps += handlers[i]
             targetSet += jumps
             next + jumps
         }
@@ -382,6 +400,26 @@ private class Flow(method: Method) {
     }
 
     private fun index(address: Int) = indexAt[address] ?: throw PatchException("Smooth arrow: no instruction at code address $address")
+
+    /**
+     * The handlers code inserted before instruction [i] would throw to: those of the try blocks that start before it
+     * and end at or after it (a block's end label stays on the instruction, so inserted code falls inside a block that
+     * ends there; a block that starts at [i] keeps its start label there and does not cover the inserted code).
+     */
+    private fun insertedHandlers(i: Int): List<Int> =
+        tries.filter { it.startCodeAddress < addresses[i] && addresses[i] <= it.startCodeAddress + it.codeUnitCount }
+            .flatMap { block -> block.exceptionHandlers.map { index(it.handlerCodeAddress) } }
+            .distinct()
+
+    /** The registers code inserted at [at] writes before it can throw must be dead at the handlers it would throw to. */
+    fun requireDeadAtHandlers(at: Int, registers: List<Int>, what: String) {
+        insertedHandlers(at).forEach { handler ->
+            val live = registers.distinct().filterNot { isDead(handler, it) }
+            if (live.isNotEmpty()) {
+                throw PatchException("Smooth arrow: $what: registers ${live.joinToString { "v$it" }} are live at the handler $handler of $at")
+            }
+        }
+    }
 
     fun writes(i: Int): Set<Int> {
         val instruction = code[i]
@@ -417,7 +455,10 @@ private class Flow(method: Method) {
         return registers
     }
 
-    /** Whether [register] is written before it is read on every path from instruction [start]. */
+    /**
+     * Whether [register] is written before it is read on every path from instruction [start]. A write that throws
+     * leaves the old value for its handlers, so their paths count too.
+     */
     fun isDead(start: Int, register: Int): Boolean {
         val seen = BooleanArray(code.size)
         val pending = ArrayDeque<Int>().apply { add(start) }
@@ -426,8 +467,7 @@ private class Flow(method: Method) {
             if (i >= code.size || seen[i]) continue
             seen[i] = true
             if (register in reads(i)) return false
-            if (register in writes(i)) continue
-            pending += successors[i]
+            pending += if (register in writes(i)) handlers[i] else successors[i]
         }
         return true
     }

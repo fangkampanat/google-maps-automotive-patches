@@ -1,13 +1,13 @@
 package app.morphe.extension.mapsautomotive.patches;
 
-import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.SystemClock;
-import android.view.View;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.lang.reflect.Method;
 import java.util.Arrays;
@@ -38,7 +38,8 @@ import app.morphe.extension.shared.Utils;
  * speedometer reads a few percent high; a factor learned from Maps' fix speeds (start 0.96) corrects it.
  * Without a fresh car speed the fix speed times its age applies as before.
  * <p>
- * Off returns Maps' own values unchanged. On by default. Settings row "Smooth arrow"; the shell sets it with
+ * Off returns Maps' own values unchanged. On by default (patch "Smooth arrow", switch "smooth_arrow"); a switch in the
+ * "Position and arrow" row ({@link PositionArrow}); the shell sets it with
  * {@code am broadcast -a app.morphe.mapsautomotive.SMOOTH_ARROW -n <pkg>/<this>$ShellReceiver --ez on true|false}
  * (without the extra it reports). The switch applies at once. A log line per minute while the arrow moves
  * gives the counts, the ages and the clamps.
@@ -50,6 +51,8 @@ public final class SmoothArrow {
     private static final String PREFS = "morphe_smooth_arrow";
     private static final String KEY_ON = "on";
     private static final double MAX_AGE_S = 2.5;
+    /** An older fix time is a bad or replayed timestamp, not a late fix: its age counts as unknown (0). */
+    private static final long MAX_TRUSTED_AGE_MS = 10_000L;
     private static final double MIN_SPEED_MPS = 1.0;
     /** On the route the car speed bridges fixes up to this old (the distance follows the route's curves). */
     private static final long MAX_TRAIL_AGE_ROUTE_MS = 8_000L;
@@ -63,18 +66,32 @@ public final class SmoothArrow {
     private static final long LOG_MS = 60_000L;
     private static final int MAX_SAMPLES = 512;
 
-    private static volatile Boolean on;
+    private static volatile Boolean on, safeOn;
 
     // Guarded by SmoothArrow.class.
     private static Class<?> elapsedClass;
     private static Method toMillis;
     private static boolean toMillisFailed;
     private static final long[] ages = new long[MAX_SAMPLES];
-    private static int ageCount, routeCalls, freeCalls, ageClamps, ageFailures, backClamps, routeSkipped, carRoute, carFree;
+    private static int ageCount, routeCalls, freeCalls, ageClamps, ageIgnored, ageFailures, backClamps, routeSkipped, carRoute,
+            carFree;
     private static double factor = FACTOR_START;
-    // Set by routeEnd / freeEnd, taken by the velocity hook right after (same render thread); NaN = keep Maps' own.
-    private static double routeVelocity = Double.NaN, freeVelocity = Double.NaN;
     private static long logAt;
+
+    /**
+     * Set by routeEnd / freeEnd, taken by the velocity hook right after on the same render thread (per thread, in
+     * case a second map renders on another); NaN = keep Maps' own.
+     */
+    private static final class Velocities {
+        double route = Double.NaN, free = Double.NaN;
+    }
+
+    private static final ThreadLocal<Velocities> VELOCITIES = new ThreadLocal<Velocities>() {
+        @Override
+        protected Velocities initialValue() {
+            return new Velocities();
+        }
+    };
 
     private SmoothArrow() {
     }
@@ -89,10 +106,11 @@ public final class SmoothArrow {
      */
     public static double routeEnd(double unitsPerMeter, Object elapsed, double drawn, double velocity, double end,
                                   double speed) {
-        routeVelocity = Double.NaN;
-        if (!enabled()) return end;
         try {
-            double car = routeEndByCar(unitsPerMeter, elapsed, drawn, velocity, end, speed);
+            Velocities velocities = VELOCITIES.get();
+            velocities.route = Double.NaN;
+            if (!enabled()) return end;
+            double car = routeEndByCar(velocities, unitsPerMeter, elapsed, drawn, velocity, end, speed);
             if (!Double.isNaN(car)) return car;
             long ageMs = ageMs(elapsed);
             double result = end + speed * (ageMs / 1000.0);
@@ -105,10 +123,10 @@ public final class SmoothArrow {
                 }
             }
             if (Double.isNaN(result) || Double.isInfinite(result)) {
-                count(true, ageMs, false, true);
+                count(true, ageMs, false, true, false);
                 return end;
             }
-            count(true, ageMs, back, false);
+            count(true, ageMs, back, false, false);
             return result;
         } catch (Throwable error) {
             return end;
@@ -120,15 +138,16 @@ public final class SmoothArrow {
      * fix position plus {@code delta}, 1 s of travel along the bearing).
      */
     public static double freeEnd(double end, double delta, Object elapsed) {
-        freeVelocity = Double.NaN;
-        if (!enabled()) return end;
         try {
-            double car = freeEndByCar(end, delta, elapsed);
+            Velocities velocities = VELOCITIES.get();
+            velocities.free = Double.NaN;
+            if (!enabled()) return end;
+            double car = freeEndByCar(velocities, end, delta, elapsed);
             if (!Double.isNaN(car)) return car;
             long ageMs = ageMs(elapsed);
             double result = end + delta * (ageMs / 1000.0);
             if (Double.isNaN(result) || Double.isInfinite(result)) return end;
-            count(false, ageMs, false, false);
+            count(false, ageMs, false, false, false);
             return result;
         } catch (Throwable error) {
             return end;
@@ -137,16 +156,26 @@ public final class SmoothArrow {
 
     /** Injection point: the route curve's end velocity (Maps': the fix speed); the car speed when routeEnd used it. */
     public static double routeEndVelocity(double maps) {
-        double v = routeVelocity;
-        routeVelocity = Double.NaN;
-        return Double.isNaN(v) ? maps : v;
+        try {
+            Velocities velocities = VELOCITIES.get();
+            double v = velocities.route;
+            velocities.route = Double.NaN;
+            return Double.isNaN(v) ? maps : v;
+        } catch (Throwable error) {
+            return maps;
+        }
     }
 
     /** Injection point: an off-route curve's end velocity (Maps': 1 s of travel); scaled to the car speed. */
     public static double freeVelocity(double maps) {
-        double v = freeVelocity;
-        freeVelocity = Double.NaN;
-        return Double.isNaN(v) ? maps : v;
+        try {
+            Velocities velocities = VELOCITIES.get();
+            double v = velocities.free;
+            velocities.free = Double.NaN;
+            return Double.isNaN(v) ? maps : v;
+        } catch (Throwable error) {
+            return maps;
+        }
     }
 
     // ---- Car speed (option A) ----
@@ -156,8 +185,8 @@ public final class SmoothArrow {
      * speed says were driven since the fix's timestamp, plus 1 s at the car's speed now; the end velocity becomes
      * the car's speed now. Standing: both stop where the car is. NaN when the car speed cannot be used.
      */
-    private static double routeEndByCar(double unitsPerMeter, Object elapsed, double drawn, double velocity, double end,
-                                        double speed) {
+    private static double routeEndByCar(Velocities velocities, double unitsPerMeter, Object elapsed, double drawn,
+                                        double velocity, double end, double speed) {
         if (!(unitsPerMeter > 0)) return Double.NaN;
         long now = SystemClock.elapsedRealtime();
         long fixMs = fixMs(elapsed);
@@ -178,7 +207,7 @@ public final class SmoothArrow {
             }
         }
         if (Double.isNaN(result) || Double.isInfinite(result) || Double.isNaN(endVelocity)) return Double.NaN;
-        routeVelocity = endVelocity;
+        velocities.route = endVelocity;
         countCar(true, now - fixMs, back);
         return result;
     }
@@ -188,7 +217,7 @@ public final class SmoothArrow {
      * the driven meters and 1 s at the car's speed now along the bearing. Standing at the fix time and now: the fix
      * position. NaN when the car speed cannot be used.
      */
-    private static double freeEndByCar(double end, double delta, Object elapsed) {
+    private static double freeEndByCar(Velocities velocities, double end, double delta, Object elapsed) {
         long now = SystemClock.elapsedRealtime();
         long fixMs = fixMs(elapsed);
         if (fixMs < 0 || now < fixMs || now - fixMs > MAX_TRAIL_AGE_FREE_MS) return Double.NaN;
@@ -214,7 +243,7 @@ public final class SmoothArrow {
             return Double.NaN; // starting off: no bearing scale yet, Maps' own path with the age
         }
         if (Double.isNaN(result) || Double.isInfinite(result) || Double.isNaN(endVelocity)) return Double.NaN;
-        freeVelocity = endVelocity;
+        velocities.free = endVelocity;
         countCar(false, now - fixMs, false);
         return result;
     }
@@ -231,17 +260,24 @@ public final class SmoothArrow {
     private static synchronized void countCar(boolean route, long ageMs, boolean back) {
         if (route) carRoute++;
         else carFree++;
-        count(route, ageMs, back, false);
+        count(route, ageMs, back, false, true);
     }
 
     // ---- Age ----
 
-    /** The fix's age in ms, clamped to 0..2.5 s; 0 when the timestamp is unreadable. */
-    private static long ageMs(Object elapsed) {
+    /**
+     * The fix's age in ms, clamped to 0..2.5 s; 0 when the timestamp is unreadable, in the future or more than
+     * {@link #MAX_TRUSTED_AGE_MS} old.
+     */
+    private static synchronized long ageMs(Object elapsed) {
         long fixMs = fixMs(elapsed);
         if (fixMs < 0) return 0;
         long age = SystemClock.elapsedRealtime() - fixMs;
         if (age < 0) return 0;
+        if (age > MAX_TRUSTED_AGE_MS) {
+            ageIgnored++;
+            return 0;
+        }
         long max = (long) (MAX_AGE_S * 1000);
         return Math.min(age, max);
     }
@@ -270,12 +306,13 @@ public final class SmoothArrow {
 
     // ---- Log ----
 
-    private static synchronized void count(boolean route, long ageMs, boolean back, boolean skipped) {
+    private static synchronized void count(boolean route, long ageMs, boolean back, boolean skipped, boolean byCar) {
         if (route) routeCalls++;
         else freeCalls++;
         if (skipped) routeSkipped++;
         if (back) backClamps++;
-        if (ageMs >= (long) (MAX_AGE_S * 1000)) ageClamps++;
+        // The car path's ages are not clamped (it bridges up to 8 s).
+        if (!byCar && ageMs >= (long) (MAX_AGE_S * 1000)) ageClamps++;
         if (ageCount < MAX_SAMPLES) ages[ageCount++] = ageMs;
         long now = SystemClock.elapsedRealtime();
         if (logAt == 0) logAt = now;
@@ -286,24 +323,43 @@ public final class SmoothArrow {
         long max = sorted.length == 0 ? 0 : sorted[sorted.length - 1];
         ReportLog.i(TAG, "last " + (now - logAt) / 1000 + " s: route " + routeCalls + ", off route " + freeCalls
                 + ", age median " + median + " ms max " + max + " ms, age clamped (2.5 s) " + ageClamps
+                + ", age over 10 s ignored " + ageIgnored
                 + ", backwards clamped " + backClamps + ", no timestamp " + ageFailures + ", invalid kept " + routeSkipped
                 + ", by car speed route " + carRoute + " off route " + carFree + ", speedometer factor "
                 + String.format(java.util.Locale.ROOT, "%.3f", factor));
         logAt = now;
-        ageCount = routeCalls = freeCalls = ageClamps = ageFailures = backClamps = routeSkipped = carRoute = carFree = 0;
+        ageCount = routeCalls = freeCalls = ageClamps = ageIgnored = ageFailures = backClamps = routeSkipped = carRoute = carFree = 0;
     }
 
     // ---- Switch ----
 
+    /** The safe-mode switch (fixed for the process, read once: this runs for every curve) and the owner's choice. */
     static boolean enabled() {
+        Boolean safe = safeOn;
+        if (safe == null) {
+            safe = SafeMode.on(SafeMode.SMOOTH_ARROW);
+            safeOn = safe;
+        }
+        if (!safe) return false;
         Boolean value = on;
         if (value != null) return value;
         Context context = Utils.isContextSet() ? Utils.getContext() : null;
         if (context == null) return true;
-        value = prefs(context).getBoolean(KEY_ON, true);
+        value = chosen(context);
         on = value;
         ReportLog.i(TAG, "Smooth arrow " + (value ? "on" : "off"));
         return value;
+    }
+
+    /** The owner's choice in the "Position and arrow" row, on by default. */
+    static boolean chosen(Context context) {
+        return prefs(context).getBoolean(KEY_ON, true);
+    }
+
+    static void setChosen(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_ON, value).apply();
+        on = value;
+        ReportLog.i(TAG, "Smooth arrow set " + (value ? "on" : "off"));
     }
 
     private static SharedPreferences prefs(Context context) {
@@ -311,51 +367,21 @@ public final class SmoothArrow {
         return (app != null ? app : context).getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    private static void set(Context context, boolean value) {
-        prefs(context).edit().putBoolean(KEY_ON, value).apply();
-        on = value;
-        ReportLog.i(TAG, "Smooth arrow set " + (value ? "on" : "off"));
+    /** For the problem report (main process). */
+    static synchronized JSONObject report(Context context) throws JSONException {
+        return new JSONObject()
+                .put("on", SafeMode.on(SafeMode.SMOOTH_ARROW) && chosen(context))
+                .put("chosen", chosen(context))
+                .put("speedometer_factor", Math.round(factor * 1000) / 1000.0)
+                .put("timestamp_failed", toMillisFailed);
     }
 
-    // ---- Settings row ----
-
-    /** Injection point: the row title. */
-    public static String getSettingsTitle(Context context) {
-        return "Smooth arrow";
-    }
-
-    /** Injection point: the row subtitle, the current state. */
-    public static String getSettingsSummary(Context context) {
-        on = null;
-        return enabled() ? "On" : "Off (Maps' own arrow)";
-    }
-
-    /** Injection point: the row's click action: one checkbox, applied at once. */
-    public static Runnable getSettingsAction(Context context, View container) {
-        return () -> {
-            Activity activity = UiDensityPatch.findActivity(context);
-            if (activity == null && container != null) activity = UiDensityPatch.findActivity(container.getContext());
-            if (activity == null || activity.isFinishing()) {
-                ReportLog.w(TAG, "No activity for the smooth arrow dialog: " + context);
-                return;
-            }
-            Activity host = activity;
-            String[] labels = {"Smooth the car arrow (no jumps back)"};
-            boolean[] checked = {enabled()};
-            new AlertDialog.Builder(host)
-                    .setTitle(getSettingsTitle(host))
-                    .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> set(host, isChecked))
-                    .setPositiveButton("OK", null)
-                    .show();
-        };
-    }
-
-    /** For the shell (adb), which holds android.permission.DUMP. */
+    /** For the shell (adb), which holds android.permission.DUMP: --ez on true|false sets the choice; without it, reports. */
     public static final class ShellReceiver extends BroadcastReceiver {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (!ACTION.equals(intent.getAction())) return;
-            if (intent.hasExtra(KEY_ON)) set(context, intent.getBooleanExtra(KEY_ON, true));
+            if (intent.hasExtra(KEY_ON)) setChosen(context, intent.getBooleanExtra(KEY_ON, true));
             on = null;
             String result = "on=" + enabled();
             ReportLog.i(TAG, "shell -> " + result);

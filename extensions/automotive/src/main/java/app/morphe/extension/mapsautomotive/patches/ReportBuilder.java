@@ -470,6 +470,12 @@ final class ReportBuilder {
                 .put("gps_interval", SafeMode.included(SafeMode.GPS_INTERVAL) ? GpsInterval.report() : JSONObject.NULL)
                 .put("motion_sensors", SafeMode.included(SafeMode.MOTION_SENSORS) ? MotionSensors.report() : JSONObject.NULL)
                 .put("wheel_speed", SafeMode.included(SafeMode.WHEEL_SPEED) ? WheelSpeed.report() : JSONObject.NULL)
+                .put("smooth_arrow", SafeMode.included(SafeMode.SMOOTH_ARROW) ? SmoothArrow.report(context) : JSONObject.NULL)
+                .put("tunnel_arrow", SafeMode.included(SafeMode.TUNNEL_ARROW) ? TunnelArrow.report(context) : JSONObject.NULL)
+                .put("tunnel_rhythm", SafeMode.included(SafeMode.TUNNEL_RHYTHM) ? TunnelRhythm.report(context) : JSONObject.NULL)
+                .put("pipeline_priority", SafeMode.included(SafeMode.PIPELINE_PRIORITY) ? PipelinePriority.report(context) : JSONObject.NULL)
+                .put("location_keeper", SafeMode.included(SafeMode.LOCATION_KEEPER) ? LocationKeeper.report(context) : JSONObject.NULL)
+                .put("maps_account", SafeMode.included(SafeMode.MAPS_ACCOUNT) ? MapsAccount.report(context) : JSONObject.NULL)
                 .put("window", window);
     }
 

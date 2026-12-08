@@ -31,8 +31,8 @@ private val rhythmLogger = Logger.getLogger("app.morphe.patches.mapsautomotive.T
 @Suppress("unused")
 val tunnelRhythmPatch = bytecodePatch(
     name = "Tunnel rhythm",
-    description = "Without GPS (tunnels), Maps publishes a dead-reckoned position about every second instead of every " +
-        "1.5-2 s, so the arrow moves as smoothly as outside (settings row, on by default).",
+    description = "Without GPS (tunnels), Maps places the arrow about every second instead of every 1.5-2 s. " +
+        "A switch in the Position and arrow row in Settings.",
     default = true,
 ) {
     compatibleWith(compatibility)
@@ -41,7 +41,6 @@ val tunnelRhythmPatch = bytecodePatch(
     execute {
         requireExtensionMethod(TUNNEL_RHYTHM, "taskStart", listOf(), "V")
         requireExtensionMethod(TUNNEL_RHYTHM, "delay", listOf("J"), "J")
-        requireExtensionMethod(TUNNEL_RHYTHM, "getSettingsTitle", listOf("Landroid/content/Context;"), "Ljava/lang/String;")
 
         val task = lackOfGpsTask()
         mutableMethodOf(task).addInstruction(0, "invoke-static {}, $TUNNEL_RHYTHM->taskStart()V")
@@ -55,7 +54,8 @@ val tunnelRhythmPatch = bytecodePatch(
                 move-result-wide v$register
             """,
         )
-        IncludedFeatures.settingsRows += TUNNEL_RHYTHM
+        IncludedFeatures.features += "tunnel_rhythm"
+        addPositionArrowRow()
         rhythmLogger.info("Tunnel rhythm: task ${task.definingClass}, restart ${restart.definingClass}->${restart.name} at $read")
     }
 }
