@@ -79,7 +79,8 @@ import java.util.function.IntConsumer;
  * top-left corner resizes it, and both are saved. A tap opens Maps; taps do not reach the map. The X hides it until a
  * Maps screen is in front again.</li>
  * <li>On BYD, it shows only in D (M and S count as D; the owner can turn that off): not in P, R or N, so never over the
- * rear camera, and after another gear only once D has held 30 s, so it does not flicker while parking.</li>
+ * rear camera (the gear is read every 0.5 s while it shows), and after another gear only once D has held 30 s, so it
+ * does not flicker while parking.</li>
  * <li>The owner can keep it off Home: while the home app's task is the most recent of the tasks Android lists to this
  * app (the home app's and Maps' own).</li>
  * <li>It needs "Display over other apps" (SYSTEM_ALERT_WINDOW, which the patch declares), granted on the system's page
@@ -120,6 +121,8 @@ public final class FloatingMaps {
     static final int GEAR_MISSES = 5;
     /** While PiP may open under the gear rule and Maps is on screen (full or in PiP): the gear this often (a look is 1 s). */
     static final long PIP_GEAR_MS = 500;
+    /** While the window shows over another screen and the gear is watched: the gear this often (a look is 1 s). */
+    static final long WINDOW_GEAR_MS = 500;
     /** Must match the report screen and its launcher entry in the manifest; it runs in its own process, outside [inFront]. */
     private static final String REPORT_ACTIVITY = "app.morphe.extension.mapsautomotive.patches.ReportActivity",
             REPORT_LAUNCHER = "app.morphe.extension.mapsautomotive.patches.ReportLauncher";
@@ -152,6 +155,7 @@ public final class FloatingMaps {
 
     private static final Runnable watcher = FloatingMaps::watch;
     private static final Runnable coverCheck = FloatingMaps::watch;
+    private static final Runnable windowGearCheck = FloatingMaps::checkWindowGear;
 
     // Picture-in-picture, an option for systems where the card cannot start (Android 11+ refuses an app's activity on
     // its own untrusted virtual display, e.g. DiLink 5): during guidance MapsActivity (which declares
@@ -186,6 +190,8 @@ public final class FloatingMaps {
     // BYD without a working gear reader included), and P, R or N close it at once, as the end of guidance does. It opens
     // again the next time Maps is left.
     private static final Runnable pipGearCheck = FloatingMaps::checkPipGear;
+    /** Seen in PiP since it last left PiP or stopped: the gear is read once at each entry. A close leaves it set. */
+    private static final Set<Activity> pipEntrySeen = Collections.newSetFromMap(new WeakHashMap<>());
     private static long pipClosedAt;
     private static volatile int pipCloses;
     private static volatile String pipWait, pipClose;
@@ -240,6 +246,7 @@ public final class FloatingMaps {
             // Stopped while in PiP: the PiP window was closed (by its own close button or by us), so Maps' next start is
             // no return from PiP.
             if (activity.isInPictureInPictureMode()) pipWasOn.remove(activity);
+            pipEntrySeen.remove(activity);
             if (inFront.isEmpty()) {
                 main.removeCallbacks(coverCheck);
                 main.postDelayed(coverCheck, COVER_DELAY_MS);
@@ -416,6 +423,9 @@ public final class FloatingMaps {
                     } else if (!dismissed) {
                         showWindow();
                     }
+                    // This look read the gear: the next reading in WINDOW_GEAR_MS while the window shows.
+                    main.removeCallbacks(windowGearCheck);
+                    if (window != null && gearKnown) main.postDelayed(windowGearCheck, WINDOW_GEAR_MS);
                 }
             }
             boolean recent = lastGuidingAt != 0 && now - lastGuidingAt < RECENT_GUIDANCE_MS;
@@ -691,6 +701,25 @@ public final class FloatingMaps {
         }
     }
 
+    // While the window shows over another screen and the gear is watched: the gear every WINDOW_GEAR_MS between looks,
+    // so R hides the window soon after the rear camera comes up (a look alone reads it every second). Stops with the
+    // window; the next look that leaves it shown starts it again.
+    private static void checkWindowGear() {
+        main.removeCallbacks(windowGearCheck);
+        try {
+            if (window == null || usePip || !guiding || !inFront.isEmpty() || !userOn(application) || !gearWatched()) return;
+            long now = SystemClock.uptimeMillis();
+            readGear(now);
+            if (gearAllows(lastGear, driveSince, now)) {
+                main.postDelayed(windowGearCheck, WINDOW_GEAR_MS);
+                return;
+            }
+            hideWindow((BydGear.driving(lastGear) ? "until 30 s in D" : "gear " + BydGear.name(lastGear)) + ", gear check");
+        } catch (Throwable error) {
+            note("window gear check failed", error);
+        }
+    }
+
     // Closes a PiP window on screen: Maps' task goes behind, as with the PiP window's own close button (Android removes
     // the pinned task when it moves to the back). Auto-enter goes off first, so going behind makes no new PiP window.
     // The still picture of a switch back from PiP goes too.
@@ -804,11 +833,15 @@ public final class FloatingMaps {
             ViewGroup content = decor.findViewById(android.R.id.content);
             if (content == null) return;
             if (!activity.isInPictureInPictureMode()) {
+                pipEntrySeen.remove(activity);
                 restorePipView(decor);
                 if (pipWasOn.remove(activity)) reopenAfterPip(activity);
                 return;
             }
             pipWasOn.add(activity);
+            // Just in PiP: the gear at once, so a PiP window that opened as R came up closes without waiting for the next
+            // reading (PIP_GEAR_MS). Once per entry: closePip runs this view code again and clears pipWasOn, not this.
+            if (pipEntrySeen.add(activity) && usePip) main.post(pipGearCheck);
             View map = largestMapView(content);
             if (map == null) {
                 pipMap = "none";
@@ -1357,6 +1390,7 @@ public final class FloatingMaps {
         window = null;
         picture = null;
         reportShowing = false;
+        main.removeCallbacks(windowGearCheck);
         try {
             ((WindowManager) application.getSystemService(Context.WINDOW_SERVICE)).removeView(current);
         } catch (Throwable error) {
