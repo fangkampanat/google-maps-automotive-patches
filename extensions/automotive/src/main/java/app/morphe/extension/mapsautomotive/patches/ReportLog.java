@@ -31,10 +31,12 @@ import java.util.concurrent.Executors;
  */
 final class ReportLog {
     /** The tags of the extension's classes, which call this class instead of android.util.Log. */
-    static final String[] TAGS = {"MorpheApiCompat", "MorpheArrivalBattery", "MorpheBatteryIcon", "MorpheBuildings3d", "MorpheBydAudio",
-            "MorpheBydBattery", "MorpheBydBands", "MorpheBydDrive", "MorpheBydModel", "MorpheColorScheme", "MorpheDriverSide", "MorpheFloatingMaps",
-            "MorpheGmsCore", "MorpheGpsInterval", "MorpheHomeWork", "MorpheLanguage", "MorpheLocationLockout", "MorpheLocationService", "MorpheMotionSensors", "MorpheNavigationSpeech", "MorphePhoneBattery", "MorpheReport", "MorpheSafeMode",
-            "MorpheSearchCard", "MorpheSendToCar", "MorpheSpeedLimits", "MorpheTtsWarmup", "MorpheUiDensity", "MorpheUpdate", "MorpheWatchdog", "MorpheWheelSpeed", "MorpheWindow"};
+    static final String[] TAGS = {"MorpheApiCompat", "MorpheArrivalBattery", "MorpheBatteryIcon", "MorpheBuildings3d", "MorpheBydAudio", "MorpheBydBands",
+            "MorpheBydBattery", "MorpheBydDrive", "MorpheBydModel", "MorpheColorScheme", "MorpheDriverSide", "MorpheFloatingMaps", "MorpheGmsCore",
+            "MorpheGpsInterval", "MorpheHomeWork", "MorpheLanguage", "MorpheLocationLockout", "MorpheLocationService", "MorpheMotionSensors",
+            "MorpheNavigationSpeech", "MorphePhoneBattery", "MorphePipelinePriority", "MorpheReport", "MorpheSafeMode", "MorpheSearchCard",
+            "MorpheSendToCar", "MorpheSpeedLimits", "MorpheTtsWarmup", "MorpheUiDensity", "MorpheUpdate", "MorpheWatchdog", "MorpheWheelSpeed",
+            "MorpheWindow"};
     private static final long MAX_FILE_BYTES = 256 * 1024;
     private static final int MAX_LINE_CHARS = 1024, STACK_FRAMES = 5, CAUSE_FRAMES = 2, MAX_CAUSES = 3, MAX_PENDING = 500;
     private static final String CURRENT = "0.txt", PREVIOUS = "1.txt";

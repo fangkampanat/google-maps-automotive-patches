@@ -44,7 +44,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [MicroG-RE 
 - **Updates**: A daily check for a new release, on by default. It sends only the patches version. Maps from the ready-made APK in BYD Files can install the next release after you confirm.
 - **Report Maps** icon for problem reports, and a safe mode.
 
-Display size, Language, Driver side, Day/night colors, Floating window, BYD battery, Battery icon, Send to car, MicroG-RE reminder and Updates are in Maps' Settings. All patches except Android 9 (API 28) and Search card starts collapsed are on by default; only that set is tested.
+Display size, Language, Driver side, Day/night colors, Floating window, BYD battery, Battery icon, Send to car, MicroG-RE reminder, Position priority and Updates are in Maps' Settings. All patches except Android 9 (API 28) and Search card starts collapsed are on by default; only that set is tested.
 
 ## Tested
 
@@ -121,6 +121,7 @@ Eligible versions: Any version.
 | Google Maps Automotive for MicroG-RE | Runs Google Maps for Android Automotive on Android 10 with MicroG-RE 7.3.0, named "Maps" unless the App name option says otherwise. Adds display size, language, driver side and day/night color settings, a problem report, an update check and a safe mode. The cluster map uses the main map's colors and satellite layer. | • App name |
 | Home and Work shortcuts | Turns the third and fourth icons under the search box into Home and Work, but keeps a charging or gas station icon there. Tap Home or Work to start the route to the place saved in your Google account. |  |
 | Navigation speech | Lets Maps use the head unit's text-to-speech voice for spoken directions when Google's online voice has none ready, so you hear street names instead of short canned prompts. |  |
+| Position priority | Starts Maps' position threads ("Location", "Sensors") at Android's display priority and its guidance threads ("NavInternal", "NavState") at the default priority, so positions are not published late on a loaded head unit. Settings row, on by default; a change applies the next time Maps starts. |  |
 | Search card starts collapsed | The home screen's search card opens collapsed to the search box; the chevron expands it. |  |
 | Send to car | Lets phone Maps send a trip to the head unit through MicroG-RE (push routes, the notification service identity and maps.app.goo.gl links). A sent trip opens on the display Maps is on, so Maps stays in a launcher's map frame. Adds a Send to car row in Settings: a status check and the car's name in phone Maps (default "Vehicle 1"). |  |
 | Speed limits | Shows Maps' own speed limit sign also without guidance, on every road where Google's map data has a limit. Google turns it on for this app only in some countries. |  |
