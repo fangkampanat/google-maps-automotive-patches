@@ -279,9 +279,19 @@ final class ReportBuilder {
                     .put("signer_sha256_16", orNull(CrashLogPatch.getSignatureHash(info.signatures)))
                     .put("battery_optimization_exempt", ReportDiagnostics.batteryOptimizationExempt(context, PROVIDER_PACKAGE))
                     .put("whitelist_from_car", CarAdb.report(context))
-                    .put("whitelist_reminder", MicroGReminders.report(context));
+                    .put("whitelist_reminder", MicroGReminders.report(context))
+                    .put("microg_notice", microgNotice(context));
         }
         return provider;
+    }
+
+    /** The report server's MicroG-RE notice as the app holds it (MicroGNotice); null when unreadable. */
+    private static Object microgNotice(Context context) {
+        try {
+            return MicroGNotice.report(UpdateCheck.read(context), MicroGNotice.installedVersion(context));
+        } catch (JSONException | RuntimeException error) {
+            return JSONObject.NULL;
+        }
     }
 
     @SuppressWarnings("deprecation")
