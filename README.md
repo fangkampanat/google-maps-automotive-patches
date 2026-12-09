@@ -13,40 +13,34 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [MicroG-RE 
 - **Display size**: Fits the car layout to split screen.
 - **Language**: English or Thai for this app, whatever the head unit's language.
 - **Driver side**: Puts Maps' cards on the driver's side.
-- **Day/night colors**: Auto (headlights) uses night colors only while the low beam is on, since BYD keeps the head unit in night mode. Auto (time) uses night colors between two times you set, 18:00 to 06:00 by default. System uses the head unit's own day/night mode, for cars that switch it with the car's setting.
+- **Day/night colors**: By headlights, by time (18:00 to 06:00 by default) or the head unit's own mode.
 - **3D buildings** in the map layer menu.
-- **Speed limits**: Maps' speed limit sign also shows without guidance, on roads where Google's map data has a limit (none on Thai roads so far).
-- **Home and Work** replace the third and fourth icons under the search box (shopping and cafes on the Dolphin). A charging or gas station icon in either place stays. Tap Home or Work to start the route to the place saved in your Google account.
-- **Search card starts collapsed**, off by default (choose it in Morphe Desktop): The search card opens with only the search box showing. Tap its arrow to see the rest. Contributed by a BYD Seal owner.
-- **Floating window**: During guidance, when the camera, another app or Home covers Maps, a small window at the bottom right shows the next turn, the map and the arrival time. Tap it to open Maps. Drag it to move it, or drag its top-left corner to resize it. On BYD it shows only in D (S and M count as D), so it never covers the rear camera. After P, R or N it comes back once the car has been in D for 30 seconds. It needs "Display over other apps". The Floating window row in Maps' Settings opens that page, turns the window on or off, keeps it off Home and sets its size and opacity. If the window doesn't show on Android 12 or newer, turn on "Use picture-in-picture" in the same row. Then Maps shrinks into a small window with the map and the next turn when you leave it during guidance, and on BYD that window closes in P, R and N.
-- **Cluster map**: If Maps also draws a map on the instrument cluster, it gets the same colors and map layers (satellite, 3D buildings) as the main map. One BYD Seal owner checked this; the Dolphin's cluster doesn't show Maps.
+- **Speed limits**: Maps' speed limit sign also shows without guidance, where Google's map data has a limit (none on Thai roads so far).
+- **Home and Work** replace the third and fourth icons under the search box. Tap one to start the route to the place saved in your Google account.
+- **Search card starts collapsed**, off by default (choose it in Morphe Desktop): The search card opens with only the search box.
+- **Floating window**: During guidance, when the camera, another app or Home covers Maps, a small window shows the next turn, the map and the arrival time. On BYD it shows only in D, and after P, R or N only once the car has been in D for 30 seconds, so it never covers the rear camera. It needs "Display over other apps", which the Floating window row in Maps' Settings opens. If the window doesn't show on Android 12 or newer, turn on "Use picture-in-picture" in that row.
+- **Cluster map**: If Maps also draws a map on the instrument cluster, it uses the main map's colors and layers.
 
 ### BYD battery (EV)
 
-- Battery on arrival from the car's own reading (read-only).
-- **Battery icon**: The battery on arrival and at chargers shows as a number inside a horizontal battery, green, yellow or red by level. The map also shows the car's speed and battery. To go back to Maps' own icon or hide the speed and battery, open **Battery icon** in Maps' Settings.
-- Choose the battery to arrive with at charging stops, whether Maps adds charging stops by itself, and see the battery health.
-- **Battery on the phone**, on by default: Maps sends the battery percentage to your Google account every 2 minutes while it runs and again when the percentage drops, and this car's energy model (capacity, weight, consumption, charging curves and the outside temperature, without the battery level) when it starts and every 2 hours. Google Maps on a phone signed in to the same account can then show this car's battery and the battery on arrival. A switch in the BYD battery dialog turns it off. In tests, the phone's battery on arrival was within 1% of the car's.
-- On cars with BYD's energy table, Maps plans with that table adjusted for your car from the A/C draw and guided routes.
-- If your car uses much more or less than BYD's table, guided routes can adjust the model from 0.6 to 3 times the table, once the speed records agree.
-- Above 90% each percent of a BYD battery holds more energy. Maps' battery percentages, now and on arrival, follow the dashboard there, so a trip that starts above 90% doesn't show an arrival a few points low.
-- The dialog's km per 1% comes from the percents you drove.
-- **BYD's trip log**: Maps reads the car's own trip log, so a new install starts from the car's real consumption. If the car already trusts Maps (after "Do it now"), this happens by itself. Otherwise tap **Allow** on the card in the BYD battery dialog, then on Android's prompt.
-- **Export records** copies the drive records to `Android/data/app.morphe.android.apps.maps.automotive/files/Documents/morphe-drive-records`.
+- Battery on arrival from the car's own reading (read-only), with BYD's energy table adjusted to your car from guided routes.
+- **Battery icon**: The battery on arrival and at chargers shows as a number inside a battery, colored by level, and the map shows the car's speed and battery.
+- Choose the battery to arrive with at charging stops, choose whether Maps adds charging stops, and see the battery health.
+- **Battery on the phone**, on by default: Maps sends the battery percentage and this car's energy model (capacity, weight, consumption, charging curves, outside temperature) to your Google account, so Google Maps on your phone can show the battery. A switch in the BYD battery dialog turns it off.
+- **BYD's trip log**: Maps reads the car's trip log, so a new install starts from the car's real consumption. Without "Do it now", tap **Allow** on the card in the BYD battery dialog, then on Android's prompt.
 
 ### More
 
-- **Send to car** from phone Google Maps on the same Google account, with a status check. If a launcher shows Maps in a frame, a sent trip opens in that frame. Contributed by a BYD Seal owner.
+- **Send to car** from phone Google Maps on the same Google account, with a status check.
 - **BYD navigation volume** for spoken directions.
-- **BYD GPS interval**: During guidance on DiLink 3, Maps asks for GPS every 500 ms instead of every 100 ms. The car delivers a fix every 500 ms either way.
-- **BYD motion sensors**: On cars with the same sensors as the Dolphin or the Seal, Maps gets the car's gyro, accelerometer and speed to place the arrow between GPS fixes. Tested on a Dolphin, and on a Seal by its owner. Based on a BYD Seal owner's contribution.
-- **Position and arrow**: The arrow doesn't jump back while driving or stopping. In tunnels it stays normal for up to 3 minutes while Maps gets the car's speed, and it moves every second. Maps' position work gets the CPU first, and on Android 10 GPS keeps working while another app covers Maps during guidance or in a launcher's frame. Each is a switch in one Settings row. Contributed by a BYD Seal owner.
-- **Google account**: Choose which Google account in MicroG-RE Maps uses. Contributed by a BYD Seal owner.
-- **Navigation speech**: When Google's online voice has no prompt ready, Maps uses the head unit's text-to-speech voice, so you still hear street names. Contributed by a BYD Atto 3 owner.
+- **BYD motion sensors**: On cars with the Dolphin's or the Seal's sensors, Maps uses the car's gyro, accelerometer and speed to place the arrow between GPS fixes.
+- **Position and arrow**: The arrow is steadier while you drive, stop and go through tunnels. On Android 10, GPS keeps working while another app covers Maps during guidance. Each is a switch in one Settings row.
+- **Google account**: Choose which Google account in MicroG-RE Maps uses.
+- **Navigation speech**: When Google's online voice has no prompt ready, Maps uses the head unit's voice, so you still hear street names.
 - **Updates**: A daily check for a new release, on by default. It sends only the patches version. Maps from the ready-made APK in BYD Files can install the next release after you confirm.
 - **Report Maps** icon for problem reports, and a safe mode.
 
-Display size, Language, Driver side, Day/night colors, Floating window, BYD battery, Battery icon, Position and arrow, Google account, Send to car, MicroG-RE reminder and Updates are in Maps' Settings. All patches except Android 9 (API 28) and Search card starts collapsed are on by default; only that set is tested.
+Most features have a row in Maps' Settings. All patches except Android 9 (API 28) and Search card starts collapsed are on by default; only that set is tested.
 
 ## Tested
 
@@ -105,7 +99,7 @@ Reports leave out your location, e-mail, VIN and push tokens, and are deleted af
 ## Patches list
 
 <!-- PATCHES_START -->
-[v0.2.2-dev.8](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.2.2-dev.8) · 21 patches
+[v0.2.2](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.2.2) · 21 patches
 
 Eligible versions: Any version.
 
@@ -138,5 +132,7 @@ Eligible versions: Any version.
 ## Credits and license
 
 Built on [Morphe](https://github.com/MorpheApp) and [MicroG-RE](https://github.com/MorpheApp/MicroG-RE). The project is unofficial and not endorsed by Google, BYD or Morphe. Source code is licensed under [GPL-3.0](LICENSE); preserve [NOTICE](NOTICE). Build instructions: [docs/build-setup.md](docs/build-setup.md).
+
+Many features came from BYD owners' pull requests (Seal, Atto 3 and Yuan Up).
 
 Base pull requests on the `dev` branch, which has the changes since the last release. `main` is the latest release.

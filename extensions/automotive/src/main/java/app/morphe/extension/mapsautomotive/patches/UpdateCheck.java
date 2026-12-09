@@ -70,7 +70,7 @@ import app.morphe.extension.shared.Utils;
  * A "-dev" APK is offered to test builds only. The server is not asked for the APK on Android 9 (the APK is the
  * Android 10 build), by a build without a server or signer, or by an app signed with another key (Android would refuse
  * the APK); the dialog then says to patch with Morphe Desktop, as the project page shows (its QR code). From
- * 0.2.2-dev.6 each check (also "Check now") asks the report server which MicroG-RE versions break Maps
+ * 0.2.2 each check (also "Check now") asks the report server which MicroG-RE versions break Maps
  * (GET /v1/microg, MicroGNotice) on every build with a server, and while "Check once a day" is on also between update
  * checks every 6 h or as soon as MicroG-RE's version changed. The state is a small JSON
  * file that the main process and the report screen's process both read and write, replaced atomically under a file

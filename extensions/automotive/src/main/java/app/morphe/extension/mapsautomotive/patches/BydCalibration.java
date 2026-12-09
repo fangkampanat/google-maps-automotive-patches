@@ -138,7 +138,7 @@ final class BydCalibration {
     /**
      * The speed relation (0.2.1 learned it on Maps' expected speed; rules 6 on Maps' traction per km). On the open road
      * the car uses about the same traction per km whatever Maps prices a route at:
-     * the Dolphin's long drives used 109–129 Wh/km where Maps' traction at factor 1 was 92–138 (export of 2026-12-06), so
+     * the Dolphin's long drives used 109–129 Wh/km where Maps' traction at factor 1 was 92–138, so
      * a route Maps prices light needs a higher factor and a heavy one a lower. Maps' traction per km followed the factor a
      * drive needed more closely than Maps' speed did (correlation −0.85 against −0.71; temperature, night and the
      * battery's temperature 0.44 or less). Learned from each route counted over at least {@link #RELATION_KM} km whose
@@ -166,8 +166,8 @@ final class BydCalibration {
      * {@link #SPEED_SEEN_WH}, checked as any ({@link #TRIP_FOLLOWS}), the route's own comparison then relative to it. A
      * relation without a slope changes nothing. (Maps re-prices the rest by itself too: within a minute, in the first 6 min
      * of 16 long routes in the Dolphin's records, at most 361 Wh, so half of SPEED_SEEN_WH is above it; a route the check
-     * misreads would teach the relation a wrong point.) This code over the Dolphin's records (13 long guided trips to
-     * 2026-12-05, 62–281 km; the relation learned as it went, Maps re-pricing at the factor sent), against 0.2.1's start on
+     * misreads would teach the relation a wrong point.) This code over the Dolphin's records (13 long guided trips,
+     * 62–281 km; the relation learned as it went, Maps re-pricing at the factor sent), against 0.2.1's start on
      * Maps' speed: Maps' figure 2 min after departure 2.95 → 2.12 points rms against the arrival, over the whole trips
      * 1.93 → 1.57, above the arrival by more than 1 point 20% → 11% of the time; the first figure stays (the change goes
      * out after it). A 400 Wh bar gained 0.01–0.03; a floor at the plain factor kept most of the error (1.78); a floor
@@ -182,10 +182,10 @@ final class BydCalibration {
      * (Wh), and the speed bands (else BYD's trip log) on the same side (above {@link #AGREE_ABOVE} for a factor above
      * {@link #MAX_FACTOR}, below {@link #AGREE_BELOW} for one below {@link #MIN_FACTOR}); with neither, this much
      * traction energy alone ({@link #WIDE_ALONE_WH}). A car that uses 1.5–2× BYD's table (model 128, one owner's report)
-     * could never get past 1.25 before. Up to 0.2.1 the upper bound was 2.0: model 128 on table 81_1 (MC-V64T-P2Q1, 0.2.0)
+     * could never get past 1.25 before. Up to 0.2.1 the upper bound was 2.0: model 128 on table 81_1 (an owner's report on 0.2.0)
      * learned 2.58 over 7 routes and 485 km, its three long guided trips needed 2.5–2.8 and, held at 2.0, arrived 3.4–9.4
      * kWh below Maps' first figure (218 km: 35% shown, 21% at the end); its 17 km trip needed about 2.4 too. Most of that
-     * came from the table: 2.1.0's 81_1 stores its drag in km/h units and was read as m/s (converted from 0.2.2-dev.5,
+     * came from the table: 2.1.0's 81_1 stores its drag in km/h units and was read as m/s (converted from 0.2.2,
      * {@link BydVehicleEnergyFile#KMH_DRAG_BELOW}).
      */
     static final double WIDE_MIN_FACTOR = 0.6, WIDE_MAX_FACTOR = 3.0, WIDE_MIN_WH = 3000, WIDE_ALONE_WH = 8000;

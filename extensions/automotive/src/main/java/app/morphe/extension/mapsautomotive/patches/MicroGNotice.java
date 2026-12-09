@@ -19,9 +19,9 @@ import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.patches.GmsCoreSupportPatch;
 
 /**
- * MicroG-RE versions that break Maps Car (0.2.2-dev.6). MicroG-RE 7.5.0 sent Maps' token requests as Google Play
- * services' own, so signed-in Maps lost its map data and routes (2026-12-08). The report server lists such versions
- * (GET /v1/microg, REPORT-API.md; the owner sets them in the viewer), so a bad MicroG-RE release needs no new patches:
+ * MicroG-RE versions that break Maps Car (from 0.2.2). MicroG-RE 7.5.0 sent Maps' token requests as Google Play
+ * services' own, so signed-in Maps lost its map data and routes. The report server lists such versions
+ * (GET /v1/microg; the owner sets them in the viewer), so a bad MicroG-RE release needs no new patches:
  * from a version up to another (or up to now), the version to use instead, a link and a short note in Thai and
  * English. The server is asked with each update check (also "Check now"), and while "Check once a day" is on also
  * between them every 6 h or as soon as MicroG-RE's version changed. When the installed MicroG-RE (MicroG-RE's own

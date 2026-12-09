@@ -17,7 +17,7 @@ import app.morphe.extension.shared.Utils;
  * (the location pipeline: fixes, dead reckoning, road snapping, publishing positions) 4, "Sensors" (gyro,
  * accelerometer, car speed) 2, "NavInternal" and "NavState" (route guidance) 10. A busy app at nice 0,
  * such as a camera recorder, then wins the CPU, and Maps publishes positions seconds late
- * (2026-11-30 on a BYD Seal: median 0.35-0.76 s, up to 7.5 s with camera recording on; 0.06-0.26 s with
+ * (on a BYD Seal: median 0.35-0.76 s, up to 7.5 s with camera recording on; 0.06-0.26 s with
  * it off). The location threads do little work per fix, so running them first costs little.
  * <p>
  * The patch passes each thread's priority through {@link #priority} where Maps sets it: as a pooled thread

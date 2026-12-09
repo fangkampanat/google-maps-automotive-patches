@@ -134,9 +134,9 @@ public final class BydBatteryPatch {
      * (which reads high in stop-and-go traffic) outside its own. That verdict is kept and turns the default off from the
      * next start, with a notice; the owner's choice still wins.
      */
-    // MISMATCH_BANDS_HIGH stayed 2.0 when the learning's upper bound went to 3.0 (0.2.2-dev.1, BydCalibration): a model
+    // MISMATCH_BANDS_HIGH stayed 2.0 when the learning's upper bound went to 3.0 (0.2.2, BydCalibration): a model
     // outside the list that far from its table starts off with the notice, and the owner can turn it on. A verdict above
-    // the high bounds stored before tables in km/h units were converted (0.2.2-dev.5) is withdrawn once
+    // the high bounds stored before tables in km/h units were converted (0.2.2) is withdrawn once
     // (withdrawRoadUnitsVerdict).
     private static final double MISMATCH_BANDS_LOW = 0.6, MISMATCH_BANDS_HIGH = 2.0, MISMATCH_LOG_LOW = 0.5, MISMATCH_LOG_HIGH = 3.0;
     private static final String KEY_MISMATCH = "model_mismatch", KEY_MISMATCH_TEXT = "model_mismatch_text";
@@ -152,7 +152,7 @@ public final class BydBatteryPatch {
     private static final int HYBRID_READINGS = 6;
     /**
      * The BYD SDK there but refusing every read (SecurityException "[getDouble] permission deny!" on DiLink 5.0 and 5.1
-     * head units that ship it: MC-FDB0-XXWH, MC-7Y2F-808S): this many refused reads in a row (10 s apart) before any
+     * head units that ship it, in two owners' reports): this many refused reads in a row (10 s apart) before any
      * reading in the process store a verdict that turns the default off from the next start, with the reason in the
      * dialog. It holds for the head unit's build and the patches version it was found with (an update of either checks
      * again); a reading withdraws it; the owner's choice still wins.
@@ -1670,7 +1670,7 @@ public final class BydBatteryPatch {
             if (text == null) return Double.NaN;
             JSONObject stored = new JSONObject(text);
             if (!file.name.equals(stored.optString("table"))) return Double.NaN;
-            // Priced against this table's data: the prediction hash from 0.2.2-dev.5 on; a summary stored before it only
+            // Priced against this table's data: the prediction hash from 0.2.2 on; a summary stored before it only
             // for a table read as stored (one in km/h units was priced against its unconverted road load).
             String prediction = stored.optString("prediction", "");
             if (prediction.isEmpty() ? file.roadLoadKmh : !prediction.equals(file.predictionSha256)) return Double.NaN;
@@ -1850,7 +1850,7 @@ public final class BydBatteryPatch {
     /**
      * Once per install, in the main process ({@link #KEY_ROAD_UNITS_CHECKED}): a stored verdict that BYD's table predicted
      * far too little (the speed bands' or the trip log's ratio above 1) is withdrawn when the table it was measured on
-     * stores its road load in km/h units ({@link BydVehicleEnergyFile#KMH_DRAG_BELOW}). Up to 0.2.2-dev.4 such a table was
+     * stores its road load in km/h units ({@link BydVehicleEnergyFile#KMH_DRAG_BELOW}). Up to 0.2.1 such a table was
      * read as m/s and predicted too little at speed; the check decides again from this car's data on the converted
      * table. A verdict measured on a table read as stored, or whose table is not known, stays.
      */

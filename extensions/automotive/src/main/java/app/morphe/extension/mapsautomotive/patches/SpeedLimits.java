@@ -20,7 +20,7 @@ import app.morphe.extension.shared.Utils;
  * Maps shows the road's speed limit in a sign next to the speed. In guidance the limit comes from Google's route; in
  * free drive Maps' speed-limit source reads it from the road data of each location, but only while two of Google's
  * client parameters allow it: one turns the free-drive limit on, the other lifts a list of countries. On the Dolphin in
- * Thailand the sign was there without a limit (dumps of 2026-11-17 to 11-22: speedLimit -1). While the feature is on,
+ * Thailand the sign was there without a limit (in Maps' data: speedLimit -1). While the feature is on,
  * {@link #freeDrive} and {@link #everyCountry} give the source true at its construction, so Maps computes the limit on
  * every road whose data has one. The sign, its colours and its place stay Maps' own.
  * <p>

@@ -30,7 +30,7 @@ import java.lang.ref.WeakReference;
  * <p>
  * Android 10 gives an app whose location permission is "while in use" no fixes once it is in the background, and
  * stops sensor events about a minute after an app goes to the background. Maps' own dead reckoning then runs on
- * speed alone and drifts (2026-11-28 on a BYD Seal: 26 min with DAB++ full screen, the arrow about 30 km off). While no
+ * speed alone and drifts (on a BYD Seal: 26 min with DAB++ full screen, the arrow about 30 km off). While no
  * Maps activity is started, and Maps is guiding (its navigation notification with an action) or its map was last shown
  * on another display (a launcher's frame), this runs a foreground service of type location, which counts as "in use"
  * for location and keeps the app from going idle. It stops as soon as a Maps activity is visible again, and when
@@ -154,7 +154,7 @@ public final class LocationKeeper {
     /**
      * Runs the service while the switch is on and no Maps activity is started (on the main thread).
      * Android 10 kills the app when a service started with startForegroundService is stopped before it
-     * called startForeground (2026-11-29 16:42, twice), so a start waits {@link #START_DELAY_MS} and a
+     * called startForeground (seen twice), so a start waits {@link #START_DELAY_MS} and a
      * stop before the service is up is done by the service itself once it is up.
      */
     private static void update() {

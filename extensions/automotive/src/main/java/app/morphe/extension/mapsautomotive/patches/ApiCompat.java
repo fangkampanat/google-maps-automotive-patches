@@ -125,7 +125,7 @@ public final class ApiCompat {
     // android.car exists on Android Automotive OS only; DiLink 3 is Android 10 without it.
 
     // ECARX's car layer (Geely and Lynk & Co head units): its CarPropertyManager asks this interface before property
-    // reads. On an Android 9 Geely (ECARX IHU629G, report MC-BNP9-XGWV, 0.2.1) the object was null in Maps, so Maps'
+    // reads. On an Android 9 Geely (ECARX IHU629G, an owner's report on 0.2.1) the object was null in Maps, so Maps'
     // first property read (CarInfoManager.getFuelTypes) crashed at every start, in safe mode too. Android9 has the same
     // name and rule.
     static final String ECARX_CAR_LAYER = "com.ecarx.xui.adaptapi.car.IProperWrapper";

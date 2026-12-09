@@ -18,7 +18,7 @@ import app.morphe.extension.shared.Utils;
  * Maps' location pipeline (oec in 26.10.120003.E) restarts a timer, "LocationPipeline lackOfGps", after every
  * location input ({@code location_pipeline_gps_timeout_ms}, 1300 ms). With GPS a fix comes first, so positions
  * come every second. Without GPS (tunnels) the timer fires, Maps computes and publishes a position, and only then
- * restarts the timer for another 1300 ms: positions every 1300 ms plus the computing time (2026-12-02: 1.5-1.9 s
+ * restarts the timer for another 1300 ms: positions every 1300 ms plus the computing time (measured: 1.5-1.9 s
  * median in nine tunnels), so the arrow gets a new target less often than outside.
  * <p>
  * The timer's start time ({@link #taskStart}) and the delay of the restart ({@link #delay}) pass through here.

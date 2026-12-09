@@ -109,7 +109,7 @@ private fun BytecodePatchContext.patchController(controller: ClassDef) {
         val element = (result as com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction).registerA
         if (element != list) {
             // Keep Maps' list untouched (it is used as its own list type later in the method; replacing it
-            // with a java.util.List failed verification in ojf.s() on the car, 2026-11-18) and swap only
+            // with a java.util.List failed verification in ojf.s() on the car) and swap only
             // the chosen entry, right after get(0) and before its check-cast.
             if (element > 15) throw PatchException("Element register v$element out of range in $choose")
             mutableMethodOf(choose).addInstructions(

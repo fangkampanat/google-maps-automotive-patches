@@ -22,7 +22,7 @@ public final class Android9 {
     static final String TAG = "MorpheAndroid9";
     static final String[] EXEMPTIONS = {"Landroid/view/RenderNode;", "Landroid/view/DisplayListCanvas;"};
     // ECARX's car layer, as in the core extension's ApiCompat.ECARX_CAR_LAYER (same name, same rule): on an Android 9
-    // Geely (report MC-BNP9-XGWV) Maps' first car property read crashed in it at every start.
+    // Geely (an owner's report) Maps' first car property read crashed in it at every start.
     static final String ECARX_CAR_LAYER = "com.ecarx.xui.adaptapi.car.IProperWrapper";
     private static final Object lock = new Object();
     private static Boolean exempted;

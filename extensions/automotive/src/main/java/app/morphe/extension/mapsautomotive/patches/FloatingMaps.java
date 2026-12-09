@@ -97,7 +97,7 @@ public final class FloatingMaps {
             KEY_HIDE_P_R = "hide_in_p_r", KEY_NOT_OVER_HOME = "hide_over_home", KEY_PIP = "picture_in_picture",
             KEY_PIP_RATIO = "pip_ratio";
     /**
-     * The system refused the card's start with a SecurityException (Android 12 on a DiLink 5.0 Yuan Up, MC-FDB0-XXWH:
+     * The system refused the card's start with a SecurityException (Android 12 on a DiLink 5.0 Yuan Up, an owner's report:
      * "Permission Denial: starting Intent … with launchDisplayId", at every try; Android 10 allows it): the error text and
      * the Android version it came on, after CARD_REFUSALS in a row (Android 10 throws the same once when the display is
      * gone). While the version is the same no card is started; turning the window off and on in Settings tries again.
