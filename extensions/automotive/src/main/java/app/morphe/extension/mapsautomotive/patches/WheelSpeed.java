@@ -76,6 +76,8 @@ public final class WheelSpeed {
             }
             if (!BydBatteryPatch.readsBydSpeed()) {
                 status = "BYD battery not running with the BYD SDK";
+                // Android 11 and newer only (DiLink 5): where else the car's speed can be read.
+                CarSpeedProbe.start();
                 return;
             }
             if (broken) return;
@@ -104,6 +106,26 @@ public final class WheelSpeed {
 
     /** Injection point: right before Maps' location pipeline deletes its inertial monitor (the pipeline's stop). */
     public static void stop() {
+        try {
+            stopWheelSpeed();
+        } finally {
+            // Apart, so neither can keep the wheel speed's stop from running.
+            try {
+                CarSpeedProbe.stop();
+            } catch (Throwable ignored) {
+            }
+            try {
+                MotionSensors.Drive.flush();
+            } catch (Throwable ignored) {
+            }
+            try {
+                MotionSensors.dropPending();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static void stopWheelSpeed() {
         try {
             synchronized (lock) {
                 Object stopped = bus;

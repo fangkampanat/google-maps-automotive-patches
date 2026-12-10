@@ -3542,6 +3542,12 @@ public final class BydBatteryPatch {
         return (int) Math.round(soc);
     }
 
+    /** Whether BYD battery runs and reads the TS car adapter (DiLink 5), which then keeps the adapter connected. */
+    static boolean usesTsAdapter() {
+        BydBatterySource source = reader;
+        return active && source instanceof TsEnergyReader && source.ready();
+    }
+
     /** Whether BYD battery runs with the BYD SDK's reader, which reads the display speed ({@link #speedKmh}). */
     static boolean readsBydSpeed() {
         return active && reader instanceof BydEnergyReader;
@@ -3673,6 +3679,11 @@ public final class BydBatteryPatch {
             ReportLog.w(TAG, "Could not read " + name + ": " + BydEnergyReader.describe(error));
             return null;
         }
+    }
+
+    /** The head unit's ro.vehicle.type (the Sealion 7's is Di5.0_DXF_W), or null when unreadable or empty. No log line. */
+    static String vehicleType() {
+        return quietProperty(VEHICLE_TYPE_PROPERTY);
     }
 
     // Without a log line, for the crash handler. Null when unreadable or empty.
