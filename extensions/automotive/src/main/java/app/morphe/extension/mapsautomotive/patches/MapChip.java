@@ -350,6 +350,19 @@ final class MapChip {
         return view;
     }
 
+    /**
+     * The pill's bottom edge in window coordinates while it shows in the same window as [other], else -1 (the trip bar
+     * starts below it). Main thread.
+     */
+    static int bottomInWindow(View other) {
+        Chip view = chip.get();
+        if (view == null || view.getParent() == null || view.getVisibility() != View.VISIBLE || view.getHeight() == 0) return -1;
+        if (view.getRootView() != other.getRootView()) return -1;
+        int[] at = new int[2];
+        view.getLocationInWindow(at);
+        return at[1] + view.getHeight();
+    }
+
     /** Whether the pill goes top right: Maps' cards on the left, which is also Maps' layout before it read the seat. */
     static boolean onRight() {
         return !DriverSide.RIGHT.equals(DriverSide.cardsSide());

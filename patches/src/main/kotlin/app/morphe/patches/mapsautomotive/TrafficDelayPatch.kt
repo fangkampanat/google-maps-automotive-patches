@@ -8,58 +8,46 @@ import app.morphe.patcher.resource.ResourceType
 import app.morphe.patcher.resource.resourceId
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
-import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
-import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
-import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 import java.util.logging.Logger
 
-// "+N min" after the travel time when traffic makes the route slower (N >= 1), in the navigation box on
-// the main screen and on the route card before Start; the instrument cluster's map stays as it is.
-// Verified on the car 2026-11-18 (26.10.120003.E): route card = TripInfo built in kty.a, navigation box =
-// the status panel's time xhu.j, IC map = its own xhu copy under EmbeddedClusterActivity (skipped).
+// "(+N min)" after the travel time in the navigation box on the main screen when traffic makes the rest of the route
+// slower than usual (N >= 1), and a trip progress bar; the instrument cluster's map stays as it is. From PR #35 (a BYD
+// Seal owner), 26.10.120003.E: navigation box = the status panel's time (xhu.j), the cluster's own copy runs under
+// EmbeddedClusterActivity (skipped by its Context).
 //
-// - Live delay (rewritten 2026-11-20): Google's remaining time with traffic (the route's live table) minus
-//   Google's normal remaining time (the route's step table, the steps' durations add up to the route's normal
-//   time), at the shown navigation state's metersFromStart. The guidance (wvn: current state + all states)
-//   reports itself at the end of every constructor; its current state is the one the box shows, so the
-//   alternative route's state never leaks in. Field names come from Maps' code: the state's toString labels
-//   "metersFromStart"/"route", the route's (D)Duration remaining-time method (live table read first).
-// - Baseline (2026-11-25): the delay is measured against Google's lowest time for the route (the traffic
-//   block's second Duration, after the with-traffic one; the low end of Google's typical range), taken from
-//   the route summary when the route is built, scaled by the share of the normal time still remaining. The
-//   route build is the method with "Single vertex polyline in route builder.": it takes the route (legs) and
-//   reads the summary's normal Duration, converts it with a static (Duration proto) -> Duration helper
-//   (j$.time, desugared), then reads the traffic block. TrafficDelay.onRouteSummary(summary, route) runs right before the
-//   first summary read; the field names and the converter come from that code.
-// - Navigation box: the method that joins the instrument cluster's "time · distance · eta" text
-//   (TextUtils.concat with the nav_time_distance_separator string) stores that text, then the time alone;
-//   the time store gets the delay (the holder is passed first, so the cluster copy can be skipped).
-// - Route card: the TripInfo builders format the travel time with an (I)String call after looking up the
-//   route ("Empty polyline in route." class); that text gets the delay.
+// - Delay: Google's remaining time with traffic (the route's live table) minus Google's normal remaining time (the
+//   route's step table; the steps' durations add up to the route's normal time), at the shown navigation state's
+//   metersFromStart. The guidance (wvn: current state + all states) reports itself at the end of every constructor;
+//   its current state is the one the box shows, so the alternative route's state never leaks in. Field names come
+//   from Maps' code: the state's toString labels "metersFromStart"/"route", the route's (D)Duration remaining-time
+//   method (live table read first).
+// - Navigation box: the method that joins the instrument cluster's "time · distance · eta" text (TextUtils.concat
+//   with the nav_time_distance_separator string) stores that text, then the time alone; the time store gets the delay
+//   (the holder is passed first, so the cluster copy can be skipped).
+// - Trip bar: the route steps' distances and speed limit changes, field names from the step's toString.
+// Required: one navigation state, route remaining-time method, guidance class, route step class and navigation box
+// time store; else the patch fails.
 
 private const val TRAFFIC_DELAY = "Lapp/morphe/extension/mapsautomotive/patches/TrafficDelay;"
-private const val TRIP_INFO_TEXT = "TripInfo(batteryOnArrival="
-private const val ROUTE_TEXT = "Empty polyline in route."
 private const val REMAINING_TEXT = "combinedSecondsRemaining"
 private const val METERS_FROM_START_TEXT = "metersFromStart"
 private const val ROUTE_LABEL = "route"
 private const val SEPARATOR = "nav_time_distance_separator"
-private const val SINGLE_VERTEX = "Single vertex polyline in route builder."
 private val delayLogger = Logger.getLogger("app.morphe.patches.mapsautomotive.TrafficDelayPatch")
 
 @Suppress("unused")
 val trafficDelayPatch = bytecodePatch(
     name = "Traffic delay and trip bar",
-    description = "Shows \"+N min\" after the travel time in the navigation box and on the route card " +
-        "when traffic makes the route slower, and a trip progress bar with the delay along the route. The instrument " +
-        "cluster's map is not changed (settings row \"Traffic delay and trip bar\", off by default).",
+    description = "While navigating, shows \"(+N min)\" after the travel time when traffic makes the rest of the route " +
+        "slower than usual, and a trip progress bar beside the map with the slow stretches. Off by default: a Traffic delay " +
+        "and trip bar row in Settings. Tested on a Seal.",
     default = true,
 ) {
     compatibleWith(compatibility)
@@ -67,21 +55,20 @@ val trafficDelayPatch = bytecodePatch(
 
     execute {
         requireExtensionMethod(TRAFFIC_DELAY, "onGuidance", listOf("Ljava/lang/Object;"), "V")
-        requireExtensionMethod(TRAFFIC_DELAY, "withLiveDelay", listOf("Ljava/lang/String;"), "Ljava/lang/String;")
         requireExtensionMethod(TRAFFIC_DELAY, "withNavDelaySpanned", listOf("Ljava/lang/CharSequence;"), "Ljava/lang/CharSequence;")
         requireExtensionMethod(TRAFFIC_DELAY, "navOwner", listOf("Ljava/lang/Object;"), "V")
-        requireExtensionMethod(TRAFFIC_DELAY, "onRouteSummary", listOf("Ljava/lang/Object;", "Ljava/lang/Object;"), "V")
         requireExtensionMethod(TRAFFIC_DELAY, "getSettingsTitle", listOf("Landroid/content/Context;"), "Ljava/lang/String;")
+        requireExtensionMethod(TRAFFIC_DELAY, "getSettingsSummary", listOf("Landroid/content/Context;"), "Ljava/lang/String;")
+        requireExtensionMethod(TRAFFIC_DELAY, "getSettingsAction", listOf("Landroid/content/Context;", "Landroid/view/View;"), "Ljava/lang/Runnable;")
         IncludedFeatures.settingsRows += TRAFFIC_DELAY
+        IncludedFeatures.features += "traffic_delay"
 
         hookNavigationState()
-        hookRouteSummary()
         // The route steps' speed limits, for the trip progress bar: field names from the step's toString.
         val step = classWithString("speedLimitChanges", "route step")
         setStringResult("stepDistanceField", labelledField(step, "distanceFromPrevStepMeters", Opcode.IGET))
         setStringResult("stepSpeedLimitsField", labelledField(step, "speedLimitChanges"))
         hookNavigationBox()
-        hookRouteCards()
     }
 }
 
@@ -121,6 +108,7 @@ private fun BytecodePatchContext.hookNavigationState() {
     constructors.forEach { constructor ->
         val returns = constructor.implementation!!.instructions.withIndex()
             .filter { it.value.opcode == Opcode.RETURN_VOID }.map { it.index }
+        if (returns.isEmpty()) throw PatchException("No return in a constructor of ${holder.type}")
         val mutable = mutableMethodOf(constructor)
         returns.sortedDescending().forEach { index ->
             mutable.addInstructions(index, "invoke-static/range { p0 .. p0 }, $TRAFFIC_DELAY->onGuidance(Ljava/lang/Object;)V")
@@ -128,66 +116,6 @@ private fun BytecodePatchContext.hookNavigationState() {
     }
     delayLogger.info("Traffic delay: guidance ${holder.type} (${constructors.size} constructor(s)), state ${navState.type}.$meters, " +
         "route ${route.type} live table $live, normal table $normal")
-}
-
-private fun BytecodePatchContext.hookRouteSummary() {
-    var hooks = 0
-    classDefForEach { classDef ->
-        if (classDef.type.startsWith("Lapp/morphe/")) return@classDefForEach
-        classDef.methods.forEach { method ->
-            val code = method.implementation?.instructions?.toList() ?: return@forEach
-            val at = code.indexOfFirst { stringOf(it) == SINGLE_VERTEX }
-            if (at < 0) return@forEach
-            // route.g() (leg count) on the route register, then route.k() / leg.c() returning the summary.
-            val legCount = (at until code.size).firstOrNull { i ->
-                val m = methodOf(code[i])
-                code[i].opcode == Opcode.INVOKE_VIRTUAL && m != null && m.returnType == "I" && m.parameterTypes.isEmpty()
-            } ?: throw PatchException("Traffic delay: no leg count after the route builder string")
-            val routeType = methodOf(code[legCount])!!.definingClass
-            val routeReg = (code[legCount] as FiveRegisterInstruction).registerC
-            val summaryCall = (legCount + 3 until code.size).firstOrNull { i ->
-                val m = methodOf(code[i])
-                m != null && m.definingClass == routeType && m.parameterTypes.isEmpty() && m.returnType.startsWith("L") &&
-                    code[i].opcode == Opcode.INVOKE_VIRTUAL
-            } ?: throw PatchException("Traffic delay: no route summary call")
-            val summaryType = methodOf(code[summaryCall])!!.returnType
-            val reads = (summaryCall until code.size).filter { i ->
-                code[i].opcode == Opcode.IGET_OBJECT && ((code[i] as ReferenceInstruction).reference as FieldReference).definingClass == summaryType
-            }
-            if (reads.size < 2) throw PatchException("Traffic delay: expected two summary reads in ${method.definingClass}->${method.name}")
-            val normal = (code[reads[0]] as ReferenceInstruction).reference as FieldReference
-            val block = (code[reads[1]] as ReferenceInstruction).reference as FieldReference
-            val protoType = normal.type
-            val converter = (reads[0] until reads[1]).map { methodOf(code[it]) }.firstOrNull { m ->
-                m != null && m.returnType.endsWith("/time/Duration;") && m.parameterTypes.map { it.toString() } == listOf(protoType)
-            } ?: throw PatchException("Traffic delay: no Duration converter after the summary's normal time")
-            val blockClass = classDefByOrNull(block.type) ?: throw PatchException("Traffic delay: no class ${block.type}")
-            val durations = blockClass.fields.filter { it.type == protoType && !com.android.tools.smali.dexlib2.AccessFlags.STATIC.isSet(it.accessFlags) }.map { it.name }
-            // Maps reads the first (with traffic); the lowest is the second.
-            val trafficRead = (reads[1] until code.size).firstOrNull { i ->
-                code[i].opcode == Opcode.IGET_OBJECT && ((code[i] as ReferenceInstruction).reference as FieldReference).let {
-                    it.definingClass == block.type && it.type == protoType
-                }
-            }?.let { ((code[it] as ReferenceInstruction).reference as FieldReference).name }
-            if (durations.size < 2 || trafficRead != durations[0]) {
-                throw PatchException("Traffic delay: traffic block ${block.type} durations $durations, read $trafficRead")
-            }
-            val summaryReg = (code[reads[0]] as TwoRegisterInstruction).registerB
-            if (summaryReg > 15 || routeReg > 15) throw PatchException("Traffic delay: registers v$summaryReg/v$routeReg too high")
-            mutableMethodOf(method).addInstructions(
-                reads[0],
-                "invoke-static { v$summaryReg, v$routeReg }, $TRAFFIC_DELAY->onRouteSummary(Ljava/lang/Object;Ljava/lang/Object;)V",
-            )
-            setStringResult("summaryNormalField", normal.name)
-            setStringResult("summaryTrafficField", block.name)
-            setStringResult("lowestField", durations[1])
-            setStringResult("durationConverter", converter.definingClass.removePrefix("L").removeSuffix(";").replace('/', '.') + "#" + converter.name)
-            hooks++
-            delayLogger.info("Traffic delay: route summary ${summaryType}.${normal.name} (normal), .${block.name}.${durations[1]} (lowest), " +
-                "converter ${converter.definingClass}->${converter.name}, in ${method.definingClass}->${method.name}")
-        }
-    }
-    if (hooks != 1) throw PatchException("Traffic delay: expected one route build, found $hooks")
 }
 
 private fun BytecodePatchContext.setStringResult(method: String, value: String) {
@@ -228,37 +156,6 @@ private fun BytecodePatchContext.hookNavigationBox() {
     if (patched != 1) throw PatchException("Expected one navigation box time store, patched $patched")
 }
 
-private fun BytecodePatchContext.hookRouteCards() {
-    val route = classWithString(ROUTE_TEXT, "route")
-    val tripInfo = classWithString(TRIP_INFO_TEXT, "TripInfo")
-    var patched = 0
-    classDefForEach { classDef ->
-        if (classDef.type.startsWith("Lapp/morphe/")) return@classDefForEach
-        classDef.methods.forEach { method ->
-            val code = method.implementation?.instructions?.toList() ?: return@forEach
-            if (code.none { it.opcode == Opcode.NEW_INSTANCE && typeOf(it) == tripInfo.type }) return@forEach
-            val routeCall = code.indexOfFirst { methodOf(it)?.returnType == route.type }
-            if (routeCall < 0) return@forEach
-            val format = (routeCall + 1 until code.size).firstOrNull { i ->
-                methodOf(code[i])?.let { it.returnType == "Ljava/lang/String;" && it.parameterTypes.map { p -> p.toString() } == listOf("I") } == true
-            } ?: return@forEach
-            val result = code.getOrNull(format + 1)
-            if (result?.opcode != Opcode.MOVE_RESULT_OBJECT) return@forEach
-            val r = (result as OneRegisterInstruction).registerA
-            mutableMethodOf(method).addInstructions(
-                format + 2,
-                """
-                    invoke-static/range { v$r .. v$r }, $TRAFFIC_DELAY->withLiveDelay(Ljava/lang/String;)Ljava/lang/String;
-                    move-result-object v$r
-                """,
-            )
-            patched++
-            delayLogger.info("Traffic delay: route card ${method.definingClass}->${method.name} (v$r)")
-        }
-    }
-    if (patched < 1) throw PatchException("No route card builder found")
-}
-
 private fun BytecodePatchContext.classWithString(text: String, what: String): ClassDef {
     val found = mutableListOf<ClassDef>()
     classDefForEach { classDef ->
@@ -289,4 +186,3 @@ private fun labelledField(classDef: ClassDef, label: String, opcode: Opcode = Op
 
 private fun stringOf(ins: Instruction): String? = ((ins as? ReferenceInstruction)?.reference as? StringReference)?.string
 private fun methodOf(ins: Instruction): MethodReference? = (ins as? ReferenceInstruction)?.reference as? MethodReference
-private fun typeOf(ins: Instruction): String? = ((ins as? ReferenceInstruction)?.reference as? TypeReference)?.type
