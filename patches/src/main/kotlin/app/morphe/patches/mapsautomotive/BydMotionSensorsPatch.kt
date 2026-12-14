@@ -48,7 +48,9 @@ import java.util.logging.Logger
 // The car's speed (WheelSpeed): on an Android Automotive car, Maps' car service maps the car's speed
 // (CarPropertyValue) to a speed event at most every 200 ms (gjp.kE: a 200,000,000 ns window, new fug(F)) and posts it on
 // its event bus (GmmEventBusImpl, qxo.c, as hfz.onChangeEvent does); its dead reckoning, "car moving" state and recorder
-// subscribe to it. DiLink 3 has no car service. The patch:
+// subscribe to it. DiLink 3 has no car service. The DiLink 5 Sealion 7 has one, but its car API lists no
+// PERF_VEHICLE_SPEED, so Maps gets none there either; WheelSpeed then reads the TS car adapter's speed, which goes to Maps
+// only while it matches the GPS speed. The patch:
 // - adds WheelSpeed.postToMaps(Object, float), which casts to the bus, builds the speed event and posts it with the same
 //   call, and makes WheelSpeed.post call it;
 // - calls WheelSpeed.start(bus) right after Maps' location pipeline (the method that creates the inertial monitor,

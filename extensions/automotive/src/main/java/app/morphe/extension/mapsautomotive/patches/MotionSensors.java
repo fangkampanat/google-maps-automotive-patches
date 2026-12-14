@@ -988,6 +988,17 @@ public final class MotionSensors {
         }
     }
 
+    /** [gyroscope, accelerometer] min or max delay in us, or null before the pair is chosen. */
+    private static Object delays(boolean min) {
+        Sensor g = gyro, a = accel;
+        if (g == null || a == null) return JSONObject.NULL;
+        try {
+            return new JSONArray().put(min ? g.getMinDelay() : g.getMaxDelay()).put(min ? a.getMinDelay() : a.getMaxDelay());
+        } catch (Throwable error) {
+            return JSONObject.NULL;
+        }
+    }
+
     /** For the problem report (main process). */
     static JSONObject report() throws JSONException {
         Sensor inUse = gyro;
@@ -998,6 +1009,9 @@ public final class MotionSensors {
                 .put("decided", decided)
                 .put("in_use", inUse != null && !refused)
                 .put("pair", inUse != null ? pairGyro + " + " + pairAccel : JSONObject.NULL)
+                // The fastest and slowest periods the pair offers (us; the Sealion 7 sends about 10 Hz).
+                .put("pair_min_delay_us", delays(true))
+                .put("pair_max_delay_us", delays(false))
                 .put("drive", drive != null ? drive : JSONObject.NULL)
                 .put("reason", reason != null ? reason : JSONObject.NULL)
                 .put("turn", turn)

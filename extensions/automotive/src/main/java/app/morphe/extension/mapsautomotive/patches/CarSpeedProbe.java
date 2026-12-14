@@ -52,8 +52,8 @@ import app.morphe.extension.shared.Utils;
  * minute while moving, with the speeds only.
  * <p>
  * Read-only: Maps' own car connection and hooks are untouched, and nothing here reaches Maps. A later build picks a
- * source from a report. The TS adapter is asked to connect (every 30 s while unbound) only when BYD battery does not
- * already read it.
+ * source from a report. The TS adapter is asked to connect (every 30 s while unbound) only when neither BYD battery nor
+ * the wheel speed (WheelSpeed.readsTs) reads it, since those connect it themselves.
  */
 @SuppressWarnings("unused")
 public final class CarSpeedProbe {
@@ -95,15 +95,18 @@ public final class CarSpeedProbe {
     private static Method isConnected, getCarManager, getFloat;
     // The probe's thread only.
     private static int carTries, tsTries, tsUnboundTicks;
-    private static Object tsAdapter, tsGeneral;
+    private static Object tsAdapter, tsGeneral, tsSensor;
     private static Method tsBound, tsConnect, naviGetter;
-    private static final List<Method> tsSpeedGetters = new ArrayList<>();
+    private static final List<Method> tsSpeedGetters = new ArrayList<>(), tsSensorSpeedGetters = new ArrayList<>();
+    /** The sensor manager was asked for on this connection (it may have none). */
+    private static boolean tsSensorAsked;
     private static long lastLogMs;
     private static int logLines;
     private static String naviLast, loggedCarApi;
 
     // Read by the report.
     private static volatile String carApi = "not tried", permission, tsState = "not tried", naviType, naviShape;
+    private static volatile String tsSensorState = "not asked";
     private static volatile Boolean speedListed, displayListed;
     private static volatile int naviReads, naviChanges, carDisconnects;
     /** Raised by the lifecycle listener at each "not ready": a manager fetched across one is not kept. */
@@ -317,7 +320,10 @@ public final class CarSpeedProbe {
                 if (tsTries >= MAX_TRIES) return;
                 tsTries++;
                 Class<?> type = Class.forName(TsEnergyReader.ADAPTER_CLASS);
-                Object adapter = type.getMethod("getInstance", Context.class).invoke(null, context.getApplicationContext());
+                Object adapter;
+                synchronized (TsEnergyReader.ADAPTER_LOCK) {
+                    adapter = type.getMethod("getInstance", Context.class).invoke(null, context.getApplicationContext());
+                }
                 if (adapter == null) {
                     tsState = "getInstance returned null";
                     return;
@@ -329,10 +335,17 @@ public final class CarSpeedProbe {
             }
             if (!Boolean.TRUE.equals(tsBound.invoke(tsAdapter))) {
                 tsGeneral = null;
-                // BYD battery's reader connects the adapter itself when it reads it.
-                boolean batteryReads = BydBatteryPatch.usesTsAdapter();
-                tsState = batteryReads ? "not bound (BYD battery connects it)" : "not bound";
-                if (!batteryReads && tsUnboundTicks++ % 15 == 0) tsConnect.invoke(tsAdapter);
+                tsSensor = null;
+                tsSensorAsked = false;
+                // BYD battery's reader, or WheelSpeed's when it reads the car's speed here, connects the adapter itself.
+                boolean batteryReads = BydBatteryPatch.usesTsAdapter(), wheelSpeedReads = WheelSpeed.readsTs();
+                tsState = batteryReads ? "not bound (BYD battery connects it)"
+                        : wheelSpeedReads ? "not bound (the wheel speed connects it)" : "not bound";
+                if (!batteryReads && !wheelSpeedReads && tsUnboundTicks++ % 15 == 0) {
+                    synchronized (TsEnergyReader.ADAPTER_LOCK) {
+                        tsConnect.invoke(tsAdapter);
+                    }
+                }
                 return;
             }
             tsUnboundTicks = 0;
@@ -341,8 +354,25 @@ public final class CarSpeedProbe {
                 readNumber("ts." + getter.getName(), true, gpsKmh, () -> number(getter.invoke(tsGeneral)));
             }
             if (naviGetter != null) readNavi(gpsKmh);
+            // The sensor manager's getCurrentSpeed is the one WheelSpeed sends to Maps on DiLink 5 (issue #33).
+            if (!tsSensorAsked) {
+                // Asked once per connection: a failure here leaves the general manager's reads alone.
+                tsSensorAsked = true;
+                try {
+                    resolveSensor();
+                } catch (Throwable error) {
+                    tsSensor = null;
+                    tsSensorSpeedGetters.clear();
+                    tsSensorState = "error " + BydEnergyReader.describe(cause(error));
+                }
+            }
+            for (Method getter : tsSensorSpeedGetters) {
+                readNumber("ts.sensor." + getter.getName(), true, gpsKmh, () -> number(getter.invoke(tsSensor)));
+            }
         } catch (Throwable error) {
             tsGeneral = null;
+            tsSensor = null;
+            tsSensorAsked = false;
             tsState = "error " + BydEnergyReader.describe(cause(error));
         }
     }
@@ -372,6 +402,27 @@ public final class CarSpeedProbe {
         tsState = "bound, " + tsSpeedGetters.size() + " speed getters" + (naviGetter != null ? ", " + NAVI_MESSAGE : "");
         ReportLog.i(TAG, "TS adapter: " + tsState + ": " + names);
         return true;
+    }
+
+    /** The sensor manager's number getters named like a speed; none when it has no sensor manager. */
+    private static void resolveSensor() throws Exception {
+        tsSensorSpeedGetters.clear();
+        Object sensor = tsAdapter.getClass().getMethod("getCarAdapterManager", String.class).invoke(tsAdapter, "sensor");
+        if (sensor == null) {
+            tsSensorState = "no sensor manager";
+            return;
+        }
+        TreeSet<String> names = new TreeSet<>();
+        for (Method method : sensor.getClass().getMethods()) {
+            String name = method.getName();
+            if (isGetter(method) && name.toLowerCase(Locale.ROOT).contains("speed") && isNumber(method.getReturnType()) && names.add(name)) {
+                tsSensorSpeedGetters.add(method);
+            }
+        }
+        tsSensorSpeedGetters.sort((a, b) -> a.getName().compareTo(b.getName()));
+        tsSensor = sensor;
+        tsSensorState = sensor.getClass().getName() + ", " + tsSensorSpeedGetters.size() + " speed getters";
+        ReportLog.i(TAG, "TS adapter sensor manager: " + tsSensorState + ": " + names);
     }
 
     /** A public get/is method without parameters, not static and not Object's: one that only reads. */
@@ -635,6 +686,7 @@ public final class CarSpeedProbe {
                         .put("disconnects", carDisconnects))
                 .put("ts", new JSONObject()
                         .put("state", tsState)
+                        .put("sensor_manager", tsSensorState)
                         .put("navi_type", naviType != null ? naviType : JSONObject.NULL)
                         .put("navi_parts", naviShape != null ? naviShape : JSONObject.NULL)
                         .put("navi_reads", naviReads)

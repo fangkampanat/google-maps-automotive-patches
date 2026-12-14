@@ -56,6 +56,11 @@ final class BydAltitude {
         return kmh >= 0 && kmh <= MAX_KMH ? kmh : Double.NaN;
     }
 
+    /** The last GPS fix, or null (WheelSpeed's check of a car speed against GPS). Never throws. */
+    static Location lastGpsFix(Context context) {
+        return lastFix(context);
+    }
+
     private static Location lastFix(Context context) {
         try {
             LocationManager locations = manager;
