@@ -36,8 +36,9 @@ import java.util.List;
  * <p>
  * Data: the route's live remaining-time table (a point every few tens of meters, Google's live update) and its
  * normal table (a point per step), the same ones {@link TrafficDelay} uses, read again only when Maps replaces a
- * table. Fed from TrafficDelay.onGuidance at most every 2 s; drawn as a non-touchable view on top of the activity's
- * decor, so Maps' own views and touches are not changed. Hidden when no guidance update arrived for {@link #STALE_MS}.
+ * table. Fed from TrafficDelay.onGuidance at most every 2 s; drawn as a non-touchable view under Maps' cards
+ * ({@link MapLayer}), so the search page and the cards cover it, or on top of the decor when Maps has no such layer;
+ * Maps' own views and touches are not changed. Hidden when no guidance update arrived for {@link #STALE_MS}.
  * <p>
  * A recalculated route (a detour) starts again at its own 0 m. The bar keeps the whole trip: when the position on
  * the route drops by more than {@link #REROUTE_DROP_M} while guidance goes on, the distance driven so far becomes
@@ -63,6 +64,8 @@ final class TripProgressBar extends View {
     private static final Runnable hideIfStale = TripProgressBar::hideIfStale;
     /** The bar's side: left when Maps' cards are on the right. Set on the main thread when shown. */
     private static volatile boolean onLeft;
+    /** Where the bar went last: "below_cards" or "on_top"; null before it was shown. */
+    private static volatile String layer;
     private static volatile boolean drawFailedLogged;
     /** The last point arrays read and their points (update only): read again when Maps gives a table a new array. */
     private static Object liveArray, normalArray;
@@ -273,20 +276,29 @@ final class TripProgressBar extends View {
             View decor = activity.getWindow().peekDecorView();
             if (!(decor instanceof ViewGroup)) return;
             TripProgressBar v = view.get();
-            if (v == null || v.getContext() != activity) {
+            boolean created = v == null || v.getContext() != activity;
+            if (created) {
                 if (v != null && v.getParent() instanceof ViewGroup) ((ViewGroup) v.getParent()).removeView(v);
                 v = new TripProgressBar(activity);
                 view = new WeakReference<>(v);
             }
             // Away from Maps' cards: on the left when they are on the right (a right-hand-drive car).
             boolean left = DriverSide.RIGHT.equals(DriverSide.cardsSide());
-            if (v.getParent() != decor || left != onLeft) {
-                if (v.getParent() instanceof ViewGroup) ((ViewGroup) v.getParent()).removeView(v);
-                onLeft = left;
-                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams((int) (160 * v.dp),
-                        ViewGroup.LayoutParams.MATCH_PARENT, left ? Gravity.LEFT : Gravity.RIGHT);
-                ((ViewGroup) decor).addView(v, lp);
-                ReportLog.i(TAG, "shown on " + activity.getClass().getSimpleName() + ", " + (left ? "left" : "right") + " edge");
+            boolean moved = left != onLeft;
+            if (moved && v.getParent() instanceof ViewGroup) ((ViewGroup) v.getParent()).removeView(v);
+            onLeft = left;
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams((int) (160 * v.dp),
+                    ViewGroup.LayoutParams.MATCH_PARENT, left ? Gravity.LEFT : Gravity.RIGHT);
+            String now = MapLayer.place(activity, v, (ViewGroup) decor, lp, 0);
+            if (now == null) {
+                // Maps is still building its views: hidden until the next update finds the layer.
+                v.setVisibility(GONE);
+                return;
+            }
+            if (created || moved || !now.equals(layer)) {
+                layer = now;
+                ReportLog.i(TAG, "shown on " + activity.getClass().getSimpleName() + ", " + (left ? "left" : "right") + " edge, "
+                        + (now.equals("below_cards") ? "under Maps' cards" : "on top of the decor"));
             }
             v.setVisibility(VISIBLE);
             v.invalidate();
@@ -549,6 +561,7 @@ final class TripProgressBar extends View {
         return new JSONObject()
                 .put("shown", v != null && v.getVisibility() == VISIBLE)
                 .put("side", v == null ? JSONObject.NULL : onLeft ? "left" : "right")
+                .put("layer", layer != null ? layer : JSONObject.NULL)
                 .put("update_age_s", at > 0 ? (SystemClock.elapsedRealtime() - at) / 1000 : JSONObject.NULL)
                 .put("live_points", s == null ? JSONObject.NULL : s.liveM.length)
                 .put("normal_points", s == null ? JSONObject.NULL : s.normalM.length)

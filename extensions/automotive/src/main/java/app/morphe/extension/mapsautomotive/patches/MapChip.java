@@ -64,6 +64,10 @@ final class MapChip {
     private static Handler main, reads;
     private static WeakReference<Activity> front = new WeakReference<>(null);
     private static WeakReference<Chip> chip = new WeakReference<>(null);
+    /** Where the pill went last: "below_cards" (under Maps' cards) or "on_top"; null before it was placed. */
+    private static volatile String layer;
+    /** Why attach() gave no pill: "no content view", or "no map layer" while Maps builds its views. */
+    private static String notAttached = "no content view";
     // The reading thread.
     private static BydGear gear;
     private static boolean gearTried;
@@ -287,7 +291,7 @@ final class MapChip {
             }
             Chip view = attach(activity);
             if (view == null) {
-                hide("no content view");
+                hide(notAttached);
                 return;
             }
             int kmh = Double.isNaN(speed) || gearRead == BydGear.PARK ? -1 : (int) Math.round(speed);
@@ -330,23 +334,27 @@ final class MapChip {
         return given != null ? given : ColorScheme.nightColors(context);
     }
 
-    // The pill on top of Maps' content: the one already there, else a new one (again when Maps replaced its content).
+    // The pill under Maps' cards (MapLayer), so the search page and the cards cover it; on top of Maps' content when
+    // Maps has no such layer. The one already there, else a new one (again when Maps replaced its views).
     private static Chip attach(Activity activity) {
-        Chip view = chip.get();
-        if (view != null && view.getContext() == activity && view.getParent() != null) return view;
         View content = activity.findViewById(android.R.id.content);
+        notAttached = "no content view";
         if (!(content instanceof FrameLayout)) return null;
-        FrameLayout frame = (FrameLayout) content;
-        for (int index = 0; index < frame.getChildCount(); index++) {
-            View child = frame.getChildAt(index);
-            if (child instanceof Chip) {
-                chip = new WeakReference<>((Chip) child);
-                return (Chip) child;
-            }
+        Chip view = chip.get();
+        if (view == null || view.getContext() != activity) {
+            view = new Chip(activity);
+            chip = new WeakReference<>(view);
         }
-        view = new Chip(activity);
-        frame.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        chip = new WeakReference<>(view);
+        String now = MapLayer.place(activity, view, (FrameLayout) content,
+                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), view.dp(3));
+        if (now == null) {
+            notAttached = "no map layer";
+            return null;
+        }
+        if (!now.equals(layer)) {
+            layer = now;
+            ReportLog.i(TAG, "pill " + (now.equals("below_cards") ? "under Maps' cards" : "on top of Maps' content"));
+        }
         return view;
     }
 
@@ -368,16 +376,16 @@ final class MapChip {
         return !DriverSide.RIGHT.equals(DriverSide.cardsSide());
     }
 
-    // The top corner away from Maps' cards; below a status bar only when Maps' content lies under it.
+    // The top corner away from Maps' cards; below a status bar only when the pill's parent lies under it.
     private static void place(Activity activity, Chip view) {
         boolean right = onRight();
         int margin = view.dp(16);
         int top = margin;
-        View content = activity.findViewById(android.R.id.content);
+        View parent = (View) view.getParent();
         WindowInsets insets = view.getRootWindowInsets();
-        if (insets != null && content != null) {
+        if (insets != null && parent != null) {
             int[] where = new int[2];
-            content.getLocationInWindow(where);
+            parent.getLocationInWindow(where);
             top += Math.max(0, insets.getSystemWindowInsetTop() - where[1]);
         }
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) view.getLayoutParams();
@@ -411,12 +419,14 @@ final class MapChip {
                 .put("speed_kmh", speed >= 0 ? speed : JSONObject.NULL)
                 .put("max_speed_kmh", max >= 0 ? max : JSONObject.NULL)
                 .put("percent", percent >= 0 ? percent : JSONObject.NULL)
-                .put("gear", gearStatus);
+                .put("gear", gearStatus)
+                .put("layer", layer != null ? layer : JSONObject.NULL);
     }
 
     /**
      * The pill: the speed (bold) and "km/h", a divider, then the battery with the number inside; only the battery while
-     * the speed is unknown or in P. Maps' card colors, night or day; 44 dp high with a soft shadow.
+     * the speed is unknown or in P. Maps' card colors, night or day, with a 1 dp edge; 44 dp high, with a soft shadow only on
+ * top of Maps' content.
      */
     static final class Chip extends View {
         private static final int NIGHT_FILL = 0xF2131314, NIGHT_TEXT = 0xFFE3E3E3, NIGHT_UNIT = 0xFF9AA0A6, NIGHT_LINE = 0xFF444746;
@@ -474,6 +484,8 @@ final class MapChip {
             if (colors) {
                 night = isNight;
                 pill.setColor(isNight ? NIGHT_FILL : DAY_FILL);
+                // A thin edge in Maps' line color: under Maps' cards the pill has no shadow to set it off a light map.
+                pill.setStroke(Math.max(1, dp(1)), isNight ? NIGHT_LINE : DAY_LINE);
                 speedPaint.setColor(isNight ? NIGHT_TEXT : DAY_TEXT);
                 numberPaint.setColor(isNight ? NIGHT_TEXT : DAY_TEXT);
                 unitPaint.setColor(isNight ? NIGHT_UNIT : DAY_UNIT);
