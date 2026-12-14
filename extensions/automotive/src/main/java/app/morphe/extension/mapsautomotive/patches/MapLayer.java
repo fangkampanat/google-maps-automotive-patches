@@ -60,13 +60,20 @@ final class MapLayer {
         return below != null ? "below_cards" : "on_top";
     }
 
-    // Maps' resources keep their original package name: the id is looked up in the package of the app's icon.
+    /**
+     * Maps' view id [name], 0 when Maps has no such id. Maps' resources keep their original package name: the id is
+     * looked up in the package of the app's icon.
+     */
+    static int id(Activity activity, String name) {
+        Resources resources = activity.getResources();
+        int icon = activity.getApplicationInfo().icon;
+        String resourcePackage = icon != 0 ? resources.getResourcePackageName(icon) : activity.getPackageName();
+        return resources.getIdentifier(name, "id", resourcePackage);
+    }
+
     private static int lookUp(Activity activity) {
         try {
-            Resources resources = activity.getResources();
-            int icon = activity.getApplicationInfo().icon;
-            String resourcePackage = icon != 0 ? resources.getResourcePackageName(icon) : activity.getPackageName();
-            int id = resources.getIdentifier(HOLDER, "id", resourcePackage);
+            int id = id(activity, HOLDER);
             if (id == 0) ReportLog.w(TAG, "Maps' " + HOLDER + " not found: our views stay on top of Maps' cards");
             return id;
         } catch (Throwable error) {

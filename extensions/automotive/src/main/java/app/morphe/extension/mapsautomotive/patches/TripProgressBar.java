@@ -309,6 +309,12 @@ final class TripProgressBar extends View {
         }
     }
 
+    /** From MapChip after the pill moved, main thread: draws the bar again so it keeps clear of the pill. */
+    static void pillMoved() {
+        TripProgressBar v = view.get();
+        if (v != null && v.getVisibility() == VISIBLE) v.invalidate();
+    }
+
     private static void hideIfStale() {
         TripProgressBar v = view.get();
         if (v == null) return;
@@ -382,14 +388,16 @@ final class TripProgressBar extends View {
         if (s == null) return;
         int h = getHeight(), w = getWidth();
         boolean left = onLeft;
-        // From 6 % to 88 % of the height: clear of Maps' logo at the bottom, and below the speed and battery pill,
-        // which sits in the same top corner.
+        // From 6 % to 88 % of the height: clear of Maps' logo at the bottom, and clear of the speed and battery pill
+        // on the same side: the bar ends above it at the bottom corner, or starts below it at the top one.
         float top = h * 0.06f, bottom = h * 0.88f;
-        int pill = MapChip.bottomInWindow(this);
-        if (pill > 0) {
+        int[] pill = MapChip.inWindow(this);
+        if (pill != null) {
             int[] at = new int[2];
             getLocationInWindow(at);
-            top = Math.max(top, pill - at[1] + 8 * dp);
+            float pillTop = pill[0] - at[1], pillBottom = pill[1] - at[1];
+            if (pillTop + pillBottom > h) bottom = Math.min(bottom, pillTop - 8 * dp);
+            else top = Math.max(top, pillBottom + 8 * dp);
         }
         if (bottom - top < 40 * dp) return;
         int rows = Math.max(10, (int) (bottom - top));
