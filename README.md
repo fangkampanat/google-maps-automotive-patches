@@ -36,6 +36,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [MicroG-RE 
 - **BYD motion sensors**: On cars with the Dolphin's or the Seal's sensors, Maps uses the car's gyro, accelerometer and speed to place the arrow between GPS fixes.
 - **Position and arrow**: The arrow is steadier while you drive, stop and go through tunnels. On Android 10, GPS keeps working while another app covers Maps during guidance. Each is a switch in one Settings row.
 - **Google account**: Choose which Google account in MicroG-RE Maps uses.
+- **Traffic delay and trip bar**: While navigating, "(+N min)" after the travel time shows how much the traffic ahead adds to the route, and a bar on the right edge shows the trip from start to destination: driven part grey, slow stretches orange and red with their extra minutes. Off by default; one switch in Settings.
 - **Navigation speech**: When Google's online voice has no prompt ready, Maps uses the head unit's voice, so you still hear street names.
 - **Updates**: A daily check for a new release, on by default. It sends only the patches version. Maps from the ready-made APK in BYD Files can install the next release after you confirm.
 - **Report Maps** icon for problem reports, and a safe mode.
@@ -124,6 +125,7 @@ Eligible versions: Any version.
 | Send to car | Lets phone Maps send a trip to the head unit through MicroG-RE (push routes, the notification service identity and maps.app.goo.gl links). A sent trip opens on the display Maps is on, so Maps stays in a launcher's map frame. Adds a Send to car row in Settings: a status check and the car's name in phone Maps (default "Vehicle 1"). |  |
 | Smooth arrow | Stops the arrow from jumping back while driving or stopping: it aims at where the car is now, not where a late position put it. A switch in the Position and arrow row in Settings. |  |
 | Speed limits | Shows Maps' own speed limit sign also without guidance, on every road where Google's map data has a limit. Google turns it on for this app only in some countries. |  |
+| Traffic delay and trip bar | Shows "+N min" after the travel time in the navigation box and on the route card when traffic makes the route slower, and a trip progress bar with the delay along the route. The instrument cluster's map is not changed (settings row "Traffic delay and trip bar", off by default). |  |
 | Tunnel arrow | In tunnels, keeps the arrow normal (no grey arrow, no "Searching for GPS") for up to 3 minutes while Maps gets the car's speed from BYD motion sensors. A switch in the Position and arrow row in Settings. |  |
 | Tunnel rhythm | Without GPS (tunnels), Maps places the arrow about every second instead of every 1.5-2 s. A switch in the Position and arrow row in Settings. |  |
 
