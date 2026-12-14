@@ -26,6 +26,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [MicroG-RE 
 - Battery on arrival from the car's own reading (read-only), with BYD's energy table adjusted to your car from guided routes.
 - **Battery icon**: The battery on arrival and at chargers shows as a number inside a battery, colored by level, and the map shows the car's speed and battery.
 - Choose the battery to arrive with at charging stops, choose whether Maps adds charging stops, and see the battery health.
+- Charging times from your car's own fast-charging power: learned from DC charges with Maps open, or picked in the battery dialog.
 - **Battery on the phone**, on by default: Maps sends the battery percentage and this car's energy model (capacity, weight, consumption, charging curves, outside temperature) to your Google account, so Google Maps on your phone can show the battery. A switch in the BYD battery dialog turns it off.
 - **BYD's trip log**: Maps reads the car's trip log, so a new install starts from the car's real consumption. Without "Do it now", tap **Allow** on the card in the BYD battery dialog, then on Android's prompt.
 
@@ -100,7 +101,7 @@ Reports leave out your location, e-mail, VIN and push tokens, and are deleted af
 ## Patches list
 
 <!-- PATCHES_START -->
-[v0.2.3-dev.4](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.2.3-dev.4) · 22 patches
+[v0.2.3-dev.5](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.2.3-dev.5) · 22 patches
 
 Eligible versions: Any version.
 
@@ -109,7 +110,7 @@ Eligible versions: Any version.
 | 3D buildings | Adds Maps' own 3D buildings to the map layers. Google hides them in this app. The cluster map shows them only when you turn them on. |  |
 | Android 9 (API 28) | Test builds for Android 9 head units (issue #11): lets the app install and start on Android 9. Tested on one Android 9 head unit; BYD head units do not need it. |  |
 | BYD GPS interval | On BYD DiLink 3 (Android 10), asks for GPS every 500 ms instead of every 100 ms during guidance. The car delivers a fix every 500 ms either way. |  |
-| BYD battery (EV) | Feeds the BYD battery into Maps' EV routing (battery on arrival, chargers). On by default on DiLink 3 cars with BYD's energy tables, unless the car's own data is too far from the table; off on DiLink 5. A Settings row turns it on or off and sets the battery to arrive with at charging stops and at the destination, and whether Maps adds charging stops by itself. By default Maps also sends the battery percentage and this car's energy model to your Google account, so Google Maps on your phone can show the battery; a switch there turns that off. |  |
+| BYD battery (EV) | Feeds the BYD battery into Maps' EV routing (battery on arrival, chargers). On by default on DiLink 3 cars with BYD's energy tables, unless the car's own data is too far from the table; off on DiLink 5. A Settings row turns it on or off and sets the battery to arrive with at charging stops and at the destination, whether Maps adds charging stops by itself, and the car's fastest DC charging for the charging times (Auto learns it from the car's DC charges). By default Maps also sends the battery percentage and this car's energy model to your Google account, so Google Maps on your phone can show the battery; a switch there turns that off. |  |
 | BYD location flicker fix | Holds back BYD's brief location off/on flips for up to 3 s, so Maps does not flash its location lockout. |  |
 | BYD motion sensors | On BYD DiLink 3 cars with the Dolphin's or the Seal's motion sensors, Maps' dead reckoning between GPS fixes uses the car's gyroscope and accelerometer, and with BYD battery on, the car's speed. Tested on a Dolphin and a Seal. |  |
 | BYD navigation volume | Plays Maps' spoken directions on BYD's navigation volume instead of the media volume. |  |

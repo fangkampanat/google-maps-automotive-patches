@@ -755,6 +755,7 @@ public final class ReportPatch {
             case SafeMode.TRAFFIC_DELAY: return thai ? "เวลาที่รถติดเพิ่มและแถบการเดินทาง" : "Traffic delay and trip bar";
             case SafeMode.FLOATING_MAPS: return thai ? "หน้าต่างลอย" : "Floating window";
             case SafeMode.BYD_BATTERY: return thai ? "แบตเตอรี่ BYD" : "BYD battery";
+            case SafeMode.DC_CHARGING: return thai ? "เวลาชาร์จ DC ตามรถ" : "DC charging times for this car";
             case SafeMode.BATTERY_ICON: return thai ? "ไอคอนแบตเตอรี่" : "Battery icon";
             case SafeMode.SEND_TO_CAR: return thai ? "ส่งไปยังรถ" : "Send to car";
             case SafeMode.MAPS_ACCOUNT: return thai ? "เลือกบัญชี Google" : "Google account switch";
@@ -789,6 +790,7 @@ public final class ReportPatch {
             case SafeMode.TRAFFIC_DELAY: return thai ? "ไม่มี (+N นาที) หลังเวลาเดินทาง และไม่มีแถบการเดินทาง" : "no (+N min) after the travel time and no trip bar";
             case SafeMode.FLOATING_MAPS: return thai ? "ไม่มีหน้าต่าง Maps เมื่อแอปอื่นบัง" : "no Maps window when another app covers Maps";
             case SafeMode.BYD_BATTERY: return thai ? "ไม่ส่งแบตเตอรี่ให้ Maps ไม่มีหน้าจอ EV" : "no battery for Maps, no EV screens";
+            case SafeMode.DC_CHARGING: return thai ? "Maps คิดเวลาชาร์จแบบเดิม ไม่เรียนรู้การชาร์จ DC" : "Maps times charging stops as before, no DC charge is learned";
             case SafeMode.BATTERY_ICON: return thai ? "แบตเมื่อไปถึงแสดงด้วยไอคอนของ Maps และไม่มีความเร็วบนแผนที่" : "the battery on arrival shows Maps' icon and the map shows no speed";
             case SafeMode.SEND_TO_CAR: return thai ? "รับทริปจากมือถือไม่ได้ และมือถือเห็นชื่อรถของ Maps" : "trips from the phone do not arrive, and phone Maps shows Maps' car name";
             case SafeMode.MAPS_ACCOUNT: return thai ? "Maps ใช้บัญชีแรกใน MicroG-RE" : "Maps uses the first account in MicroG-RE";

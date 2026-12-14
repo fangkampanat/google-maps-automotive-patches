@@ -32,7 +32,7 @@ import java.util.concurrent.Executors;
 final class ReportLog {
     /** The tags of the extension's classes, which call this class instead of android.util.Log. */
     static final String[] TAGS = {"MorpheApiCompat", "MorpheArrivalBattery", "MorpheBatteryIcon", "MorpheBuildings3d", "MorpheBydAudio",
-            "MorpheBydBattery", "MorpheBydBands", "MorpheBydDrive", "MorpheBydModel", "MorpheCarSpeedProbe", "MorpheColorScheme", "MorpheDriverSide", "MorpheFloatingMaps",
+            "MorpheBydBattery", "MorpheBydBands", "MorpheBydDcCharging", "MorpheBydDrive", "MorpheBydModel", "MorpheCarSpeedProbe", "MorpheColorScheme", "MorpheDriverSide", "MorpheFloatingMaps",
             "MorpheGmsCore", "MorpheGpsInterval", "MorpheHomeWork", "MorpheLanguage", "MorpheLocationKeeper", "MorpheLocationLockout", "MorpheLocationService", "MorpheMapLayer", "MorpheMapsAccount", "MorpheMotionSensors", "MorpheNavigationSpeech", "MorphePhoneBattery", "MorphePipelinePriority", "MorphePositionArrow", "MorpheReport", "MorpheSafeMode",
             "MorpheSearchCard", "MorpheSendToCar", "MorpheSmoothArrow", "MorpheSpeedLimits", "MorpheTrafficDelay", "MorpheTripBar", "MorpheTtsWarmup", "MorpheTunnelArrow", "MorpheTunnelRhythm", "MorpheUiDensity", "MorpheUpdate", "MorpheWatchdog", "MorpheWheelSpeed", "MorpheWindow"};
     private static final long MAX_FILE_BYTES = 256 * 1024;
