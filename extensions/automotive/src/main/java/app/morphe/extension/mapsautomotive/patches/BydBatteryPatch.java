@@ -1320,7 +1320,9 @@ public final class BydBatteryPatch {
             for (int i = Math.max(0, files.length - SEED_FILES); i < files.length; i++) {
                 try (BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(files[i]), StandardCharsets.UTF_8))) {
                     for (String line; (line = in.readLine()) != null; ) {
-                        if ((line.startsWith("S,") || line.startsWith("F,")) && (fromWall <= 0 || recordWall(line) >= fromWall)) {
+                        // A line without a time goes through: seedLine judges it.
+                        if ((line.startsWith("S,") || line.startsWith("F,"))
+                                && (fromWall <= 0 || BydCalibration.recordWall(line) >= fromWall)) {
                             created.seedLine(line);
                         }
                     }
@@ -1329,16 +1331,6 @@ public final class BydBatteryPatch {
         }
         if (fromWall > 0) ReportLog.i(TAG, "calibration replay from " + fromWall + " (records priced with another table left out)");
         created.finishSeed();
-    }
-
-    // A record line's wall time (its second field); Long.MAX_VALUE when it does not parse, so seedLine judges the line.
-    private static long recordWall(String line) {
-        int start = line.indexOf(',') + 1, end = line.indexOf(',', start);
-        try {
-            return Long.parseLong(end < 0 ? line.substring(start) : line.substring(start, end));
-        } catch (RuntimeException error) {
-            return Long.MAX_VALUE;
-        }
     }
 
     /**
@@ -4171,6 +4163,7 @@ public final class BydBatteryPatch {
                         .put("routes", s.relationRoutes)
                         .put("slope", finiteOrNull(s.relationSlope))
                         .put("mean_wh_km", finiteOrNull(s.relationMeanWhKm))
+                        .put("own_wh_km", finiteOrNull(s.relationOwnWhKm))
                         .put("factor_15_below_mean", finiteOrNull(s.relationAtLow))
                         .put("factor_at_mean", finiteOrNull(s.relationAtMean))
                         .put("factor_15_above_mean", finiteOrNull(s.relationAtHigh)))
@@ -4215,6 +4208,7 @@ public final class BydBatteryPatch {
                         .put("routes", s.relationRoutes)
                         .put("slope", finiteOrNull(s.relationSlope))
                         .put("mean_wh_km", finiteOrNull(s.relationMeanWhKm))
+                        .put("own_wh_km", finiteOrNull(s.relationOwnWhKm))
                         .put("factor_15_below_mean", finiteOrNull(s.relationAtLow))
                         .put("factor_at_mean", finiteOrNull(s.relationAtMean))
                         .put("factor_15_above_mean", finiteOrNull(s.relationAtHigh)))
