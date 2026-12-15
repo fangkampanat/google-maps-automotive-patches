@@ -102,8 +102,14 @@ final class BydCalibration {
      * it is at least {@link #TRIP_STEP} from the one sent and {@link #TRIP_STEP_KM} after the last change (each change
      * costs the evidence the stretches around it). A day's wind or pace is not known at the start; the route itself shows
      * it (replayed as {@link #SAFE_MARGIN} says: 2.7 → 1.7 points rms 60–100 km into a long trip, 4–9 changes each).
+     * The prior was 7000 Wh up to 0.2.3-dev.6. 10000 from dev.7: the Dolphin's 20 long guided trips to 2026-12-14
+     * (62–281 km, each replayed from the state saved at its start) erred 1.89 → 1.78 points rms over the trips, 1.30 →
+     * 1.03 at 60–100 km and 1.21 → 0.93 past 100 km, the same 2 min after departure; better in both the older and the
+     * newer 10 trips, with 30 factor changes instead of 41. Faster (4000, or from 20 km) did worse (1.99, 2.02); 20000
+     * erred about the same as 10000 (1.79), and without the route's own factor 1.89. The fallback model (DiLink 5, whose
+     * routes no record replays) shares it: the route's own noise (wind, pace) is the same on any head unit.
      */
-    static final double TRIP_FROM_KM = 30, TRIP_PRIOR_WH = 7000, TRIP_MIN_RATIO = 0.80, TRIP_MAX_RATIO = 1.25,
+    static final double TRIP_FROM_KM = 30, TRIP_PRIOR_WH = 10000, TRIP_MIN_RATIO = 0.80, TRIP_MAX_RATIO = 1.25,
             TRIP_STEP = 0.02, TRIP_STEP_KM = 10;
     /**
      * The route's own comparison counts its stretches from this many km by the odometer: the first km of a

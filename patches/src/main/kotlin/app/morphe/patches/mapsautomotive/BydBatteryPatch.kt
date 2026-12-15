@@ -165,6 +165,7 @@ val bydBatteryPatch = bytecodePatch(
         IncludedFeatures.settingsRows += BYD_BATTERY_CLASS
         IncludedFeatures.features += "byd_battery"
         IncludedFeatures.features += "dc_charging"
+        IncludedFeatures.features += "arrival_band"
     }
 }
 

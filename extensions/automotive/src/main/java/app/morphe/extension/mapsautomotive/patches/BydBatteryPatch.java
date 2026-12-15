@@ -389,6 +389,8 @@ public final class BydBatteryPatch {
             BydSpeedBands.initialize(base);
             BydStandingDrain.initialize(base);
             BydDcCharging.initialize(base);
+            BydDisplayCurve.setClock(SystemClock::elapsedRealtimeNanos);
+            BydDisplayCurve.setBand(SafeMode.on(base, SafeMode.ARRIVAL_BAND));
             savedGuided = base.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getString(KEY_GUIDED, "");
             guided = BydForecast.Tracker.load(savedGuided);
             reader = sdk ? new BydEnergyReader() : new TsEnergyReader();
@@ -505,6 +507,21 @@ public final class BydBatteryPatch {
     }
 
     /**
+     * The arrival band's stops from a forecast: each stop's arrival energy and, where Maps expects a charge, its minimum
+     * departure energy ({@link BydDisplayCurve#NO_ARRIVAL} without one or out of reach).
+     */
+    private static void bandForecast(BydForecast.Forecast forecast, int capacityWh) {
+        int count = forecast.stops.size();
+        int[] arrivals = new int[count], departures = new int[count];
+        for (int i = 0; i < count; i++) {
+            BydForecast.Stop stop = forecast.stops.get(i);
+            arrivals[i] = stop.hasArrival && stop.arrivalWh > 0 ? stop.arrivalWh : BydDisplayCurve.NO_ARRIVAL;
+            departures[i] = stop.charging && stop.minDepartureWh > 0 ? stop.minDepartureWh : BydDisplayCurve.NO_ARRIVAL;
+        }
+        BydDisplayCurve.onForecast(arrivals, departures, capacityWh);
+    }
+
+    /**
      * Injection point: Maps' energy forecast (VehicleEnergyForecast bytes) on the sender's thread. Kept on the car:
      * the guided drives (Maps' battery on arrival against the battery on arrival) and the drive records. Never throws.
      */
@@ -516,6 +533,8 @@ public final class BydBatteryPatch {
             boolean fresh = lastSampleAt != 0 && now - lastSampleAt <= FRESH_MS;
             int batteryWh = fresh ? sampleEnergyWh : -1;
             if (!forecast.isEmpty()) forecastSeen = true;
+            // The guided stops for the arrival band, before the figure below (the dialog prints the one shown).
+            bandForecast(forecast, sampleCapacityWh);
             // The start-up reset is recorded below but does not close a drive restored after a restart.
             if (forecastSeen) {
                 // The percentage Maps shows for the arrival (above 90% on the car's curve), so the dialog prints the same.
@@ -4022,6 +4041,7 @@ public final class BydBatteryPatch {
                 .put("fallback_calibration", on && energyFileChecked && file == null ? fallbackCalibrationReport() : JSONObject.NULL)
                 .put("trip_log", on ? tripLogReport() : JSONObject.NULL)
                 .put("display_curve", on ? BydDisplayCurve.status() : JSONObject.NULL)
+                .put("arrival_band", on ? BydDisplayCurve.bandStatus() : JSONObject.NULL)
                 .put("km_per_percent", on && sampled ? finiteOrNull(kmPerPercent(sampleSoc, sampleEnergyWh, BydVehicleModel.status()))
                         : JSONObject.NULL)
                 .put("model_mismatch", mismatch(context) ? mismatchText(context) : JSONObject.NULL)
