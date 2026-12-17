@@ -47,6 +47,11 @@ public final class TrafficDelay {
     private static final String TAG = "MorpheTrafficDelay";
     private static final String PREFS = "morphe_traffic_delay";
     private static final String KEY_ON = "on";
+    /** The baseline the (+N) counts from: "normal" (Google's usual time, the default) or "lowest" (Google's fastest time). */
+    private static final String KEY_BASELINE = "baseline", NORMAL = "normal", LOWEST = "lowest";
+    private static volatile String baselineChoice;
+    /** For the trip bar without speed limits: the share of the normal time it compares against (1, or lowest / normal). */
+    static volatile double baseFactor = 1;
     /** The owner's choice, read once from the preferences; and whether safe mode lets it run, read once. */
     private static volatile Boolean on, allowed;
     private static final long FRESH_MS = 60_000, LOG_MS = 60_000;
@@ -107,6 +112,102 @@ public final class TrafficDelay {
     }
 
     /** Called at the end of every guidance constructor (the state the box shows, plus alternatives). Never throws. */
+    /** Replaced by the patch: the route summary's normal Duration field. */
+    public static String summaryNormalField() {
+        return "";
+    }
+
+    /** Replaced by the patch: the route summary's traffic block field. */
+    public static String summaryTrafficField() {
+        return "";
+    }
+
+    /** Replaced by the patch: the traffic block's lowest Duration field. */
+    public static String lowestField() {
+        return "";
+    }
+
+    /** Replaced by the patch: "class#method" of Maps' static (Duration proto) -> Duration (j$.time) helper. */
+    public static String durationConverter() {
+        return "";
+    }
+
+    /** Per route (Maps' route/legs object): {lowest seconds, normal seconds} from its summary. */
+    private static final Map<Object, long[]> baselines = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    private static volatile Method converter;
+    /** The field of Maps' navigation route that holds the route/legs object the summary came with. */
+    private static volatile Field routeLegs;
+
+    /** Called when Maps builds a route, with its summary and the route (legs) object; kept with either baseline, so a switch applies at once. Never throws. */
+    public static void onRouteSummary(Object summary, Object route) {
+        try {
+            if (summary == null || route == null || !enabled()) return;
+            long normal = protoSeconds(summaryField(summary, summaryNormalField()));
+            Object block = summaryField(summary, summaryTrafficField());
+            long lowest = block == null ? -1 : protoSeconds(summaryField(block, lowestField()));
+            if (normal <= 0 || lowest <= 0) {
+                problem("route summary without times (normal " + normal + " s, lowest " + lowest + " s): +N against normal");
+                return;
+            }
+            baselines.put(route, new long[]{lowest, normal});
+        } catch (Throwable t) {
+            problem("onRouteSummary failed: " + t);
+        }
+    }
+
+    private static Object summaryField(Object owner, String name) throws Exception {
+        if (owner == null || name.isEmpty()) return null;
+        Field f = owner.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(owner);
+    }
+
+    private static long protoSeconds(Object proto) throws Exception {
+        if (proto == null) return -1;
+        Method m = converter;
+        if (m == null) {
+            String[] parts = durationConverter().split("#");
+            if (parts.length != 2) return -1;
+            for (Method x : Class.forName(parts[0], false, proto.getClass().getClassLoader()).getDeclaredMethods()) {
+                if (x.getName().equals(parts[1]) && x.getParameterTypes().length == 1
+                        && x.getParameterTypes()[0].isInstance(proto) && x.getReturnType().getName().endsWith(".time.Duration")) {
+                    m = x;
+                    break;
+                }
+            }
+            if (m == null) return -1;
+            m.setAccessible(true);
+            converter = m;
+        }
+        Object d = m.invoke(null, proto);
+        return d == null ? -1 : seconds(d);
+    }
+
+    /** {lowest, normal} for the navigation route, null when unknown. */
+    private static long[] lowestOf(Object route) {
+        try {
+            Field f = routeLegs;
+            if (f == null || f.getDeclaringClass() != route.getClass()) {
+                f = null;
+                for (Field x : route.getClass().getDeclaredFields()) {
+                    if (x.getType().isPrimitive()) continue;
+                    x.setAccessible(true);
+                    Object v = x.get(route);
+                    if (v != null && baselines.containsKey(v)) {
+                        f = x;
+                        break;
+                    }
+                }
+                if (f == null) return null;
+                routeLegs = f;
+            }
+            Object legs = f.get(route);
+            return legs == null ? null : baselines.get(legs);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     public static void onGuidance(Object guidance) {
         try {
             if (!enabled()) return;
@@ -128,7 +229,24 @@ public final class TrafficDelay {
             }
             long withTraffic = seconds(tableRemaining.invoke(live, meters));
             long usual = seconds(tableRemaining.invoke(normal, meters));
-            long delay = Math.max(0, withTraffic - usual);
+            // The baseline: Google's normal time, or with "lowest" chosen the route's lowest time, scaled to the
+            // share of the normal time still remaining (the summary's normal time must match the table's).
+            long base = usual;
+            String baseText = "normal";
+            double factor = 1;
+            if (LOWEST.equals(baselineChoice())) {
+                long[] b = lowestOf(route);
+                long total = seconds(tableRemaining.invoke(normal, 0d));
+                if (b != null && total > 0 && Math.abs(total - b[1]) * 50 <= b[1]) {
+                    factor = b[0] / (double) total;
+                    base = Math.round(usual * factor);
+                    baseText = "lowest " + b[0] + " s x " + usual + "/" + total;
+                } else {
+                    baseText = b == null ? "normal (no lowest time for this route)" : "normal (summary " + b[1] + " s vs route " + total + " s)";
+                }
+            }
+            baseFactor = factor;
+            long delay = Math.max(0, withTraffic - base);
             long nowBar = android.os.SystemClock.elapsedRealtime();
             if (nowBar - barAt >= BAR_MS) {
                 barAt = nowBar;
@@ -143,7 +261,7 @@ public final class TrafficDelay {
                 loggedDelayMinutes = minutes;
                 logAt = now;
                 ReportLog.i(TAG, "delay " + delay + " s (" + minutes + " min): remaining with traffic " + withTraffic
-                        + " s, normal " + usual + " s, at " + Math.round(meters) + " m from start");
+                        + " s, normal " + usual + " s, baseline " + base + " s (" + baseText + "), at " + Math.round(meters) + " m from start");
             }
         } catch (Throwable t) {
             problem("onGuidance failed: " + t);
@@ -451,6 +569,28 @@ public final class TrafficDelay {
         return prefs(context).getBoolean(KEY_ON, false);
     }
 
+    /** "normal" (default) or "lowest", read once. */
+    static String baselineChoice() {
+        String value = baselineChoice;
+        if (value == null) {
+            if (!Utils.isContextSet()) return NORMAL;
+            value = baseline(Utils.getContext());
+            baselineChoice = value;
+            ReportLog.i(TAG, "baseline: " + value + " time");
+        }
+        return value;
+    }
+
+    static String baseline(Context context) {
+        return LOWEST.equals(prefs(context).getString(KEY_BASELINE, NORMAL)) ? LOWEST : NORMAL;
+    }
+
+    private static void setBaseline(Context context, String value) {
+        prefs(context).edit().putString(KEY_BASELINE, value).apply();
+        baselineChoice = value;
+        ReportLog.i(TAG, "baseline -> " + value + " time");
+    }
+
     private static SharedPreferences prefs(Context context) {
         return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
@@ -476,6 +616,10 @@ public final class TrafficDelay {
     private static String summary(Context context, boolean thai) {
         if (!SafeMode.on(context, SafeMode.TRAFFIC_DELAY)) {
             return (thai ? "ปิดชั่วคราว (เปิดคืนใน " : "Off for now (back on in ") + ReportPatch.reportPlace(context, thai) + ")";
+        }
+        if (chosen(context) && LOWEST.equals(baseline(context))) {
+            return thai ? "เปิด · (+N นาที) เทียบกับเวลาที่เร็วที่สุดเมื่อถนนโล่ง และแถบการเดินทางข้างแผนที่"
+                    : "On · (+N min) over the fastest time on a free road, and a trip bar beside the map";
         }
         if (chosen(context)) {
             return thai ? "เปิด · (+N นาที) เมื่อรถติดกว่าปกติ และแถบการเดินทางข้างแผนที่"
@@ -506,18 +650,23 @@ public final class TrafficDelay {
                 return;
             }
             boolean was = chosen(host);
+            boolean lowestWas = LOWEST.equals(baseline(host));
             String[] labels = {
                     thai ? "เปิด · (+N นาที) หลังเวลาเดินทางเมื่อรถติดกว่าปกติ และแถบการเดินทางข้างแผนที่"
                             : "On · (+N min) after the travel time when traffic is worse than usual, and a trip bar beside the map",
+                    thai ? "เปิด · (+N นาที) หลังเวลาเดินทาง เทียบกับเวลาที่เร็วที่สุดเมื่อถนนโล่ง และแถบการเดินทางข้างแผนที่"
+                            : "On · (+N min) after the travel time over the fastest time on a free road, and a trip bar beside the map",
                     thai ? "ปิด (ค่าเริ่มต้น)" : "Off (default)",
             };
+            int checked = !was ? 2 : lowestWas ? 1 : 0;
             new M3.Builder(host)
                     .setTitle(getSettingsTitle(host))
-                    .setSingleChoiceItems(labels, was ? 0 : 1, (dialog, which) -> {
+                    .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                         dialog.dismiss();
-                        boolean now = which == 0;
-                        if (now == was) return;
-                        setChosen(host, now);
+                        if (which == checked) return;
+                        boolean now = which != 2;
+                        if (now) setBaseline(host, which == 1 ? LOWEST : NORMAL);
+                        if (now != was) setChosen(host, now);
                         ReportBuilder.saveSnapshot(host.getApplicationContext(), true);
                         // Maps builds the row once per visit: its subtitle is changed in place.
                         TextView row = findText(container != null ? container : host.getWindow().getDecorView(), before);
@@ -549,6 +698,7 @@ public final class TrafficDelay {
         long live = liveDelaySeconds, at = liveAt;
         return new JSONObject()
                 .put("chosen", chosen(context))
+                .put("baseline", baseline(context))
                 .put("on", SafeMode.on(context, SafeMode.TRAFFIC_DELAY) && chosen(context))
                 .put("updates", updates)
                 .put("delay_s", live >= 0 ? live : JSONObject.NULL)

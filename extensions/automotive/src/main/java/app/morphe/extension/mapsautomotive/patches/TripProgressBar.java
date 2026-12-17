@@ -441,7 +441,8 @@ final class TripProgressBar extends View {
                 continue;
             }
             // Without speed limits: against Google's normal time for the stretch.
-            double usual = at(s.normalM, s.normalS, m0) - at(s.normalM, s.normalS, m1);
+            // Scaled to the lowest time when that baseline is chosen (TrafficDelay.baseFactor, 1 for normal).
+            double usual = (at(s.normalM, s.normalS, m0) - at(s.normalM, s.normalS, m1)) * TrafficDelay.baseFactor;
             double ratio = usual > 0 ? live / usual : 1;
             extra[r] = Math.max(0, live - usual);
             color[r] = ratio >= RED_FROM ? RED : ratio >= ORANGE_FROM ? ORANGE : BLUE;
