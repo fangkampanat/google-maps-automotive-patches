@@ -206,6 +206,7 @@ public final class BydBatteryPatch {
     private static final int[] LOADS_KG = {0, 75, 125, 275};
     private static final int DEFAULT_LOAD_KG = 0, DRIVER_KG = 75;
     private static final String KEY_LOAD = "people_kg";
+    private static final String KEY_RANGE_OPEN = "speed_range_open", KEY_RANGE_FROM = "speed_range_from";
     /** The last whole-percent step of SOC ({@link BydSocFraction}): the percent entered, its energy, the direction. */
     private static final String KEY_STEP_SOC = "soc_step", KEY_STEP_WH = "soc_step_wh", KEY_STEP_DOWN = "soc_step_down";
     /** Two readings at most this far apart are consecutive (one poll and a late one), so a change between them is a step. */
@@ -2075,6 +2076,35 @@ public final class BydBatteryPatch {
         return HIGH_SHARE * levels[0].kwhPerPercent + (1 - HIGH_SHARE) * levels[1].kwhPerPercent;
     }
 
+    // Only the dialog requests this cache. A reset or a different table detaches even an unfinished read.
+    private static RangeData rangeData;
+
+    private static final class RangeData {
+        static final long REUSE_MS = 15 * 60 * 1000;
+        final BydVehicleEnergyFile file;
+        final long startedAt = SystemClock.elapsedRealtime();
+        // The reader publishes both fields by writing measured last.
+        BydVehicleEnergyFile.Predictor predictor;
+        volatile BydSpeedRange measured;
+
+        RangeData(BydVehicleEnergyFile file) {
+            this.file = file;
+        }
+
+        void read(File dir, long fromWall) {
+            new Thread(() -> {
+                try {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+                    predictor = file.predictor();
+                    measured = BydSpeedRange.read(dir, fromWall);
+                } catch (Exception error) {
+                    ReportLog.w(TAG, "speed range unavailable from records", error);
+                    measured = new BydSpeedRange();
+                }
+            }, "BydSpeedRange").start();
+        }
+    }
+
     // Settings row. The patch adds it to Maps' Settings list, before About & help.
 
     /** Injection point: the row title. */
@@ -2168,6 +2198,11 @@ public final class BydBatteryPatch {
         // The battery card's badges, two to a row: km per 1% and outside, then health and battery temperature.
         private final Badge kmBadge, outsideBadge, healthBadge, temperatureBadge;
         private final LinearLayout badgeRowTop, badgeRowBottom;
+        private final LinearLayout range, rangeTable, loadChoices;
+        private final TextView rangeToggle, rangeNote, loadToggle;
+        private final TextView[] distances = new TextView[BydSpeedRange.COLUMNS];
+        private boolean rangeOpen, loadOpen;
+        private RangeData displayedRange;
         private final TextView status, intro, percent, energy, batteryNote, fallbackUsage, modelNotice, loadCaption,
                 arrivalCaption, phoneStatus, phoneCaption, lastText, guidedText, guidedCaption, modelCaption, tripLogCaption, tripLogCardText,
                 usageHeader, usageCaption, detailsToggle, details;
@@ -2287,7 +2322,58 @@ public final class BydBatteryPatch {
                     LinearLayout.LayoutParams.WRAP_CONTENT);
             bottomParams.setMargins(0, px(8), 0, 0);
             battery.addView(badgeRowBottom, bottomParams);
+            range = vertical();
+            range.addView(divider());
+            rangeOpen = host.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(KEY_RANGE_OPEN, true);
+            rangeToggle = disclosure(accent);
+            rangeToggle.setOnClickListener(view -> {
+                rangeOpen = !rangeOpen;
+                host.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean(KEY_RANGE_OPEN, rangeOpen).apply();
+                update();
+            });
+            range.addView(rangeToggle);
+            rangeTable = speedTable();
+            range.addView(rangeTable);
+            rangeNote = text(13, secondary, false);
+            rangeNote.setPadding(0, px(4), 0, 0);
+            range.addView(rangeNote);
+            battery.addView(range);
             content.addView(battery, cardParams(8));
+
+            // Keep the current load visible without spending a row of chips on a setting that rarely changes.
+            load = vertical();
+            M3.card(load, colors);
+            load.setPadding(px(20), 0, px(20), 0);
+            loadToggle = disclosure(primary);
+            loadToggle.setOnClickListener(view -> {
+                loadOpen = !loadOpen;
+                update();
+            });
+            load.addView(loadToggle);
+            loadChoices = vertical();
+            for (int i = 0; i < LOADS_KG.length; i += 2) {
+                LinearLayout pair = horizontal();
+                for (int j = i; j < Math.min(i + 2, LOADS_KG.length); j++) {
+                    int preset = LOADS_KG[j];
+                    TextView chip = text(15, primary, false);
+                    chip.setGravity(Gravity.CENTER);
+                    chip.setMinHeight(px(48));
+                    chip.setPadding(px(8), px(4), px(8), px(4));
+                    chip.setText(chipName(preset, thai));
+                    chip.setOnClickListener(view -> selectLoad(preset));
+                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1);
+                    params.setMargins(j == i ? 0 : px(8), px(4), 0, px(4));
+                    pair.addView(chip, params);
+                    chips[j] = chip;
+                }
+                loadChoices.addView(pair);
+            }
+            loadCaption = text(14, secondary, false);
+            loadCaption.setPadding(0, px(4), 0, px(12));
+            loadChoices.addView(loadCaption);
+            load.addView(loadChoices);
+            content.addView(load, cardParams(8));
+
             // BYD's trip log, once: only when Maps could not read it by itself (tripLogCardWanted).
             tripLogCard = vertical();
             M3.card(tripLogCard, colors);
@@ -2323,29 +2409,6 @@ public final class BydBatteryPatch {
             modelNotice.setLineSpacing(0, 1.2f);
             modelNotice.setPadding(px(24), px(8), px(24), 0);
             content.addView(modelNotice);
-
-            // People and luggage, one tap per preset; Maps gets the mass with the next reading.
-            load = section(thai ? "ผู้โดยสารและสัมภาระ" : "People and luggage");
-            // A segmented button: the segments share their borders (each after the first overlaps the one before by the
-            // stroke) and take the height of the tallest label.
-            LinearLayout chipRow = horizontal();
-            for (int i = 0; i < LOADS_KG.length; i++) {
-                int preset = LOADS_KG[i];
-                TextView chip = text(15, primary, false);
-                chip.setGravity(Gravity.CENTER);
-                chip.setMinHeight(px(48));
-                chip.setPadding(px(8), px(4), px(8), px(4));
-                chip.setText(chipName(preset, thai));
-                chip.setOnClickListener(view -> selectLoad(preset));
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1);
-                // The stroke's own width (M3.segment rounds; px() here truncates).
-                params.setMargins(i == 0 ? 0 : -Math.max(1, M3.px(themed, 1)), px(4), 0, px(4));
-                chipRow.addView(chip, params);
-                chips[i] = chip;
-            }
-            load.addView(chipRow);
-            loadCaption = text(14, secondary, false);
-            load.addView(loadCaption);
 
             // Battery on arrival: the levels Maps plans its charging stops for, one tap per choice.
             arrival = section(thai ? "แบตเมื่อไปถึง" : "Battery on arrival");
@@ -2578,9 +2641,15 @@ public final class BydBatteryPatch {
             setTemperatureBadge(fresh);
             layoutBadges();
 
+            boolean canEstimate = fresh && sampledAt > 0 && now - sampledAt <= FRESH_MS && file != null && smallBatteryWh <= 0;
+            show(range, canEstimate);
+            if (canEstimate) updateRange(file, now);
+
             show(load, file != null);
             if (file != null) {
-                if (paintedLoad != loadKg) paintChips();
+                disclosureText(loadToggle, thai ? "ผู้โดยสารและสัมภาระ" : "People and luggage", loadName(loadKg, thai), loadOpen);
+                show(loadChoices, loadOpen);
+                if (loadOpen && paintedLoad != loadKg) paintChips();
                 String kg = thai ? NBSP + "กก." : NBSP + "kg";
                 loadCaption.setText((thai ? "Maps คิดน้ำหนักรถ " : "Maps plans with ") + grouped(massKg(file)) + kg
                         + (loadKg == 0 ? (thai ? " (รวมคนขับ)" : " (driver included)")
@@ -2858,9 +2927,117 @@ public final class BydBatteryPatch {
             else new Thread(job, TAG + "-export").start();
         }
 
+        private TextView disclosure(int color) {
+            TextView row = text(16, color, true);
+            row.setMinHeight(px(52));
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setCompoundDrawablePadding(px(4));
+            selectable(row);
+            return row;
+        }
+
+        private void disclosureText(TextView row, String label, String value, boolean open) {
+            SpannableStringBuilder line = new SpannableStringBuilder(label).append("  ·  ");
+            int start = line.length();
+            line.append(value);
+            line.setSpan(new ForegroundColorSpan(secondary), start, line.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            row.setText(line);
+            row.setContentDescription(line + (open ? (thai ? " พับ" : ", collapse") : (thai ? " ขยาย" : ", expand")));
+            row.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, new M3.Chevron(px(24), secondary, open), null);
+        }
+
+        private LinearLayout speedTable() {
+            LinearLayout table = vertical();
+            LinearLayout speeds = horizontal(), values = horizontal();
+            speeds.addView(cell(thai ? "กม./ชม." : "km/h", Gravity.START), weight(1.2f));
+            values.addView(cell(thai ? "กม." : "km", Gravity.START), weight(1.2f));
+            for (int i = 0; i < distances.length; i++) {
+                TextView header = text(16, secondary, true);
+                header.setText(String.valueOf(BydSpeedRange.speed(i)));
+                header.setGravity(Gravity.CENTER);
+                speeds.addView(header, weight(1));
+                TextView value = text(22, primary, true);
+                value.setGravity(Gravity.CENTER);
+                value.setMaxLines(1);
+                value.setAutoSizeTextTypeUniformWithConfiguration(12, 22, 1, TypedValue.COMPLEX_UNIT_SP);
+                values.addView(value, weight(1));
+                distances[i] = value;
+            }
+            speeds.setPadding(0, 0, 0, px(4));
+            values.setPadding(0, px(4), 0, 0);
+            table.addView(speeds);
+            table.addView(M3.divider(themed, colors), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                    Math.max(1, px(1))));
+            table.addView(values);
+            return table;
+        }
+
+        private void updateRange(BydVehicleEnergyFile file, long now) {
+            disclosureText(rangeToggle, thai ? "ระยะทางตามความเร็ว" : "Range by speed",
+                    Math.round(sampleSoc) + "% → 0%", rangeOpen);
+            show(rangeTable, rangeOpen);
+            show(rangeNote, rangeOpen);
+            if (!rangeOpen) {
+                displayedRange = null;
+                return;
+            }
+            // Reuse a recent read across dialog opens. The two-second refresh only reprices the current energy.
+            if (rangeData == null || rangeData.file != file || (displayedRange != rangeData
+                    && rangeData.measured != null && now - rangeData.startedAt > RangeData.REUSE_MS)) {
+                rangeData = new RangeData(file);
+                long since = host.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getLong(KEY_RANGE_FROM, 0);
+                rangeData.read(new File(host.getFilesDir(), BydDriveLog.DIR), since);
+            }
+            displayedRange = rangeData;
+            BydSpeedRange data = displayedRange.measured;
+            if (data == null) {
+                for (TextView value : distances) {
+                    value.setText("–");
+                    value.setContentDescription(null);
+                }
+                rangeNote.setText(thai ? "กำลังอ่านข้อมูลทริป…" : "Reading trips…");
+                return;
+            }
+            int energyWh = sampleEnergyWh, capacityWh = sampleCapacityWh;
+            int outsideC = bydTemperature(file, sampleOutsideC);
+            BydCalibration c = calibration;
+            double auxW = c == null ? Double.NaN : c.auxWatts(outsideC, sampleAcOn);
+            int modelCount = 0, tripCount = 0;
+            for (int i = 0; i < distances.length; i++) {
+                double rate = data.measuredWhKm(i);
+                boolean model = Double.isNaN(rate);
+                if (model && displayedRange.predictor != null) {
+                    rate = BydSpeedRange.modelWhKm(i, displayedRange.predictor, outsideC, auxW, energyWh, capacityWh);
+                }
+                int km = BydSpeedRange.kilometres(energyWh, rate);
+                if (km >= 0) {
+                    if (model) modelCount++;
+                    else tripCount++;
+                }
+                String value = km < 0 ? "–" : String.valueOf(km);
+                distances[i].setText(model && km >= 0 ? value + "*" : value);
+                distances[i].setContentDescription(BydSpeedRange.speed(i) + (thai ? " กม./ชม. " : " km/h ")
+                        + (km < 0 ? (thai ? "ไม่มีข้อมูล" : "unavailable") : value + (thai ? " กม." : " km")
+                        + (model ? (thai ? " จากแบบจำลอง BYD" : " from the BYD model") : "")));
+            }
+            if (tripCount == 0 && modelCount == 0) {
+                rangeNote.setText(thai ? "ยังไม่มีข้อมูลระยะทาง" : "Range unavailable");
+            } else if (tripCount == 0) {
+                rangeNote.setText(thai ? "* ประมาณจากแบบจำลอง BYD" : "* Estimated from the BYD model");
+            } else if (modelCount == 0) {
+                rangeNote.setText(thai ? "ประมาณจากทริปจริง" : "Estimated from your trips");
+            } else {
+                rangeNote.setText(thai ? "ประมาณจากทริปจริง · * จากแบบจำลอง BYD" : "Estimated from your trips · * BYD model");
+            }
+        }
+
         private void selectLoad(int preset) {
             BydVehicleEnergyFile file = energyFile;
-            if (file == null || preset == loadKg) return;
+            loadOpen = false;
+            if (file == null || preset == loadKg) {
+                update();
+                return;
+            }
             loadKg = preset;
             host.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putInt(KEY_LOAD, preset).apply();
             ReportLog.i(TAG, "load " + preset + " kg, mass " + massKg(file) + " kg from the next reading");
@@ -2970,11 +3147,11 @@ public final class BydBatteryPatch {
             return text;
         }
 
-        // The load presets: one segmented button.
+        // The four load presets, two chips per row.
         private void paintChips() {
             paintedLoad = loadKg;
             for (int i = 0; i < chips.length; i++) {
-                M3.segment(chips[i], colors, LOADS_KG[i] == loadKg, i == 0, i == chips.length - 1);
+                M3.chip(chips[i], colors, LOADS_KG[i] == loadKg);
             }
         }
 
@@ -3591,6 +3768,9 @@ public final class BydBatteryPatch {
                     try {
                         BydVehicleModel.resetLearning();
                         BydSpeedBands.reset();
+                        activity.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
+                                .putLong(KEY_RANGE_FROM, System.currentTimeMillis()).apply();
+                        rangeData = null;
                         // Without BYD's table the fallback model's factor starts again with the next reading.
                         if (!comparison) fallbackResetPending = true;
                         BydCalibration calibrating = calibration;
