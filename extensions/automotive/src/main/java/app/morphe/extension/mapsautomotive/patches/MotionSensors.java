@@ -37,9 +37,9 @@ import app.morphe.extension.shared.Utils;
  * (its accelerometer also reports one fixed value), and its IMU fixed in the car is a second smi130 whose sensors
  * carry the same "-iner" names (a drive log: gravity on its z axis, the car's turns on its gyroscope's z axis, while the
  * screen's gyroscope sees them on y). The Sealion 7 (DiLink 5, vehicle type Di5.0_DXF_W, issue #33) has one IMU only, an
- * SMI230 named "3D gyroscope SMI230" and "3D accelerometer SMI230" (report MC-XM33-F5SC); that pair is taken on that
- * vehicle type only, since such a lone IMU may sit in a turning screen on other models. Where it sits in the Sealion 7 is
- * not known yet: the drive summary below is there to show it. On a BYD with one of these pairs, Maps' inertial input gets it:
+ * SMI230 named "3D gyroscope SMI230" and "3D accelerometer SMI230" (an owner's report); that pair is taken on that
+ * vehicle type only, since such a lone IMU may sit in a turning screen on other models. In the Sealion 7 it is fixed in
+ * the car (the drive summary below: gravity and the turns stay on z). On a BYD with one of these pairs, Maps' inertial input gets it:
  * the gyroscope as its type 16 (Maps reads values 0-2 and subtracts a bias only when there are 6, so none) and the
  * accelerometer as its default one. Android's gravity and linear acceleration are left out, as on a phone without
  * them: on the Dolphin and the Seal Android builds them from the screen's IMU, on other axes; on the Sealion 7 they
@@ -53,8 +53,8 @@ import app.morphe.extension.shared.Utils;
  * them. If they differ by exactly that turn, Maps' accelerometer values are turned back onto the gyroscope's axes; if
  * they are the same, nothing is turned. If the check ends any other way, Maps does without the car's sensors (they are
  * not registered, or are taken off Maps' listener), as without a gyroscope. A check that saw no event at all (Maps
- * started without a screen at a wake-up, and Android sends no accelerometer events then: 10 of 22 starts in report
- * MC-MT3Y-YKHW) runs again when Maps next registers the pair, with the screen on: on Maps' thread for up to 500 ms (3
+ * started without a screen at a wake-up, and Android sends no accelerometer events then: 10 of 22 starts in an
+ * owner's report) runs again when Maps next registers the pair, with the screen on: on Maps' thread for up to 500 ms (3
  * times per process, 5 s apart), and Maps' registration then goes ahead or is refused by that result; when Maps
  * registers on the main thread, on a thread of its own instead, and a pass within 2 s registers Maps' refused listener
  * late (see startLateCheck).
@@ -103,7 +103,7 @@ public final class MotionSensors {
     private static volatile boolean decided, turnCheckStarted, refused;
     /**
      * The last check saw no common event (Maps started without a screen, so Android sent it no accelerometer events;
-     * report MC-MT3Y-YKHW): Maps' next registration of the pair checks again. Other failures stay refused.
+     * an owner's report): Maps' next registration of the pair checks again. Other failures stay refused.
      */
     private static volatile boolean noEvents;
     private static volatile int retries;

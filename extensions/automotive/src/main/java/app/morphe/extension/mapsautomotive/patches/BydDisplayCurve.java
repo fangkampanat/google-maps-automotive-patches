@@ -18,9 +18,9 @@ import java.util.function.LongSupplier;
  * departure, where Maps' full battery is the capacity sent. Without {@link #MIN_HIGH_LEVELS} measured percents above
  * 90%, or with a measured energy per percent far from the average, Maps keeps its own values everywhere.
  * <p>
- * The arrival band (from 0.2.3-dev.7, switch "arrival_band"): in guidance Maps re-prices the route about once a minute
+ * The arrival band (from 0.2.3, switch "arrival_band"): in guidance Maps re-prices the route about once a minute
  * and its arrival moves ±200–400 Wh, so near a whole-percent boundary the figure flipped 33↔34 (the Dolphin's 20 long
- * trips to 2026-12-14: 15.7 changes per 100 km, 260 of them undone within 5 min). A guided stop's figure now changes only
+ * trips: 15.7 changes per 100 km, 260 of them undone within 5 min). A guided stop's figure now changes only
  * when Maps' value is {@link #BAND} past the edges of the whole percent shown (replayed: 2.9 changes per 100 km, one
  * undone; 2.09 → 2.17 points rms against the arrival; moving down at once instead: 4.6 changes, 11 undone). Each
  * forecast ({@link #onForecast}) sets every stop's arrival energy and held whole percent; a level within

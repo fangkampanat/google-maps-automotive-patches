@@ -74,7 +74,7 @@ public final class TunnelRhythm {
             long now = SystemClock.elapsedRealtime();
             boolean fromTask = taskThread == Thread.currentThread() && taskStartMs > 0 && now - taskStartMs <= TASK_WINDOW_MS;
             taskThread = null;
-            // For the report (report MC-MT3Y-YKHW): when Maps last had any location input, with the switch on or off.
+            // For the problem report: when Maps last had any location input, with the switch on or off.
             if (!fromTask) lastInputMs = now;
             if (!enabled()) {
                 // Off (safe mode or the owner's switch): Maps' value, nothing counted or logged.

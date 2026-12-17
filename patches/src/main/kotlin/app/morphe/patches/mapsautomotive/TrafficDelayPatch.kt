@@ -47,7 +47,7 @@ val trafficDelayPatch = bytecodePatch(
     name = "Traffic delay and trip bar",
     description = "While navigating, shows \"(+N min)\" after the travel time when traffic makes the rest of the route " +
         "slower than usual, and a trip progress bar beside the map with the slow stretches. Off by default: a Traffic delay " +
-        "and trip bar row in Settings. Tested on a Seal.",
+        "and trip bar row in Settings. Tested on a Dolphin and a Seal.",
     default = true,
 ) {
     compatibleWith(compatibility)

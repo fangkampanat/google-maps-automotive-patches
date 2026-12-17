@@ -31,7 +31,7 @@ import java.util.TreeSet;
 import app.morphe.extension.shared.Utils;
 
 /**
- * Car speed probe (patch "BYD motion sensors", switch "wheel_speed"; 0.2.3-dev.1, issue #33): on a BYD with Android 11
+ * Car speed probe (patch "BYD motion sensors", switch "wheel_speed"; from 0.2.3, issue #33): on a BYD with Android 11
  * or newer whose BYD battery does not read the BYD SDK (DiLink 5, the Sealion 7), while Maps' location pipeline runs,
  * looks for a place to read the car's speed. Every 2 s, next to the GPS speed of the last fix, it reads:
  * <ul>

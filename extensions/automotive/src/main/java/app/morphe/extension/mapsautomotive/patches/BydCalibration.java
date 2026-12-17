@@ -99,12 +99,12 @@ final class BydCalibration {
      * During a route: from this many km by the odometer, the factor sent is the route's start factor times
      * (the route's actual traction + {@link #TRIP_PRIOR_WH}) / (the start factor × Maps' traction at factor 1 +
      * {@link #TRIP_PRIOR_WH}), so a short stretch moves it little; at least {@link #TRIP_MIN_RATIO} of the lower and at
-     * most {@link #TRIP_MAX_RATIO} of the higher of the start factor and the plain one (up to 0.2.3-dev.7 of the start
+     * most {@link #TRIP_MAX_RATIO} of the higher of the start factor and the plain one (up to 0.2.2 of the start
      * alone, which would hold a start far too low at 1.00 of the plain factor); a new value only when
      * it is at least {@link #TRIP_STEP} from the one sent and {@link #TRIP_STEP_KM} after the last change (each change
      * costs the evidence the stretches around it). A day's wind or pace is not known at the start; the route itself shows
      * it (replayed as {@link #SAFE_MARGIN} says: 2.7 → 1.7 points rms 60–100 km into a long trip, 4–9 changes each).
-     * The prior was 7000 Wh up to 0.2.3-dev.6. 10000 from dev.7: the Dolphin's 20 long guided trips to 2026-12-14
+     * The prior was 7000 Wh up to 0.2.2. 10000 from 0.2.3: the Dolphin's 20 long guided trips
      * (62–281 km, each replayed from the state saved at its start) erred 1.89 → 1.78 points rms over the trips, 1.30 →
      * 1.03 at 60–100 km and 1.21 → 0.93 past 100 km, the same 2 min after departure; better in both the older and the
      * newer 10 trips, with 30 factor changes instead of 41. Faster (4000, or from 20 km) did worse (1.99, 2.02); 20000
@@ -141,7 +141,7 @@ final class BydCalibration {
     static final long TRIP_CHECK_MS = 5 * 60000L, TRIP_QUIET_MS = 10 * 60000L, TAG_QUIET_MS = 15000;
     /** The S line's tag writes the factor sent with 3 decimals: a replay accepts it this far past the bounds. */
     static final double TAG_ROUNDING = 0.0005;
-    /** The lowest share of the plain factor a long route's start sent in any build (0.2.1 and dev.8's fast roads: 0.80). */
+    /** The lowest share of the plain factor a long route's start sent in any build (0.2.1 and 0.2.3's fast roads: 0.80). */
     static final double TAG_SPEED_MIN_RATIO = 0.80;
     /**
      * The speed relation (0.2.1 learned it on Maps' expected speed; rules 6 on Maps' traction per km). On the open road
@@ -178,9 +178,9 @@ final class BydCalibration {
      * (Maps re-prices the rest by itself too: within a minute, in the first 6 min
      * of 16 long routes in the Dolphin's records, at most 361 Wh, so half of SPEED_SEEN_WH is above it; a route the check
      * misreads would teach the relation a wrong point.) The first figure stays: the change goes out after it.
-     * Up to 0.2.3-dev.7 the slope moved the plain factor from the relation's mean traction per km. The plain factor follows
+     * In 0.2.2 the slope moved the plain factor from the relation's mean traction per km. The plain factor follows
      * the last 2–4 long trips, so after three that used little (1.10 → 0.93) the next one, 267 km on a fast road, started 7
-     * points above its arrival. This start over the Dolphin's 20 long guided trips to 2026-12-14 (62–281 km, each replayed
+     * points above its arrival. This start over the Dolphin's 20 long guided trips (62–281 km, each replayed
      * from the state saved at its start; the whole percent shown, with the arrival band): 2 min after departure 3.15 → 2.47
      * points rms against the arrival, the highest +7 → +3; over the whole trips 2.01 → 1.98 (up to 150 km 1.80 → 1.42, longer
      * 2.24 → 2.47, below the arrival). 7 trips change, 3 nearer by 2–4 points and 4 further by 1–3, all 4 below the arrival.

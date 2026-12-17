@@ -87,7 +87,7 @@ final class BydAltitude {
     }
 
     /**
-     * For the problem report (report MC-MT3Y-YKHW): the last GPS fix's age, accuracy and satellite count (its extras,
+     * For the problem report (an owner's car showed no position): the last GPS fix's age, accuracy and satellite count (its extras,
      * when the provider gives one), never its position; "fix" false without a fix or a location permission.
      */
     static JSONObject reportFix(Context context) throws JSONException {

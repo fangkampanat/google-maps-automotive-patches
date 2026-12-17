@@ -86,8 +86,8 @@ private val motionLogger = Logger.getLogger("app.morphe.patches.mapsautomotive.B
 @Suppress("unused")
 val bydMotionSensorsPatch = bytecodePatch(
     name = "BYD motion sensors",
-    description = "On BYD DiLink 3 cars with the Dolphin's or the Seal's motion sensors, Maps' dead reckoning between GPS fixes " +
-        "uses the car's gyroscope and accelerometer, and with BYD battery on, the car's speed. Tested on a Dolphin and a Seal.",
+    description = "On BYD cars with the Dolphin's, the Seal's or the Sealion 7's motion sensors, Maps' dead reckoning between GPS fixes uses " +
+        "the car's gyroscope, accelerometer and speed (on DiLink 3 the speed needs BYD battery on). Tested on a Dolphin, a Seal and a Sealion 7.",
     default = true,
 ) {
     compatibleWith(compatibility)
