@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
-/** The battery card's estimates to empty. Independent of Maps' route, arrival settings and safety margin. */
+/** The battery card's range estimates. Independent of Maps' route, arrival settings and safety margin. */
 final class BydSpeedRange {
     static final int COLUMNS = 5;
     private static final int MAX_FILES = 16, MAX_SAMPLES = 2048;
@@ -21,6 +21,13 @@ final class BydSpeedRange {
 
     static int speed(int column) {
         return 80 + 10 * column;
+    }
+
+    // Subtract a percentage of full usable capacity, not of the energy left. The displayed SOC can
+    // already be at the selected level while the car still reports a fraction of a percent above it.
+    static int availableWh(int energyWh, int capacityWh, long displayedSoc, int target) {
+        if (displayedSoc <= target || energyWh <= 0) return 0;
+        return Math.max(0, energyWh - Math.round(capacityWh * target / 100f));
     }
 
     // Read only when the card is opened, off the UI and battery threads. A continuous stretch can cross files.
