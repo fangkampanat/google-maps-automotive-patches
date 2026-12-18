@@ -15,6 +15,7 @@ import android.widget.TextView;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Map;
@@ -37,6 +38,10 @@ import app.morphe.extension.shared.Utils;
  * state never leaks in), at its metersFromStart: delay = live remaining - normal remaining. Without a live table (no
  * traffic data) nothing is shown. Computed at every guidance update, so it grows and shrinks with the traffic ahead.
  * <p>
+ * The normal time already has the usual rush hour in it. The Settings row can count from Google's lowest time for the
+ * route instead (PR #37): the normal remaining time x lowest / normal of the route's summary ({@link Lowest}), one
+ * share for the whole route, so on a mixed trip the N of the part ahead is an estimate.
+ * <p>
  * Shown in the navigation box on the main screen ({@link #withNavDelaySpanned}); the instrument cluster's map keeps
  * its own copy of the box unchanged. One switch for the (+N) and the trip progress bar ({@link TripProgressBar}):
  * Settings row "Traffic delay and trip bar", off by default, applied at once; safe mode or the report screen's switch
@@ -47,11 +52,11 @@ public final class TrafficDelay {
     private static final String TAG = "MorpheTrafficDelay";
     private static final String PREFS = "morphe_traffic_delay";
     private static final String KEY_ON = "on";
-    /** The baseline the (+N) counts from: "normal" (Google's usual time, the default) or "lowest" (Google's fastest time). */
+    /** What the (+N) counts from: "normal" (Google's usual time, the default) or "lowest" (Google's fastest time). */
     private static final String KEY_BASELINE = "baseline", NORMAL = "normal", LOWEST = "lowest";
-    private static volatile String baselineChoice;
-    /** For the trip bar without speed limits: the share of the normal time it compares against (1, or lowest / normal). */
-    static volatile double baseFactor = 1;
+    /** The owner's choice of these, read once; and the one the last update really used, null without a delay. */
+    private static volatile String baselineChoice, baselineUsed;
+    private static volatile Lowest routeLowest;
     /** The owner's choice, read once from the preferences; and whether safe mode lets it run, read once. */
     private static volatile Boolean on, allowed;
     private static final long FRESH_MS = 60_000, LOG_MS = 60_000;
@@ -111,103 +116,17 @@ public final class TrafficDelay {
         return "";
     }
 
+    /**
+     * Replaced by the patch: Maps' names for the route's summary, separated by spaces: 0 the route's legs field; on the
+     * legs object 1 the whole trip's summary, 2 the number of legs, 3 a leg by its index; 4 a leg's summary; in a
+     * summary 5 the normal time and 6 the traffic block; 7 the block's lowest time; 8 class#method of Maps' converter
+     * from its Duration message to a Duration.
+     */
+    public static String routeSummaryNames() {
+        return "";
+    }
+
     /** Called at the end of every guidance constructor (the state the box shows, plus alternatives). Never throws. */
-    /** Replaced by the patch: the route summary's normal Duration field. */
-    public static String summaryNormalField() {
-        return "";
-    }
-
-    /** Replaced by the patch: the route summary's traffic block field. */
-    public static String summaryTrafficField() {
-        return "";
-    }
-
-    /** Replaced by the patch: the traffic block's lowest Duration field. */
-    public static String lowestField() {
-        return "";
-    }
-
-    /** Replaced by the patch: "class#method" of Maps' static (Duration proto) -> Duration (j$.time) helper. */
-    public static String durationConverter() {
-        return "";
-    }
-
-    /** Per route (Maps' route/legs object): {lowest seconds, normal seconds} from its summary. */
-    private static final Map<Object, long[]> baselines = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
-    private static volatile Method converter;
-    /** The field of Maps' navigation route that holds the route/legs object the summary came with. */
-    private static volatile Field routeLegs;
-
-    /** Called when Maps builds a route, with its summary and the route (legs) object; kept with either baseline, so a switch applies at once. Never throws. */
-    public static void onRouteSummary(Object summary, Object route) {
-        try {
-            if (summary == null || route == null || !enabled()) return;
-            long normal = protoSeconds(summaryField(summary, summaryNormalField()));
-            Object block = summaryField(summary, summaryTrafficField());
-            long lowest = block == null ? -1 : protoSeconds(summaryField(block, lowestField()));
-            if (normal <= 0 || lowest <= 0) {
-                problem("route summary without times (normal " + normal + " s, lowest " + lowest + " s): +N against normal");
-                return;
-            }
-            baselines.put(route, new long[]{lowest, normal});
-        } catch (Throwable t) {
-            problem("onRouteSummary failed: " + t);
-        }
-    }
-
-    private static Object summaryField(Object owner, String name) throws Exception {
-        if (owner == null || name.isEmpty()) return null;
-        Field f = owner.getClass().getDeclaredField(name);
-        f.setAccessible(true);
-        return f.get(owner);
-    }
-
-    private static long protoSeconds(Object proto) throws Exception {
-        if (proto == null) return -1;
-        Method m = converter;
-        if (m == null) {
-            String[] parts = durationConverter().split("#");
-            if (parts.length != 2) return -1;
-            for (Method x : Class.forName(parts[0], false, proto.getClass().getClassLoader()).getDeclaredMethods()) {
-                if (x.getName().equals(parts[1]) && x.getParameterTypes().length == 1
-                        && x.getParameterTypes()[0].isInstance(proto) && x.getReturnType().getName().endsWith(".time.Duration")) {
-                    m = x;
-                    break;
-                }
-            }
-            if (m == null) return -1;
-            m.setAccessible(true);
-            converter = m;
-        }
-        Object d = m.invoke(null, proto);
-        return d == null ? -1 : seconds(d);
-    }
-
-    /** {lowest, normal} for the navigation route, null when unknown. */
-    private static long[] lowestOf(Object route) {
-        try {
-            Field f = routeLegs;
-            if (f == null || f.getDeclaringClass() != route.getClass()) {
-                f = null;
-                for (Field x : route.getClass().getDeclaredFields()) {
-                    if (x.getType().isPrimitive()) continue;
-                    x.setAccessible(true);
-                    Object v = x.get(route);
-                    if (v != null && baselines.containsKey(v)) {
-                        f = x;
-                        break;
-                    }
-                }
-                if (f == null) return null;
-                routeLegs = f;
-            }
-            Object legs = f.get(route);
-            return legs == null ? null : baselines.get(legs);
-        } catch (Throwable t) {
-            return null;
-        }
-    }
-
     public static void onGuidance(Object guidance) {
         try {
             if (!enabled()) return;
@@ -223,34 +142,22 @@ public final class TrafficDelay {
             if (live == null || normal == null) {
                 // No delay known: nothing shows, not even (+1 min) beside a traffic color.
                 liveDelaySeconds = -1;
+                baselineUsed = null;
                 liveAt = System.currentTimeMillis();
                 problem(live == null ? "no live traffic table on the route (no +N)" : "no normal-time table on the route (no +N)");
                 return;
             }
             long withTraffic = seconds(tableRemaining.invoke(live, meters));
             long usual = seconds(tableRemaining.invoke(normal, meters));
-            // The baseline: Google's normal time, or with "lowest" chosen the route's lowest time, scaled to the
-            // share of the normal time still remaining (the summary's normal time must match the table's).
-            long base = usual;
-            String baseText = "normal";
-            double factor = 1;
-            if (LOWEST.equals(baselineChoice())) {
-                long[] b = lowestOf(route);
-                long total = seconds(tableRemaining.invoke(normal, 0d));
-                if (b != null && total > 0 && Math.abs(total - b[1]) * 50 <= b[1]) {
-                    factor = b[0] / (double) total;
-                    base = Math.round(usual * factor);
-                    baseText = "lowest " + b[0] + " s x " + usual + "/" + total;
-                } else {
-                    baseText = b == null ? "normal (no lowest time for this route)" : "normal (summary " + b[1] + " s vs route " + total + " s)";
-                }
-            }
-            baseFactor = factor;
+            Lowest from = LOWEST.equals(baselineChoice()) ? lowestOf(route, normal) : null;
+            double share = from == null ? 1 : from.share;
+            baselineUsed = from != null && from.known ? LOWEST : NORMAL;
+            long base = Math.round(usual * share);
             long delay = Math.max(0, withTraffic - base);
             long nowBar = android.os.SystemClock.elapsedRealtime();
             if (nowBar - barAt >= BAR_MS) {
                 barAt = nowBar;
-                TripProgressBar.update(live, normal, routeSteps == null ? null : routeSteps.get(route), meters);
+                TripProgressBar.update(live, normal, routeSteps == null ? null : routeSteps.get(route), meters, share);
             }
             liveDelaySeconds = delay;
             liveAt = System.currentTimeMillis();
@@ -261,11 +168,98 @@ public final class TrafficDelay {
                 loggedDelayMinutes = minutes;
                 logAt = now;
                 ReportLog.i(TAG, "delay " + delay + " s (" + minutes + " min): remaining with traffic " + withTraffic
-                        + " s, normal " + usual + " s, baseline " + base + " s (" + baseText + "), at " + Math.round(meters) + " m from start");
+                        + " s, normal " + usual + " s, " + (from == null ? "" : "counted from " + base + " s (" + from.text + "), ")
+                        + "at " + Math.round(meters) + " m from start");
             }
         } catch (Throwable t) {
             problem("onGuidance failed: " + t);
         }
+    }
+
+    /** Google's lowest time for one route as a share of its normal time; 1 and not known when Maps has no fitting one. */
+    private static final class Lowest {
+        final WeakReference<Object> route;
+        final boolean known;
+        final double share;
+        final String text;
+
+        Lowest(Object route, boolean known, double share, String text) {
+            this.route = new WeakReference<>(route);
+            this.known = known;
+            this.share = share;
+            this.text = text;
+        }
+    }
+
+    /**
+     * The route's lowest time, read once per route: from the whole trip's summary, or the legs' summaries added up when
+     * that one does not fit the route's normal table (a route with stops). Neither fits: the normal time.
+     */
+    private static Lowest lowestOf(Object route, Object normalTable) {
+        Lowest last = routeLowest;
+        if (last != null && last.route.get() == route) return last;
+        Lowest found;
+        try {
+            long total = seconds(tableRemaining.invoke(normalTable, 0d));
+            String[] names = routeSummaryNames().split(" ");
+            Object legs = field(route, names[0]);
+            int count = (Integer) method(legs, names[2]).invoke(legs);
+            long[] trip = summaryTimes(method(legs, names[1]).invoke(legs), names);
+            long[] sum = {0, 0};
+            boolean every = count > 0;
+            for (int i = 0; i < count; i++) {
+                Object leg = method(legs, names[3], int.class).invoke(legs, i);
+                long[] times = summaryTimes(method(leg, names[4]).invoke(leg), names);
+                every &= times[0] > 0;
+                sum[0] += times[0];
+                sum[1] += times[1];
+            }
+            if (!every) sum[0] = 0;
+            long[] use = fits(trip, total) ? trip : fits(sum, total) ? sum : null;
+            String text = "lowest/normal trip " + trip[0] + "/" + trip[1] + " s, " + count + " leg(s) " + sum[0] + "/" + sum[1]
+                    + " s, route table " + total + " s";
+            if (use == null) problem("no fitting lowest time, +N against normal: " + text);
+            found = use == null ? new Lowest(route, false, 1, "normal, none fits: " + text)
+                    : new Lowest(route, true, use[0] / (double) use[1], (use == trip ? "trip: " : "legs: ") + text);
+        } catch (Throwable t) {
+            Throwable cause = t.getCause() == null ? t : t.getCause();
+            problem("lowest time failed, +N against normal: " + cause);
+            found = new Lowest(route, false, 1, "normal: " + cause);
+        }
+        routeLowest = found;
+        return found;
+    }
+
+    /** {lowest, normal} seconds that belong to this route: both known, in order, the normal within 2 % of its table. */
+    private static boolean fits(long[] times, long total) {
+        return times[0] > 0 && times[0] <= times[1] && Math.abs(total - times[1]) * 50 <= times[1];
+    }
+
+    /** {lowest, normal} seconds of one of Maps' summaries, 0 for a time it does not have. */
+    private static long[] summaryTimes(Object summary, String[] names) throws Exception {
+        Object block = field(summary, names[6]);
+        return new long[]{block == null ? 0 : messageSeconds(field(block, names[7]), names[8]),
+                messageSeconds(field(summary, names[5]), names[8])};
+    }
+
+    private static long messageSeconds(Object message, String converter) throws Exception {
+        if (message == null) return 0;
+        String[] parts = converter.split("#");
+        Method m = Class.forName(parts[0], false, message.getClass().getClassLoader()).getDeclaredMethod(parts[1], message.getClass());
+        m.setAccessible(true);
+        return seconds(m.invoke(null, message));
+    }
+
+    private static Object field(Object owner, String name) throws Exception {
+        Field f = owner.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(owner);
+    }
+
+    private static Method method(Object owner, String name, Class<?>... parameters) throws Exception {
+        Method m = owner.getClass().getDeclaredMethod(name, parameters);
+        m.setAccessible(true);
+        return m;
     }
 
     private static void problem(String text) {
@@ -618,8 +612,8 @@ public final class TrafficDelay {
             return (thai ? "ปิดชั่วคราว (เปิดคืนใน " : "Off for now (back on in ") + ReportPatch.reportPlace(context, thai) + ")";
         }
         if (chosen(context) && LOWEST.equals(baseline(context))) {
-            return thai ? "เปิด · (+N นาที) เทียบกับเวลาที่เร็วที่สุดเมื่อถนนโล่ง และแถบการเดินทางข้างแผนที่"
-                    : "On · (+N min) over the fastest time on a free road, and a trip bar beside the map";
+            return thai ? "เปิด · (+N นาที) เทียบกับเวลาที่เร็วที่สุดของ Google และมีแถบการเดินทางข้างแผนที่"
+                    : "On · (+N min) over Google's fastest time, and a trip bar beside the map";
         }
         if (chosen(context)) {
             return thai ? "เปิด · (+N นาที) เมื่อรถติดกว่าปกติ และแถบการเดินทางข้างแผนที่"
@@ -629,7 +623,7 @@ public final class TrafficDelay {
         return thai ? "ปิด · ไม่แสดง (+N นาที) และแถบการเดินทาง" : "Off · no (+N min) and no trip bar";
     }
 
-    /** Injection point: the row's click action: on or off, applied at once. */
+    /** Injection point: the row's click action: on (from the normal or the lowest time) or off, applied at once. */
     public static Runnable getSettingsAction(Context context, View container) {
         return () -> {
             Activity activity = UiDensityPatch.findActivity(context);
@@ -654,8 +648,8 @@ public final class TrafficDelay {
             String[] labels = {
                     thai ? "เปิด · (+N นาที) หลังเวลาเดินทางเมื่อรถติดกว่าปกติ และแถบการเดินทางข้างแผนที่"
                             : "On · (+N min) after the travel time when traffic is worse than usual, and a trip bar beside the map",
-                    thai ? "เปิด · (+N นาที) หลังเวลาเดินทาง เทียบกับเวลาที่เร็วที่สุดเมื่อถนนโล่ง และแถบการเดินทางข้างแผนที่"
-                            : "On · (+N min) after the travel time over the fastest time on a free road, and a trip bar beside the map",
+                    thai ? "เปิด · (+N นาที) เทียบกับเวลาที่เร็วที่สุดของ Google นับรถติดประจำวันด้วย และมีแถบการเดินทางข้างแผนที่"
+                            : "On · (+N min) over Google's fastest time, so everyday traffic counts too, and a trip bar beside the map",
                     thai ? "ปิด (ค่าเริ่มต้น)" : "Off (default)",
             };
             int checked = !was ? 2 : lowestWas ? 1 : 0;
@@ -699,6 +693,7 @@ public final class TrafficDelay {
         return new JSONObject()
                 .put("chosen", chosen(context))
                 .put("baseline", baseline(context))
+                .put("baseline_used", baselineUsed == null ? JSONObject.NULL : baselineUsed)
                 .put("on", SafeMode.on(context, SafeMode.TRAFFIC_DELAY) && chosen(context))
                 .put("updates", updates)
                 .put("delay_s", live >= 0 ? live : JSONObject.NULL)

@@ -28,8 +28,8 @@ import java.util.List;
  * buttons' side; DriverSide; the right before Maps chose a side): the route from the start (bottom) to the
  * destination (top), the part already driven grey, a dot where the car is, and the rest colored by traffic: Google's
  * current speed against the speed limit (from the route steps' speed limit changes): blue from 60 % of the limit,
- * orange under 60 %, red under 35 %, blue where the limit is unknown. Without speed limits on the route (Thailand),
- * against Google's normal time: orange from 25 % slower, red from 100 %. Delayed stretches with short normal gaps
+ * orange under 60 %, red under 35 %. Where the limit is unknown (most Thai roads: their steps carry entries without
+ * one), against Google's normal time: orange from 25 % slower, red from 100 %. Delayed stretches with short normal gaps
  * between them are merged and labeled with their summed extra time; the labels share out the nav box's +N exactly
  * (every remaining stretch's extra time goes to its nearest delayed stretch, whole minutes by largest remainder), and
  * stretches with 0 minutes or overlapping labels merge.
@@ -50,6 +50,11 @@ final class TripProgressBar extends View {
     private static final double ORANGE_FROM = 1.25, RED_FROM = 2.0;
     /** With speed limits: Google's current speed as a share of the limit; orange under 60 %, red under 35 %. */
     private static final double SPEED_ORANGE_UNDER = 0.60, SPEED_RED_UNDER = 0.35;
+    /**
+     * Without a limit: the least normal time a row is compared over. Maps' live points are whole seconds and can be
+     * 2 s apart, where rounding alone is over the orange limit.
+     */
+    private static final double COMPARE_S = 20;
     private static final int BLUE = 0xFF4285F4, GREY = 0xFF9AA0A6, ORANGE = TrafficDelay.ORANGE, RED = TrafficDelay.RED;
 
     private static final Handler main = new Handler(Looper.getMainLooper());
@@ -83,6 +88,8 @@ final class TripProgressBar extends View {
         double meters, total;
         /** Meters driven on earlier routes of this trip (before a recalculation); 0 without one. */
         double offset;
+        /** The share of the normal time the (+N) counts from: 1, or the route's lowest / normal time. */
+        double share;
         /** Speed limit changes along the route: position (m) and limit (km/h, -1 unknown); null without. */
         int[] limitM, limitKmh;
     }
@@ -163,7 +170,7 @@ final class TripProgressBar extends View {
     }
 
     /** From TrafficDelay.onGuidance (the thread that builds guidance states). */
-    static synchronized void update(Object live0, Object normal0, Object steps, double meters) {
+    static synchronized void update(Object live0, Object normal0, Object steps, double meters, double share) {
         try {
             Snapshot s = new Snapshot();
             Object liveNow = pointArray(live0), normalNow = pointArray(normal0);
@@ -190,6 +197,7 @@ final class TripProgressBar extends View {
                 s.normalS[i] = normal.get(i)[1];
             }
             s.meters = meters;
+            s.share = share;
             s.total = Math.max(s.liveM[s.liveM.length - 1], s.normalM[s.normalM.length - 1]);
             long nowMs = SystemClock.elapsedRealtime();
             if (lastMeters < 0 || nowMs - latestAt >= STALE_MS) {
@@ -425,26 +433,29 @@ final class TripProgressBar extends View {
             m0 = Math.max(m0, tripMeters) - s.offset;
             m1 -= s.offset;
             double live = at(s.liveM, s.liveS, m0) - at(s.liveM, s.liveS, m1);
-            if (s.limitM != null) {
+            int limit = limitAt(s, (m0 + m1) / 2);
+            double dist = m1 - m0;
+            if (limit > 0 && live > 0 && dist > 0) {
                 // Google's current speed here against the speed limit; the extra time is what driving at the
-                // limit would save. Unknown limit: blue, no extra.
-                int limit = limitAt(s, (m0 + m1) / 2);
-                double dist = m1 - m0;
-                if (limit > 0 && live > 0 && dist > 0) {
-                    double atLimit = dist / (limit / 3.6);
-                    double share = (dist / live) / (limit / 3.6);
-                    extra[r] = Math.max(0, live - atLimit);
-                    color[r] = share < SPEED_RED_UNDER ? RED : share < SPEED_ORANGE_UNDER ? ORANGE : BLUE;
-                } else {
-                    color[r] = BLUE;
-                }
+                // limit would save.
+                double atLimit = dist / (limit / 3.6);
+                double share = (dist / live) / (limit / 3.6);
+                extra[r] = Math.max(0, live - atLimit);
+                color[r] = share < SPEED_RED_UNDER ? RED : share < SPEED_ORANGE_UNDER ? ORANGE : BLUE;
                 continue;
             }
-            // Without speed limits: against Google's normal time for the stretch.
-            // Scaled to the lowest time when that baseline is chosen (TrafficDelay.baseFactor, 1 for normal).
-            double usual = (at(s.normalM, s.normalS, m0) - at(s.normalM, s.normalS, m1)) * TrafficDelay.baseFactor;
-            double ratio = usual > 0 ? live / usual : 1;
-            extra[r] = Math.max(0, live - usual);
+            // Unknown limit: the color against Google's normal time for the stretch, the extra time against what the
+            // (+N) counts from. One share fits the whole route, so it would color free stretches too.
+            double usual = at(s.normalM, s.normalS, m0) - at(s.normalM, s.normalS, m1);
+            double ratio = 1;
+            if (usual > 0) {
+                // The row, widened to COMPARE_S of normal time within the rest of the route.
+                double wider = Math.max(0, dist * (COMPARE_S / usual - 1) / 2);
+                double from = Math.max(s.meters, m0 - wider), to = Math.min(s.total, m1 + wider);
+                double usualThere = at(s.normalM, s.normalS, from) - at(s.normalM, s.normalS, to);
+                if (usualThere > 0) ratio = (at(s.liveM, s.liveS, from) - at(s.liveM, s.liveS, to)) / usualThere;
+            }
+            extra[r] = Math.max(0, usual * (ratio - s.share));
             color[r] = ratio >= RED_FROM ? RED : ratio >= ORANGE_FROM ? ORANGE : BLUE;
         }
         android.graphics.Path clip = new android.graphics.Path();
@@ -558,8 +569,23 @@ final class TripProgressBar extends View {
             ReportLog.i(TAG, "route " + Math.round(s.total) + " m, at " + Math.round(s.meters) + " m, driven before "
                     + Math.round(s.offset) + " m, live points "
                     + s.liveM.length + ", normal points " + s.normalM.length + ", speed limits "
-                    + (s.limitM == null ? "none (colors against the normal time)" : s.limitM.length + " changes") + ", labels:" + (log.length() == 0 ? " none" : log));
+                    + (s.limitM == null ? "none" : s.limitM.length + " changes, " + known(s.limitKmh) + " with a limit")
+                    + ", slow " + Math.round(100.0 * slow(color) / rows) + "% of the bar, labels:" + (log.length() == 0 ? " none" : log));
         }
+    }
+
+    /** The changes that carry a limit; the others are stretches without one. */
+    private static int known(int[] kmh) {
+        int n = 0;
+        for (int limit : kmh) if (limit > 0) n++;
+        return n;
+    }
+
+    /** The orange and red rows. */
+    private static int slow(int[] color) {
+        int n = 0;
+        for (int c : color) if (c == ORANGE || c == RED) n++;
+        return n;
     }
 
     /** For the problem report: whether and where the bar shows, the last route's sizes. No position. */
