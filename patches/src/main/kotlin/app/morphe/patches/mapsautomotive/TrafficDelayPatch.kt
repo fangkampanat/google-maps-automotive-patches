@@ -1,6 +1,7 @@
 package app.morphe.patches.mapsautomotive
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
@@ -9,13 +10,16 @@ import app.morphe.patcher.resource.resourceId
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
+import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
+import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 import java.util.logging.Logger
 
 // "(+N min)" after the travel time in the navigation box on the main screen when traffic makes the rest of the route
@@ -32,13 +36,17 @@ import java.util.logging.Logger
 // - Navigation box: the method that joins the instrument cluster's "time · distance · eta" text (TextUtils.concat
 //   with the nav_time_distance_separator string) stores that text, then the time alone; the time store gets the delay
 //   (the holder is passed first, so the cluster copy can be skipped).
-// - Trip bar: the route steps' distances and speed limit changes, field names from the step's toString.
+// - Trip bar: colored like Maps' own route line, from the slow stretches in the route's live traffic message (field
+//   names only, RouteTraffic). It hides when Maps' speed limit source leaves the route (the write Speed limits counts
+//   too; both patches work alone and in either order).
+// - Notices on the route (cameras, traffic lights, stop signs): the kinds are counted, and Maps' own filter for them
+//   reports its answer; nothing changes.
 // - Baseline (PR #37): Google's normal time by default; with "lowest" chosen in the Settings row, the route's lowest
 //   time, scaled to the normal time still remaining. Nothing is injected for it: only Maps' names are read, from the
 //   route builder (the "Single vertex polyline in route builder." string: the trip's summary for one leg, the first
 //   leg's for more), and the extension reads the guided route's own summaries (nbm.ae), so routes with stops work too.
-// Required: one navigation state, route remaining-time method, guidance class, route step class, route builder and
-// navigation box time store; else the patch fails.
+// Required: one navigation state, route remaining-time method, guidance class, route builder, traffic message, notice
+// filter, guidance flag and navigation box time store; else the patch fails.
 
 private const val TRAFFIC_DELAY = "Lapp/morphe/extension/mapsautomotive/patches/TrafficDelay;"
 private const val REMAINING_TEXT = "combinedSecondsRemaining"
@@ -61,6 +69,9 @@ val trafficDelayPatch = bytecodePatch(
 
     execute {
         requireExtensionMethod(TRAFFIC_DELAY, "onGuidance", listOf("Ljava/lang/Object;"), "V")
+        requireExtensionMethod(TRAFFIC_DELAY, "guidance", listOf("Z"), "V")
+        requireExtensionMethod(TRAFFIC_DELAY, "noticeCheck", listOf("Ljava/lang/Object;"), "V")
+        requireExtensionMethod(TRAFFIC_DELAY, "noticeChecked", listOf("Z"), "V")
         requireExtensionMethod(TRAFFIC_DELAY, "withNavDelaySpanned", listOf("Ljava/lang/CharSequence;"), "Ljava/lang/CharSequence;")
         requireExtensionMethod(TRAFFIC_DELAY, "navOwner", listOf("Ljava/lang/Object;"), "V")
         requireExtensionMethod(TRAFFIC_DELAY, "getSettingsTitle", listOf("Landroid/content/Context;"), "Ljava/lang/String;")
@@ -71,10 +82,10 @@ val trafficDelayPatch = bytecodePatch(
 
         val route = hookNavigationState()
         setStringResult("routeSummaryNames", routeSummaryNames(route))
-        // The route steps' speed limits, for the trip progress bar: field names from the step's toString.
-        val step = classWithString("speedLimitChanges", "route step")
-        setStringResult("stepDistanceField", labelledField(step, "distanceFromPrevStepMeters", Opcode.IGET))
-        setStringResult("stepSpeedLimitsField", labelledField(step, "speedLimitChanges"))
+        val notices = noticeFilter(route)
+        setStringResult("trafficNames", trafficNames(route) + " " + notices.names)
+        countHiddenNotices(notices.filter)
+        hookGuidanceFlag(speedLimitSourceType(), "$TRAFFIC_DELAY->guidance(Z)V")
         hookNavigationBox()
     }
 }
@@ -254,4 +265,128 @@ private fun BytecodePatchContext.routeSummaryNames(route: ClassDef): String {
     ).joinToString(" ")
     delayLogger.info("Traffic delay: route summary $names (legs $legs, leg ${leg.returnType}, summary $summary, block ${block.type})")
     return names
+}
+
+private fun fieldOf(ins: Instruction): FieldReference? = (ins as? ReferenceInstruction)?.reference as? FieldReference
+private fun FieldReference.isOf(other: FieldReference) = definingClass == other.definingClass && name == other.name && type == other.type
+private fun instanceFields(classDef: ClassDef) = classDef.fields.filter { !AccessFlags.STATIC.isSet(it.accessFlags) }
+private fun javaName(type: String) = type.removePrefix("L").removeSuffix(";").replace('/', '.')
+
+// The static method of an enum that turns a number into its constant, when [classDef] is an enum naming all [constants].
+private fun enumGetter(classDef: ClassDef, constants: List<String>): Method? {
+    if (classDef.superclass != "Ljava/lang/Enum;") return null
+    val names = classDef.methods.flatMap { m -> m.implementation?.instructions?.mapNotNull { stringOf(it) } ?: emptyList() }
+    if (!names.containsAll(constants)) return null
+    return classDef.methods.singleOrNull {
+        AccessFlags.STATIC.isSet(it.accessFlags) && it.returnType == classDef.type && it.parameterTypes.map { p -> p.toString() } == listOf("I")
+    }
+}
+
+// Maps' names 0-6 for TrafficDelay.trafficNames. The slow stretches the route line is colored with (26.10.120003.E):
+//   route.p (the live traffic message).i (holder).b (list) of stretches {b presence, c style, d start, e length}.
+//   The style is the field read right before the style enum's number-to-constant method, everywhere. The message's own
+//   schema method lists the field names in field order; the drawing code adds start and length in a row.
+private fun BytecodePatchContext.trafficNames(route: ClassDef): String {
+    fun fail(what: String): Nothing = throw PatchException("Trip bar: $what")
+    val getters = mutableListOf<Method>()
+    classDefForEach { classDef -> enumGetter(classDef, listOf("SLOWER_TRAFFIC", "TRAFFIC_JAM"))?.let { getters += it } }
+    val getter = getters.singleOrNull() ?: fail("expected one traffic style enum, found ${getters.map { it.definingClass }}")
+
+    val styles = mutableListOf<FieldReference>()
+    classDefForEach { classDef ->
+        if (classDef.type.startsWith("Lapp/morphe/")) return@classDefForEach
+        classDef.methods.forEach { method ->
+            val code = method.implementation?.instructions?.toList() ?: return@forEach
+            code.forEachIndexed { i, ins ->
+                val call = methodOf(ins) ?: return@forEachIndexed
+                if (i == 0 || call.definingClass != getter.definingClass || call.name != getter.name || call.returnType != getter.returnType) return@forEachIndexed
+                val read = fieldOf(code[i - 1])?.takeIf { code[i - 1].opcode == Opcode.IGET } ?: return@forEachIndexed
+                if (styles.none { it.isOf(read) }) styles += read
+            }
+        }
+    }
+    val style = styles.singleOrNull() ?: fail("expected one traffic style field, found $styles")
+    val stretch = classDefByOrNull(style.definingClass) ?: fail("no class ${style.definingClass}")
+    val ints = instanceFields(stretch).filter { it.type == "I" }.map { it.name }
+    val schema = stretch.methods.singleOrNull {
+        it.returnType == "Ljava/lang/Object;" && it.parameterTypes.map { p -> p.toString() } == listOf("I", "Ljava/lang/Object;")
+    } ?: fail("no schema method in ${stretch.type}")
+    val order = schema.implementation!!.instructions.mapNotNull { stringOf(it) }.filter { it in ints }
+    if (order.size != 4 || order.toSet() != ints.toSet() || instanceFields(stretch).size != 4 || order[1] != style.name) {
+        fail("unexpected fields in ${stretch.type}: $order of $ints, style ${style.name}")
+    }
+    val (start, length) = order[2] to order[3]
+
+    var sums = 0
+    val holders = mutableListOf<ClassDef>()
+    classDefForEach { classDef ->
+        if (classDef.type.startsWith("Lapp/morphe/")) return@classDefForEach
+        var holds = false
+        classDef.methods.forEach { method ->
+            val code = method.implementation?.instructions?.toList() ?: return@forEach
+            code.forEachIndexed { i, ins ->
+                if (ins.opcode == Opcode.CONST_CLASS && classDef.type != stretch.type &&
+                    ((ins as ReferenceInstruction).reference as TypeReference).type == stretch.type
+                ) holds = true
+                if (ins.opcode != Opcode.ADD_INT_2ADDR || i < 2) return@forEachIndexed
+                val first = fieldOf(code[i - 2])
+                val second = fieldOf(code[i - 1])
+                if (first?.definingClass == stretch.type && first.name == start && second?.definingClass == stretch.type && second.name == length) sums++
+            }
+        }
+        if (holds) holders += classDef
+    }
+    if (sums == 0) fail("nothing adds ${stretch.type}.$start and .$length")
+    val holder = holders.singleOrNull() ?: fail("expected one holder of ${stretch.type}, found ${holders.map { it.type }}")
+    val list = instanceFields(holder).singleOrNull() ?: fail("expected one field in ${holder.type}")
+    val messages = instanceFields(route).mapNotNull { field ->
+        val inner = classDefByOrNull(field.type)?.let { instanceFields(it) }?.filter { it.type == holder.type }.orEmpty()
+        if (inner.isEmpty()) null else field.name to (inner.singleOrNull()?.name ?: fail("more than one ${holder.type} in ${field.type}"))
+    }
+    val (message, holderField) = messages.singleOrNull() ?: fail("expected one traffic message in ${route.type}, found $messages")
+    val names = listOf(message, holderField, list.name, style.name, start, length, javaName(getter.definingClass) + "#" + getter.name).joinToString(" ")
+    delayLogger.info("Trip bar: slow stretches ${stretch.type} in ${holder.type}, names $names ($sums reads of start + length)")
+    return names
+}
+
+private class NoticeFilter(val filter: Method, val names: String)
+
+// Maps' filter for the notices drawn on a route: the one method (notice, Integer, route, boolean) -> boolean, true to
+// hide. It starts with the notice's kind, turned into its constant. Names 7-9 for TrafficDelay.trafficNames.
+private fun BytecodePatchContext.noticeFilter(route: ClassDef): NoticeFilter {
+    val filters = mutableListOf<Method>()
+    classDefForEach { classDef ->
+        if (classDef.type.startsWith("Lapp/morphe/")) return@classDefForEach
+        classDef.methods.forEach { method ->
+            val types = method.parameterTypes.map { it.toString() }
+            if (method.returnType == "Z" && types.size == 4 && types[1] == "Ljava/lang/Integer;" && types[2] == route.type && types[3] == "Z") filters += method
+        }
+    }
+    val filter = filters.singleOrNull() ?: throw PatchException("Trip bar: expected one notice filter, found $filters")
+    val notice = filter.parameterTypes[0].toString()
+    val code = filter.implementation?.instructions?.toList() ?: throw PatchException("Trip bar: no code in $filter")
+    val kind = fieldOf(code[0])
+    val call = methodOf(code[1])
+    val getter = call?.let { classDefByOrNull(it.definingClass) }?.let { enumGetter(it, listOf("INCIDENT_TRAFFIC_LIGHT", "INCIDENT_SPEED_CAMERA_ZONE")) }
+    if (AccessFlags.STATIC.isSet(filter.accessFlags) || code[0].opcode != Opcode.IGET || kind?.definingClass != notice || getter == null || getter.name != call.name) {
+        throw PatchException("Trip bar: unexpected start of the notice filter $filter")
+    }
+    val names = "${javaName(notice)} ${kind.name} ${javaName(getter.definingClass)}#${getter.name}"
+    delayLogger.info("Trip bar: notice filter $filter, names $names")
+    return NoticeFilter(filter, names)
+}
+
+// The filter's notice (p1) at its start and its answer at every return go to TrafficDelay; the answer stays as it is.
+private fun BytecodePatchContext.countHiddenNotices(filter: Method) {
+    val code = filter.implementation!!.instructions.toList()
+    val returns = code.indices.filter { code[it].opcode == Opcode.RETURN }
+    if (returns.isEmpty() || 0 in jumpTargets(filter, code)) throw PatchException("Trip bar: unexpected code in the notice filter $filter")
+    val method = mutableMethodOf(filter)
+    returns.sortedDescending().forEach { index ->
+        val register = (code[index] as OneRegisterInstruction).registerA
+        // In place of the return, so jumps to it pass here too.
+        method.replaceInstruction(index, "invoke-static/range { v$register .. v$register }, $TRAFFIC_DELAY->noticeChecked(Z)V")
+        method.addInstructions(index + 1, "return v$register")
+    }
+    method.addInstructions(0, "invoke-static/range { p1 .. p1 }, $TRAFFIC_DELAY->noticeCheck(Ljava/lang/Object;)V")
 }

@@ -106,13 +106,13 @@ public final class TrafficDelay {
         return "";
     }
 
-    /** Replaced by the patch: the route step's distance from the previous step, meters (int). */
-    public static String stepDistanceField() {
-        return "";
-    }
-
-    /** Replaced by the patch: the route step's speed limit changes (a List). */
-    public static String stepSpeedLimitsField() {
+    /**
+     * Replaced by the patch: Maps' names for {@link RouteTraffic}, separated by spaces: 0 the route's live traffic
+     * message; in it 1 the holder of the slow stretches and 2 its list; in a stretch 3 the style, 4 the start (m from the
+     * route's start) and 5 the length (m); 6 class#method from a style's number to its constant; 7 the notice class,
+     * 8 its kind, and 9 class#method from a kind's number to its constant.
+     */
+    public static String trafficNames() {
         return "";
     }
 
@@ -157,7 +157,7 @@ public final class TrafficDelay {
             long nowBar = android.os.SystemClock.elapsedRealtime();
             if (nowBar - barAt >= BAR_MS) {
                 barAt = nowBar;
-                TripProgressBar.update(live, normal, routeSteps == null ? null : routeSteps.get(route), meters, share);
+                TripProgressBar.update(live, normal, RouteTraffic.stretches(route, routeSteps == null ? null : routeSteps.get(route)), meters, share);
             }
             liveDelaySeconds = delay;
             liveAt = System.currentTimeMillis();
@@ -174,6 +174,25 @@ public final class TrafficDelay {
         } catch (Throwable t) {
             problem("onGuidance failed: " + t);
         }
+    }
+
+    /** Injection point: whether Maps guides now (its speed limit source switches between the route and the road). */
+    public static void guidance(boolean on) {
+        try {
+            TripProgressBar.guidance(on);
+        } catch (Throwable t) {
+            problem("guidance failed: " + t);
+        }
+    }
+
+    /** Injection point: Maps' filter for the notices on a route starts with [notice]; only counted. */
+    public static void noticeCheck(Object notice) {
+        RouteTraffic.noticeCheck(notice);
+    }
+
+    /** Injection point: the filter's answer, true to hide the notice. */
+    public static void noticeChecked(boolean hide) {
+        RouteTraffic.noticeChecked(hide);
     }
 
     /** Google's lowest time for one route as a share of its normal time; 1 and not known when Maps has no fitting one. */
@@ -250,7 +269,7 @@ public final class TrafficDelay {
         return seconds(m.invoke(null, message));
     }
 
-    private static Object field(Object owner, String name) throws Exception {
+    static Object field(Object owner, String name) throws Exception {
         Field f = owner.getClass().getDeclaredField(name);
         f.setAccessible(true);
         return f.get(owner);
@@ -701,6 +720,7 @@ public final class TrafficDelay {
                 .put("shown_minutes", shownMinutes)
                 .put("time_color", colorLogged ? String.format("#%08X", loggedColor) : JSONObject.NULL)
                 .put("problem", lastProblem.isEmpty() ? JSONObject.NULL : lastProblem)
-                .put("bar", TripProgressBar.report());
+                .put("bar", TripProgressBar.report())
+                .put("notices", RouteTraffic.report());
     }
 }
