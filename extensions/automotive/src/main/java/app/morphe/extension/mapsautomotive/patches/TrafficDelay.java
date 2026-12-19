@@ -8,17 +8,26 @@ import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.CharacterStyle;
 import android.text.style.ForegroundColorSpan;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -43,22 +52,30 @@ import app.morphe.extension.shared.Utils;
  * share for the whole route, so on a mixed trip the N of the part ahead is an estimate.
  * <p>
  * Shown in the navigation box on the main screen ({@link #withNavDelaySpanned}); the instrument cluster's map keeps
- * its own copy of the box unchanged. One switch for the (+N) and the trip progress bar ({@link TripProgressBar}):
- * Settings row "Traffic delay and trip bar", off by default, applied at once; safe mode or the report screen's switch
- * turns it off. Off leaves Google's travel time as it is and stops feeding the bar, which hides itself once no update
- * has come for 20 s.
+ * its own copy of the box unchanged.
+ * <p>
+ * The Settings row "Traffic delay and trip bar" has a switch for each {@link #PARTS part}, all off by default: the (+N),
+ * the trip progress bar ({@link TripProgressBar}) and the waits colored on Maps' route line like on the bar ({@link
+ * #lineStretches}, {@link RouteTraffic}; they come and go when Maps next draws the line). The (+N) and the bar change at
+ * once. Safe mode or the report screen's switch turns all of it off.
  */
 public final class TrafficDelay {
     private static final String TAG = "MorpheTrafficDelay";
     private static final String PREFS = "morphe_traffic_delay";
+    /** The parts with a switch of their own, by their keys in the preferences. */
+    static final String DELAY = "delay", BAR = "bar", LINE = "line";
+    private static final String[] PARTS = {DELAY, BAR, LINE};
+    /** The one switch for all of them before 0.2.4: a part the owner has not switched since follows it. */
     private static final String KEY_ON = "on";
     /** What the (+N) counts from: "normal" (Google's usual time, the default) or "lowest" (Google's fastest time). */
     private static final String KEY_BASELINE = "baseline", NORMAL = "normal", LOWEST = "lowest";
     /** The owner's choice of these, read once; and the one the last update really used, null without a delay. */
     private static volatile String baselineChoice, baselineUsed;
     private static volatile Lowest routeLowest;
-    /** The owner's choice, read once from the preferences; and whether safe mode lets it run, read once. */
-    private static volatile Boolean on, allowed;
+    /** The parts the owner turned on, read once from the preferences (never changed in place). */
+    private static volatile Set<String> on;
+    /** Whether safe mode lets them run, read once. */
+    private static volatile Boolean allowed;
     private static final long FRESH_MS = 60_000, LOG_MS = 60_000;
     private static final Pattern ISO = Pattern.compile("PT(?:(-?\\d+)H)?(?:(-?\\d+)M)?(?:(-?[\\d.]+)S)?");
 
@@ -73,7 +90,7 @@ public final class TrafficDelay {
     /** The trip progress bar gets the tables at most this often (a route can have thousands of points). */
     private static final long BAR_MS = 2_000;
     private static volatile long barAt;
-    /** The N the main screen's nav box shows now (0 for none); the trip bar's labels add up to it. */
+    /** The N for the main screen's nav box now (0 for none), also while only the bar shows: its labels add up to it. */
     static volatile long shownMinutes;
     /** Maps' travel time is in Thai ("นาที"): the (+N) and the bar's labels follow it. */
     private static volatile boolean thaiTime;
@@ -110,7 +127,8 @@ public final class TrafficDelay {
      * Replaced by the patch: Maps' names for {@link RouteTraffic}, separated by spaces: 0 the route's live traffic
      * message; in it 1 the holder of the slow stretches and 2 its list; in a stretch 3 the style, 4 the start (m from the
      * route's start) and 5 the length (m); 6 class#method from a style's number to its constant; 7 the notice class,
-     * 8 its kind, and 9 class#method from a kind's number to its constant.
+     * 8 its kind, and 9 class#method from a kind's number to its constant; 10 the stretch class and 11 its field of
+     * present values.
      */
     public static String trafficNames() {
         return "";
@@ -157,7 +175,8 @@ public final class TrafficDelay {
             long nowBar = android.os.SystemClock.elapsedRealtime();
             if (nowBar - barAt >= BAR_MS) {
                 barAt = nowBar;
-                TripProgressBar.update(live, normal, RouteTraffic.stretches(route, routeSteps == null ? null : routeSteps.get(route)), meters, share);
+                int[][] slow = RouteTraffic.stretches(route, routeSteps == null ? null : routeSteps.get(route), live, normal);
+                if (enabled(BAR)) TripProgressBar.update(live, normal, slow, meters, share);
             }
             liveDelaySeconds = delay;
             liveAt = System.currentTimeMillis();
@@ -183,6 +202,22 @@ public final class TrafficDelay {
         } catch (Throwable t) {
             problem("guidance failed: " + t);
         }
+    }
+
+    /** Injection point: Maps is about to draw [route]'s line with Google's slow stretches; returns the ones to draw. */
+    public static Collection<?> lineStretches(Object route, Collection<?> google) {
+        try {
+            return enabled(LINE) ? RouteTraffic.line(route, google) : google;
+        } catch (Throwable t) {
+            problem("lineStretches failed: " + t);
+            return google;
+        }
+    }
+
+    /** The route's remaining-time tables {live, normal}, null where it has none. */
+    static Object[] tables(Object route) throws Exception {
+        resolveRoute(route);
+        return new Object[]{routeLive.get(route), normalTable(route)};
     }
 
     /** Injection point: Maps' filter for the notices on a route starts with [notice]; only counted. */
@@ -334,7 +369,8 @@ public final class TrafficDelay {
         stateMeters = meters;
     }
 
-    private static void resolveRoute(Object route) throws Exception {
+    /** Also called by the thread that draws the route line. */
+    private static synchronized void resolveRoute(Object route) throws Exception {
         if (routeLive != null && routeLive.getDeclaringClass() == route.getClass()) return;
         Field live = route.getClass().getDeclaredField(liveTableField());
         Field normal = route.getClass().getDeclaredField(normalTableField());
@@ -477,7 +513,8 @@ public final class TrafficDelay {
             boolean trafficColor = color != null && isTrafficColor(color);
             if (!cluster) logColor(color, trafficColor);
             String extra = cluster ? "" : suffix(trafficColor);
-            String decision = (cluster ? "cluster box" : "nav box") + " -> '" + extra + "' (" + why(trafficColor) + ")";
+            String decision = (cluster ? "cluster box" : "nav box") + " -> '" + extra + "' (" + why(trafficColor) + ")"
+                    + (cluster || enabled(DELAY) ? "" : ", for the bar only");
             // One "last logged" per box: the main screen's and the cluster's boxes redraw in turn.
             if (cluster ? !decision.equals(loggedCluster) : !decision.equals(loggedNav)) {
                 if (cluster) loggedCluster = decision;
@@ -485,7 +522,7 @@ public final class TrafficDelay {
                 ReportLog.i(TAG, decision);
             }
             if (!cluster) shownMinutes = extra.isEmpty() ? 0 : minutes(trafficColor);
-            if (cluster || extra.isEmpty()) return travelTime;
+            if (cluster || extra.isEmpty() || !enabled(DELAY)) return travelTime;
             SpannableStringBuilder out = new SpannableStringBuilder(travelTime);
             int start = out.length();
             out.append(extra);
@@ -559,16 +596,16 @@ public final class TrafficDelay {
 
     // ---- Switch and settings row ----
 
-    /** Whether it runs: the owner's choice (off by default) and safe mode, each read once. */
+    /** Whether any part runs: the owner's choices (off by default) and safe mode, each read once. */
     static boolean enabled() {
-        Boolean value = on;
-        if (value == null) {
+        Set<String> parts = on;
+        if (parts == null) {
             if (!Utils.isContextSet()) return false;
-            value = chosen(Utils.getContext());
-            on = value;
-            ReportLog.i(TAG, "Traffic delay and trip bar " + (value ? "on" : "off"));
+            parts = chosen(Utils.getContext());
+            on = parts;
+            ReportLog.i(TAG, "Traffic delay and trip bar: on " + parts);
         }
-        if (!value) return false;
+        if (parts.isEmpty()) return false;
         Boolean safe = allowed;
         if (safe == null) {
             safe = SafeMode.on(SafeMode.TRAFFIC_DELAY);
@@ -578,8 +615,22 @@ public final class TrafficDelay {
         return safe;
     }
 
-    static boolean chosen(Context context) {
-        return prefs(context).getBoolean(KEY_ON, false);
+    /** Whether this one of the {@link #PARTS} runs. */
+    static boolean enabled(String part) {
+        if (!enabled()) return false;
+        Set<String> parts = on;
+        return parts != null && parts.contains(part);
+    }
+
+    private static Set<String> chosen(Context context) {
+        Set<String> parts = new LinkedHashSet<>();
+        for (String part : PARTS) if (chosen(context, part)) parts.add(part);
+        return parts;
+    }
+
+    private static boolean chosen(Context context, String part) {
+        SharedPreferences prefs = prefs(context);
+        return prefs.getBoolean(part, prefs.getBoolean(KEY_ON, false));
     }
 
     /** "normal" (default) or "lowest", read once. */
@@ -608,11 +659,13 @@ public final class TrafficDelay {
         return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    private static void setChosen(Context context, boolean value) {
-        prefs(context).edit().putBoolean(KEY_ON, value).apply();
-        on = value;
-        if (!value) shownMinutes = 0;
-        ReportLog.i(TAG, "switch -> " + (value ? "on" : "off"));
+    /** From the dialog, main thread. */
+    private static void setChosen(Context context, String part, boolean value) {
+        prefs(context).edit().putBoolean(part, value).apply();
+        on = chosen(context);
+        if (!enabled()) shownMinutes = 0;
+        if (!enabled(BAR)) TripProgressBar.hideSwitchedOff();
+        ReportLog.i(TAG, "switch " + part + " -> " + (value ? "on" : "off"));
     }
 
     /** Injection point: the row title. */
@@ -630,64 +683,157 @@ public final class TrafficDelay {
         if (!SafeMode.on(context, SafeMode.TRAFFIC_DELAY)) {
             return (thai ? "ปิดชั่วคราว (เปิดคืนใน " : "Off for now (back on in ") + ReportPatch.reportPlace(context, thai) + ")";
         }
-        if (chosen(context) && LOWEST.equals(baseline(context))) {
-            return thai ? "เปิด · (+N นาที) เทียบกับเวลาที่เร็วที่สุดของ Google และมีแถบการเดินทางข้างแผนที่"
-                    : "On · (+N min) over Google's fastest time, and a trip bar beside the map";
-        }
-        if (chosen(context)) {
-            return thai ? "เปิด · (+N นาที) เมื่อรถติดกว่าปกติ และแถบการเดินทางข้างแผนที่"
-                    : "On · (+N min) when traffic is worse than usual, and a trip bar beside the map";
-        }
+        Set<String> parts = chosen(context);
         // Not a bare "Off": other rows show that, and the row is found by its text to change it in place.
-        return thai ? "ปิด · ไม่แสดง (+N นาที) และแถบการเดินทาง" : "Off · no (+N min) and no trip bar";
+        if (parts.isEmpty()) return thai ? "ปิด · ไม่มี (+N นาที) แถบการเดินทาง และสีจุดรอ" : "Off · no (+N min), trip bar or colored waits";
+        List<String> names = new ArrayList<>();
+        if (parts.contains(DELAY)) names.add(thai ? "(+N นาที)" : "(+N min)");
+        if (parts.contains(BAR)) names.add(thai ? "แถบการเดินทาง" : "trip bar");
+        if (parts.contains(LINE)) names.add(thai ? "สีจุดรอบนเส้นนำทาง" : "waits on the route line");
+        return (thai ? "เปิด · " : "On · ") + String.join(", ", names);
     }
 
-    /** Injection point: the row's click action: on (from the normal or the lowest time) or off, applied at once. */
+    /** Injection point: the row's click action. */
     public static Runnable getSettingsAction(Context context, View container) {
-        return () -> {
-            Activity activity = UiDensityPatch.findActivity(context);
-            if (activity == null && container != null) activity = UiDensityPatch.findActivity(container.getContext());
-            if (activity == null || activity.isFinishing()) {
-                ReportLog.w(TAG, "No activity for the traffic delay dialog: " + context);
-                return;
+        return () -> show(context, container);
+    }
+
+    private static void show(Context context, View container) {
+        Activity activity = UiDensityPatch.findActivity(context);
+        if (activity == null && container != null) activity = UiDensityPatch.findActivity(container.getContext());
+        if (activity == null || activity.isFinishing()) {
+            ReportLog.w(TAG, "No activity for the traffic delay dialog: " + context);
+            return;
+        }
+        Activity host = activity;
+        boolean thai = UiDensityPatch.isThai(host);
+        String before = summary(host, thai);
+        M3.Builder builder = new M3.Builder(host).setTitle(getSettingsTitle(host));
+        if (!SafeMode.on(host, SafeMode.TRAFFIC_DELAY)) {
+            builder.setMessage(before).setPositiveButton(thai ? "ปิดหน้าต่าง" : "Close", null).show();
+            return;
+        }
+        // The builder's context and colors (Maps' night or day), so the views match the dialog.
+        Context themed = builder.getContext();
+        M3.Colors colors = builder.colors();
+        LinearLayout content = new LinearLayout(themed);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(M3.px(themed, 24), M3.px(themed, 8), M3.px(themed, 24), M3.px(themed, 8));
+        ScrollView root = new ScrollView(themed);
+        root.addView(content);
+        LinearLayout baselines = baselines(host, themed, colors, thai);
+        Runnable update = () -> baselines.setVisibility(chosen(host, DELAY) || chosen(host, BAR) ? View.VISIBLE : View.GONE);
+        for (String part : PARTS) content.addView(switchRow(host, themed, colors, part, thai, update));
+        content.addView(baselines);
+        update.run();
+        builder.setView(root)
+                .setPositiveButton(thai ? "ปิดหน้าต่าง" : "Close", null)
+                .setOnDismissListener(dialog -> {
+                    // Maps builds the row once per visit: its subtitle is changed in place.
+                    TextView row = findText(container != null ? container : host.getWindow().getDecorView(), before);
+                    if (row != null) row.setText(summary(host, thai));
+                })
+                .show();
+    }
+
+    private static String title(String part, boolean thai) {
+        switch (part) {
+            case DELAY: return thai ? "(+N นาที) หลังเวลาเดินทาง" : "(+N min) after the travel time";
+            case BAR: return thai ? "แถบการเดินทาง" : "Trip bar";
+            default: return thai ? "สีจุดที่รอนานบนเส้นนำทาง" : "Long waits on the route line";
+        }
+    }
+
+    private static String explanation(String part, boolean thai) {
+        switch (part) {
+            case DELAY: return thai ? "เวลาที่รถติดข้างหน้าทำให้นานขึ้น" : "The time traffic ahead adds";
+            case BAR:
+                return thai ? "ทั้งทริปที่ขอบแผนที่ ช่วงที่ช้าและจุดที่รอนานเป็นสีส้มหรือแดง"
+                        : "The whole trip at the edge of the map, slow stretches and long waits in orange or red";
+            default:
+                return thai ? "จุดที่รอนาน เช่นไฟแดง เป็นสีส้มหรือแดง ปิดแล้วยังเห็นสีรถติดของ Google"
+                        : "Long waits, such as at traffic lights, in orange or red. Off, Google's own traffic colors stay";
+        }
+    }
+
+    // One part: its title, what it shows and a switch; the whole row is the touch target.
+    private static View switchRow(Activity host, Context themed, M3.Colors colors, String part, boolean thai, Runnable changed) {
+        LinearLayout row = new LinearLayout(themed);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(M3.px(themed, 64));
+        row.setPadding(0, M3.px(themed, 8), 0, M3.px(themed, 8));
+        M3.selectable(row, colors);
+        LinearLayout texts = new LinearLayout(themed);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView title = M3.text(themed, 18, colors.onSurface, false);
+        title.setText(title(part, thai));
+        texts.addView(title);
+        TextView status = M3.text(themed, 14, colors.onSurfaceVariant, false);
+        status.setLineSpacing(0, 1.2f);
+        status.setText(explanation(part, thai));
+        texts.addView(status);
+        row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        M3.Switch toggle = new M3.Switch(themed, colors);
+        toggle.setClickable(false);
+        toggle.setFocusable(false);
+        toggle.setChecked(chosen(host, part));
+        row.addView(toggle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.setOnClickListener(view -> {
+            boolean value = !chosen(host, part);
+            setChosen(host, part, value);
+            toggle.setChecked(value);
+            changed.run();
+            ReportBuilder.saveSnapshot(host.getApplicationContext(), true);
+        });
+        return row;
+    }
+
+    // What the (+N) and the bar's minutes count from, as a segmented button; shown while one of the two is on.
+    private static LinearLayout baselines(Activity host, Context themed, M3.Colors colors, boolean thai) {
+        LinearLayout section = new LinearLayout(themed);
+        section.setOrientation(LinearLayout.VERTICAL);
+        TextView label = M3.label(themed, colors, thai ? "นับนาทีที่เพิ่มจาก" : "Count the added minutes from");
+        label.setPadding(0, M3.px(themed, 12), 0, M3.px(themed, 8));
+        section.addView(label);
+        LinearLayout row = new LinearLayout(themed);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        String[] values = {NORMAL, LOWEST};
+        TextView[] segments = new TextView[values.length];
+        TextView caption = M3.text(themed, 14, colors.onSurfaceVariant, false);
+        caption.setLineSpacing(0, 1.2f);
+        caption.setPadding(0, M3.px(themed, 4), 0, M3.px(themed, 8));
+        Runnable update = () -> {
+            boolean lowest = LOWEST.equals(baseline(host));
+            for (int i = 0; i < values.length; i++) {
+                M3.segment(segments[i], colors, values[i].equals(baseline(host)), i == 0, i == values.length - 1);
             }
-            Activity host = activity;
-            boolean thai = UiDensityPatch.isThai(host);
-            String before = summary(host, thai);
-            if (!SafeMode.on(host, SafeMode.TRAFFIC_DELAY)) {
-                new M3.Builder(host)
-                        .setTitle(getSettingsTitle(host))
-                        .setMessage(before)
-                        .setPositiveButton(thai ? "ปิดหน้าต่าง" : "Close", null)
-                        .show();
-                return;
-            }
-            boolean was = chosen(host);
-            boolean lowestWas = LOWEST.equals(baseline(host));
-            String[] labels = {
-                    thai ? "เปิด · (+N นาที) หลังเวลาเดินทางเมื่อรถติดกว่าปกติ และแถบการเดินทางข้างแผนที่"
-                            : "On · (+N min) after the travel time when traffic is worse than usual, and a trip bar beside the map",
-                    thai ? "เปิด · (+N นาที) เทียบกับเวลาที่เร็วที่สุดของ Google นับรถติดประจำวันด้วย และมีแถบการเดินทางข้างแผนที่"
-                            : "On · (+N min) over Google's fastest time, so everyday traffic counts too, and a trip bar beside the map",
-                    thai ? "ปิด (ค่าเริ่มต้น)" : "Off (default)",
-            };
-            int checked = !was ? 2 : lowestWas ? 1 : 0;
-            new M3.Builder(host)
-                    .setTitle(getSettingsTitle(host))
-                    .setSingleChoiceItems(labels, checked, (dialog, which) -> {
-                        dialog.dismiss();
-                        if (which == checked) return;
-                        boolean now = which != 2;
-                        if (now) setBaseline(host, which == 1 ? LOWEST : NORMAL);
-                        if (now != was) setChosen(host, now);
-                        ReportBuilder.saveSnapshot(host.getApplicationContext(), true);
-                        // Maps builds the row once per visit: its subtitle is changed in place.
-                        TextView row = findText(container != null ? container : host.getWindow().getDecorView(), before);
-                        if (row != null) row.setText(summary(host, thai));
-                    })
-                    .setNegativeButton(thai ? "ยกเลิก" : "Cancel", null)
-                    .show();
+            caption.setText(lowest ? thai ? "เวลาที่เร็วที่สุดของ Google นับรถติดประจำวันด้วย" : "Google's fastest time, so everyday traffic counts too"
+                    : thai ? "เวลาปกติของ Google ซึ่งรวมรถติดประจำวันแล้ว" : "Google's usual time, which already has everyday traffic in it");
         };
+        for (int i = 0; i < values.length; i++) {
+            String value = values[i];
+            TextView segment = M3.text(themed, 15, colors.onSurface, false);
+            segment.setGravity(Gravity.CENTER);
+            segment.setMinHeight(M3.px(themed, 48));
+            segment.setPadding(M3.px(themed, 8), M3.px(themed, 4), M3.px(themed, 8), M3.px(themed, 4));
+            segment.setText(LOWEST.equals(value) ? thai ? "เวลาที่เร็วที่สุด" : "Fastest time" : thai ? "เวลาปกติ" : "Usual time");
+            segment.setOnClickListener(view -> {
+                if (value.equals(baseline(host))) return;
+                setBaseline(host, value);
+                update.run();
+                ReportBuilder.saveSnapshot(host.getApplicationContext(), true);
+            });
+            // The segments share their border: the second overlaps the first by the stroke.
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1);
+            params.setMargins(i == 0 ? 0 : -Math.max(1, M3.px(themed, 1)), M3.px(themed, 4), 0, M3.px(themed, 4));
+            row.addView(segment, params);
+            segments[i] = segment;
+        }
+        section.addView(row);
+        section.addView(caption);
+        update.run();
+        return section;
     }
 
     /** The first TextView under [view] showing exactly [text]. */
@@ -713,7 +859,8 @@ public final class TrafficDelay {
                 .put("chosen", chosen(context))
                 .put("baseline", baseline(context))
                 .put("baseline_used", baselineUsed == null ? JSONObject.NULL : baselineUsed)
-                .put("on", SafeMode.on(context, SafeMode.TRAFFIC_DELAY) && chosen(context))
+                .put("on", SafeMode.on(context, SafeMode.TRAFFIC_DELAY) && !chosen(context).isEmpty())
+                .put("parts", new JSONArray(chosen(context)))
                 .put("updates", updates)
                 .put("delay_s", live >= 0 ? live : JSONObject.NULL)
                 .put("delay_age_s", at > 0 ? (System.currentTimeMillis() - at) / 1000 : JSONObject.NULL)
@@ -721,6 +868,7 @@ public final class TrafficDelay {
                 .put("time_color", colorLogged ? String.format("#%08X", loggedColor) : JSONObject.NULL)
                 .put("problem", lastProblem.isEmpty() ? JSONObject.NULL : lastProblem)
                 .put("bar", TripProgressBar.report())
+                .put("route_line", RouteTraffic.lineReport())
                 .put("notices", RouteTraffic.report());
     }
 }

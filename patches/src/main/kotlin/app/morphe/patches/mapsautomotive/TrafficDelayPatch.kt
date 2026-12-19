@@ -12,6 +12,7 @@ import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
+import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
@@ -36,17 +37,19 @@ import java.util.logging.Logger
 // - Navigation box: the method that joins the instrument cluster's "time · distance · eta" text (TextUtils.concat
 //   with the nav_time_distance_separator string) stores that text, then the time alone; the time store gets the delay
 //   (the holder is passed first, so the cluster copy can be skipped).
-// - Trip bar: colored like Maps' own route line, from the slow stretches in the route's live traffic message (field
-//   names only, RouteTraffic). It hides when Maps' speed limit source leaves the route (the write Speed limits counts
-//   too; both patches work alone and in either order).
+// - Trip bar: colored from the slow stretches in the route's live traffic message and the waits the extension finds in
+//   the route's times (RouteTraffic). It hides when Maps' speed limit source leaves the route (the write Speed limits
+//   counts too; both patches work alone and in either order).
+// - Route line: the same colors. The method that draws the routes copies the message's slow stretches into a list
+//   (mya.a); the list passes through the extension first, which adds the waits as stretches of Maps' own class.
 // - Notices on the route (cameras, traffic lights, stop signs): the kinds are counted, and Maps' own filter for them
 //   reports its answer; nothing changes.
 // - Baseline (PR #37): Google's normal time by default; with "lowest" chosen in the Settings row, the route's lowest
 //   time, scaled to the normal time still remaining. Nothing is injected for it: only Maps' names are read, from the
 //   route builder (the "Single vertex polyline in route builder." string: the trip's summary for one leg, the first
 //   leg's for more), and the extension reads the guided route's own summaries (nbm.ae), so routes with stops work too.
-// Required: one navigation state, route remaining-time method, guidance class, route builder, traffic message, notice
-// filter, guidance flag and navigation box time store; else the patch fails.
+// Required: one navigation state, route remaining-time method, guidance class, route builder, traffic message, route
+// line, notice filter, guidance flag and navigation box time store; else the patch fails.
 
 private const val TRAFFIC_DELAY = "Lapp/morphe/extension/mapsautomotive/patches/TrafficDelay;"
 private const val REMAINING_TEXT = "combinedSecondsRemaining"
@@ -59,9 +62,9 @@ private val delayLogger = Logger.getLogger("app.morphe.patches.mapsautomotive.Tr
 @Suppress("unused")
 val trafficDelayPatch = bytecodePatch(
     name = "Traffic delay and trip bar",
-    description = "While navigating, shows \"(+N min)\" after the travel time when traffic makes the rest of the route " +
-        "slower than usual, and a trip progress bar beside the map with the slow stretches. Off by default: a Traffic delay " +
-        "and trip bar row in Settings, where (+N min) can also count from Google's fastest time. Tested on a Dolphin and a Seal.",
+    description = "While navigating, shows \"(+N min)\" after the travel time when traffic adds to it, and a trip progress bar beside " +
+        "the map. Slow stretches and long waits are orange or red on the bar and on the route line. Off by default: turn each " +
+        "part on in the Traffic delay and trip bar row in Settings. Tested on a Dolphin and a Seal.",
     default = true,
 ) {
     compatibleWith(compatibility)
@@ -70,6 +73,7 @@ val trafficDelayPatch = bytecodePatch(
     execute {
         requireExtensionMethod(TRAFFIC_DELAY, "onGuidance", listOf("Ljava/lang/Object;"), "V")
         requireExtensionMethod(TRAFFIC_DELAY, "guidance", listOf("Z"), "V")
+        requireExtensionMethod(TRAFFIC_DELAY, "lineStretches", listOf("Ljava/lang/Object;", "Ljava/util/Collection;"), "Ljava/util/Collection;")
         requireExtensionMethod(TRAFFIC_DELAY, "noticeCheck", listOf("Ljava/lang/Object;"), "V")
         requireExtensionMethod(TRAFFIC_DELAY, "noticeChecked", listOf("Z"), "V")
         requireExtensionMethod(TRAFFIC_DELAY, "withNavDelaySpanned", listOf("Ljava/lang/CharSequence;"), "Ljava/lang/CharSequence;")
@@ -83,7 +87,9 @@ val trafficDelayPatch = bytecodePatch(
         val route = hookNavigationState()
         setStringResult("routeSummaryNames", routeSummaryNames(route))
         val notices = noticeFilter(route)
-        setStringResult("trafficNames", trafficNames(route) + " " + notices.names)
+        val slow = slowStretches(route)
+        setStringResult("trafficNames", "${slow.names} ${notices.names} ${slow.makerNames}")
+        hookRouteLine(slow)
         countHiddenNotices(notices.filter)
         hookGuidanceFlag(speedLimitSourceType(), "$TRAFFIC_DELAY->guidance(Z)V")
         hookNavigationBox()
@@ -282,11 +288,13 @@ private fun enumGetter(classDef: ClassDef, constants: List<String>): Method? {
     }
 }
 
-// Maps' names 0-6 for TrafficDelay.trafficNames. The slow stretches the route line is colored with (26.10.120003.E):
+private class SlowStretches(val message: FieldReference, val list: FieldReference, val names: String, val makerNames: String)
+
+// Maps' names 0-6, 10 and 11 for TrafficDelay.trafficNames. The slow stretches the route line is colored with (26.10.120003.E):
 //   route.p (the live traffic message).i (holder).b (list) of stretches {b presence, c style, d start, e length}.
 //   The style is the field read right before the style enum's number-to-constant method, everywhere. The message's own
 //   schema method lists the field names in field order; the drawing code adds start and length in a row.
-private fun BytecodePatchContext.trafficNames(route: ClassDef): String {
+private fun BytecodePatchContext.slowStretches(route: ClassDef): SlowStretches {
     fun fail(what: String): Nothing = throw PatchException("Trip bar: $what")
     val getters = mutableListOf<Method>()
     classDefForEach { classDef -> enumGetter(classDef, listOf("SLOWER_TRAFFIC", "TRAFFIC_JAM"))?.let { getters += it } }
@@ -316,6 +324,10 @@ private fun BytecodePatchContext.trafficNames(route: ClassDef): String {
         fail("unexpected fields in ${stretch.type}: $order of $ints, style ${style.name}")
     }
     val (start, length) = order[2] to order[3]
+    // The extension makes stretches of its own: a constructor, and bits 2 and 4 of the presence field for start and length
+    // where Maps sets them (so 1 for the style, the field before them).
+    if (stretch.methods.none { it.name == "<init>" && it.parameterTypes.isEmpty() }) fail("no empty constructor in ${stretch.type}")
+    val bits = mutableSetOf<Pair<String, Int>>()
 
     var sums = 0
     val holders = mutableListOf<ClassDef>()
@@ -328,6 +340,13 @@ private fun BytecodePatchContext.trafficNames(route: ClassDef): String {
                 if (ins.opcode == Opcode.CONST_CLASS && classDef.type != stretch.type &&
                     ((ins as ReferenceInstruction).reference as TypeReference).type == stretch.type
                 ) holds = true
+                if (ins.opcode == Opcode.IPUT && i >= 2 && code[i - 1].opcode == Opcode.IPUT && code[i - 2].opcode == Opcode.OR_INT_LIT8) {
+                    val value = fieldOf(ins)
+                    val presence = fieldOf(code[i - 1])
+                    if (value?.definingClass == stretch.type && presence?.definingClass == stretch.type && presence.name == order[0]) {
+                        bits += value.name to (code[i - 2] as NarrowLiteralInstruction).narrowLiteral
+                    }
+                }
                 if (ins.opcode != Opcode.ADD_INT_2ADDR || i < 2) return@forEachIndexed
                 val first = fieldOf(code[i - 2])
                 val second = fieldOf(code[i - 1])
@@ -337,6 +356,7 @@ private fun BytecodePatchContext.trafficNames(route: ClassDef): String {
         if (holds) holders += classDef
     }
     if (sums == 0) fail("nothing adds ${stretch.type}.$start and .$length")
+    if (bits != setOf(start to 2, length to 4)) fail("unexpected presence bits in ${stretch.type}: $bits")
     val holder = holders.singleOrNull() ?: fail("expected one holder of ${stretch.type}, found ${holders.map { it.type }}")
     val list = instanceFields(holder).singleOrNull() ?: fail("expected one field in ${holder.type}")
     val messages = instanceFields(route).mapNotNull { field ->
@@ -346,7 +366,45 @@ private fun BytecodePatchContext.trafficNames(route: ClassDef): String {
     val (message, holderField) = messages.singleOrNull() ?: fail("expected one traffic message in ${route.type}, found $messages")
     val names = listOf(message, holderField, list.name, style.name, start, length, javaName(getter.definingClass) + "#" + getter.name).joinToString(" ")
     delayLogger.info("Trip bar: slow stretches ${stretch.type} in ${holder.type}, names $names ($sums reads of start + length)")
-    return names
+    return SlowStretches(instanceFields(route).single { it.name == message }, list, names, "${javaName(stretch.type)} ${order[0]}")
+}
+
+// Maps' route line: the one method that reads the route's traffic message and copies its slow stretches with a static
+// (Collection) -> list call right after reading them (26.10.120003.E: mya.a, for each route on the map with live traffic
+// for driving, alternatives too). The copied list first goes through TrafficDelay.lineStretches with the route.
+private fun BytecodePatchContext.hookRouteLine(slow: SlowStretches) {
+    class Site(val method: Method, val copy: Int, val route: Int, val list: Int)
+    fun fail(what: String): Nothing = throw PatchException("Route line: $what")
+    val sites = mutableListOf<Site>()
+    classDefForEach { classDef ->
+        if (classDef.type.startsWith("Lapp/morphe/")) return@classDefForEach
+        classDef.methods.forEach { method ->
+            val code = method.implementation?.instructions?.toList() ?: return@forEach
+            for (i in 1 until code.size) {
+                if (code[i - 1].opcode != Opcode.IGET_OBJECT || fieldOf(code[i - 1])?.isOf(slow.list) != true) continue
+                val copy = methodOf(code[i]) ?: continue
+                if (code[i].opcode != Opcode.INVOKE_STATIC || copy.parameterTypes.map { it.toString() } != listOf("Ljava/util/Collection;")) continue
+                val read = (i - 2 downTo 0).firstOrNull { code[it].opcode == Opcode.IGET_OBJECT && fieldOf(code[it])?.isOf(slow.message) == true } ?: continue
+                val routeRegister = (code[read] as TwoRegisterInstruction).registerB
+                val listRegister = (code[i - 1] as TwoRegisterInstruction).registerA
+                // The route must still be in its register at the copy: nothing in between may write it.
+                if ((read until i).any { at -> code[at].opcode.setsRegister() && (code[at] as? OneRegisterInstruction)?.registerA in
+                        routeRegister - (if (code[at].opcode.setsWideRegister()) 1 else 0)..routeRegister }) fail("the route's register is written in $method")
+                if (i in jumpTargets(method, code)) fail("a jump reaches the copy in $method")
+                sites += Site(method, i, routeRegister, listRegister)
+            }
+        }
+    }
+    val site = sites.singleOrNull() ?: fail("expected one copy of the slow stretches, found ${sites.map { it.method }}")
+    if (site.route > 15 || site.list > 15) fail("registers v${site.route} and v${site.list} in ${site.method}")
+    mutableMethodOf(site.method).addInstructions(
+        site.copy,
+        """
+            invoke-static { v${site.route}, v${site.list} }, $TRAFFIC_DELAY->lineStretches(Ljava/lang/Object;Ljava/util/Collection;)Ljava/util/Collection;
+            move-result-object v${site.list}
+        """,
+    )
+    delayLogger.info("Route line: slow stretches copied in ${site.method.definingClass}->${site.method.name} at ${site.copy} (route v${site.route}, list v${site.list})")
 }
 
 private class NoticeFilter(val filter: Method, val names: String)

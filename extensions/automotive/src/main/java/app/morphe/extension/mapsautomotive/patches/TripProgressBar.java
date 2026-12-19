@@ -26,10 +26,9 @@ import java.util.List;
 /**
  * A trip progress bar at the edge of Maps' screen while navigating, on the side away from Maps' cards (the map
  * buttons' side; DriverSide; the right before Maps chose a side): the route from the start (bottom) to the
- * destination (top), the part already driven grey, a dot where the car is, and the rest in the traffic colors of Maps'
- * own route line: the slow stretches Google sends with the route ({@link RouteTraffic}), orange for slower traffic, red
- * for a jam, blue elsewhere. Comparing times here instead colored places that are always slow, such as junctions: the
- * normal time is known per route step only. Delayed stretches with short normal gaps
+ * destination (top), the part already driven grey, a dot where the car is, and the rest in the colors of the route line
+ * ({@link RouteTraffic}): the slow stretches Google sends with the route and the places where its times have the car
+ * waiting, orange for slower traffic, red for a jam, blue elsewhere. Delayed stretches with short normal gaps
  * between them are merged and labeled with their summed extra time; the labels share out the nav box's +N exactly
  * (every remaining stretch's extra time goes to its nearest delayed stretch, whole minutes by largest remainder), and
  * stretches with 0 minutes or overlapping labels merge.
@@ -79,7 +78,7 @@ final class TripProgressBar extends View {
     /** The last point arrays read and their points (update only): read again when Maps gives a table a new array. */
     private static Object liveArray, normalArray;
     private static List<double[]> livePoints, normalPoints;
-    // Reflection on the tables' classes, resolved once per class (update only).
+    // Reflection on the tables' classes, resolved once per class (update and tablePoints).
     private static Class<?> tableType, pointType, durationType;
     private static List<Field> arrayFields = new ArrayList<>();
     private static Field metersField, timeField;
@@ -94,7 +93,7 @@ final class TripProgressBar extends View {
         double offset;
         /** The share of the normal time the (+N) counts from: 1, or the route's lowest / normal time. */
         double share;
-        /** Google's slow stretches as {from m, to m, 1 for a jam or 0}. */
+        /** The slow stretches of {@link RouteTraffic#stretches}. */
         int[][] slow;
     }
 
@@ -195,6 +194,11 @@ final class TripProgressBar extends View {
         }
     }
 
+    /** A remaining-time table's points as {meters, remaining seconds}, meters ascending. */
+    static synchronized List<double[]> tablePoints(Object table) throws Exception {
+        return points(pointArray(table));
+    }
+
     /** The table's array of points, null without one; the fields that can hold it are found once per class. */
     private static Object pointArray(Object table) throws Exception {
         if (table == null) return null;
@@ -250,6 +254,8 @@ final class TripProgressBar extends View {
 
     private static void show() {
         try {
+            // Switched off after the update that posted this.
+            if (!TrafficDelay.enabled(TrafficDelay.BAR)) return;
             Activity activity = SendToCarPush.mapsActivity();
             if (activity == null || activity.isFinishing()) return;
             View decor = activity.getWindow().peekDecorView();
@@ -295,11 +301,20 @@ final class TripProgressBar extends View {
     }
 
     private static void hideEnded() {
+        hide("guidance ended");
+    }
+
+    /** From TrafficDelay's settings dialog, main thread. Switched on again, the next guidance update shows the bar. */
+    static void hideSwitchedOff() {
+        hide("switched off");
+    }
+
+    private static void hide(String why) {
         main.removeCallbacks(hideIfStale);
         TripProgressBar v = view.get();
         if (v == null || v.getVisibility() != VISIBLE) return;
         v.setVisibility(GONE);
-        ReportLog.i(TAG, "hidden (guidance ended)");
+        ReportLog.i(TAG, "hidden (" + why + ")");
     }
 
     private static void hideIfStale() {
@@ -547,13 +562,14 @@ final class TripProgressBar extends View {
         }
     }
 
-    /** Google's slow stretches ahead for the log: how many, and where the first ones are on the route. */
+    /** The slow stretches ahead for the log: how many, and where the first ones are, with the seconds lost in a wait. */
     private static String slowAhead(Snapshot s) {
         StringBuilder first = new StringBuilder();
         int n = 0;
         for (int[] stretch : s.slow) {
             if (stretch[1] <= s.meters) continue;
-            if (n++ < 6) first.append(stretch[2] == 1 ? " jam " : " slower ").append(stretch[0]).append('-').append(stretch[1]).append(" m");
+            if (n++ < 6) first.append(stretch[2] == 1 ? " jam " : " slower ").append(stretch[0]).append('-').append(stretch[1]).append(" m")
+                    .append(stretch[3] > 0 ? " +" + stretch[3] + " s" : "");
         }
         return n + " slow stretches ahead" + (n > 0 ? " (" + first.substring(1) + (n > 6 ? " ..." : "") + ")" : "");
     }
