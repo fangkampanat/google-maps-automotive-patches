@@ -40,6 +40,7 @@ import java.util.logging.Logger
 // - Trip bar: colored from the slow stretches in the route's live traffic message and the waits the extension finds in
 //   the route's times (RouteTraffic). It hides when Maps' speed limit source leaves the route (the write Speed limits
 //   counts too; both patches work alone and in either order).
+//   The extension draws it in the gap of Maps' trip card or at the edge of the map; nothing is injected for its place.
 // - Route line: the same colors. The method that draws the routes copies the message's slow stretches into a list
 //   (mya.a); the list passes through the extension first, which adds the waits as stretches of Maps' own class.
 // - Notices on the route (cameras, traffic lights, stop signs): the kinds are counted, and Maps' own filter for them
@@ -62,9 +63,9 @@ private val delayLogger = Logger.getLogger("app.morphe.patches.mapsautomotive.Tr
 @Suppress("unused")
 val trafficDelayPatch = bytecodePatch(
     name = "Traffic delay and trip bar",
-    description = "While navigating, shows \"(+N min)\" after the travel time when traffic adds to it, and a trip progress bar beside " +
-        "the map. Slow stretches and long waits are orange or red on the bar and on the route line. Off by default: turn each " +
-        "part on in the Traffic delay and trip bar row in Settings. Tested on a Dolphin and a Seal.",
+    description = "While navigating, shows \"(+N min)\" after the travel time when traffic adds to it, and a trip progress bar in " +
+        "the trip box or beside the map. Slow stretches and long waits are orange or red on the bar and on the route " +
+        "line. Off by default: turn each part on in the Traffic delay and trip bar row in Settings. Tested on a Dolphin and a Seal.",
     default = true,
 ) {
     compatibleWith(compatibility)

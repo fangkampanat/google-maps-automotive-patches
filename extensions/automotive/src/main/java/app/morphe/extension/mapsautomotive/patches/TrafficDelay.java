@@ -29,6 +29,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -55,7 +57,7 @@ import app.morphe.extension.shared.Utils;
  * its own copy of the box unchanged.
  * <p>
  * The Settings row "Traffic delay and trip bar" has a switch for each {@link #PARTS part}, all off by default: the (+N),
- * the trip progress bar ({@link TripProgressBar}) and the waits colored on Maps' route line like on the bar ({@link
+ * the trip progress bar ({@link TripProgressBar}, in Maps' trip card or at the edge of the map) and the waits colored on Maps' route line like on the bar ({@link
  * #lineStretches}, {@link RouteTraffic}; they come and go when Maps next draws the line). The (+N) and the bar change at
  * once. Safe mode or the report screen's switch turns all of it off.
  */
@@ -71,6 +73,10 @@ public final class TrafficDelay {
     private static final String KEY_BASELINE = "baseline", NORMAL = "normal", LOWEST = "lowest";
     /** The owner's choice of these, read once; and the one the last update really used, null without a delay. */
     private static volatile String baselineChoice, baselineUsed;
+    /** Where the bar shows: "card" (a thin line in Maps' trip card, the default) or "edge" (of the map). */
+    private static final String KEY_PLACE = "bar_place", CARD = "card", EDGE = "edge";
+    /** The owner's choice of these, read once. */
+    private static volatile String placeChoice;
     private static volatile Lowest routeLowest;
     /** The parts the owner turned on, read once from the preferences (never changed in place). */
     private static volatile Set<String> on;
@@ -655,6 +661,30 @@ public final class TrafficDelay {
         ReportLog.i(TAG, "baseline -> " + value + " time");
     }
 
+    /** Whether the owner has the bar in Maps' trip card (the default) rather than at the edge of the map. */
+    static boolean barInCard() {
+        String value = placeChoice;
+        if (value == null) {
+            if (!Utils.isContextSet()) return true;
+            value = place(Utils.getContext());
+            placeChoice = value;
+            ReportLog.i(TAG, "bar place: " + value);
+        }
+        return CARD.equals(value);
+    }
+
+    private static String place(Context context) {
+        return EDGE.equals(prefs(context).getString(KEY_PLACE, CARD)) ? EDGE : CARD;
+    }
+
+    /** From the dialog, main thread. */
+    private static void setPlace(Context context, String value) {
+        prefs(context).edit().putString(KEY_PLACE, value).apply();
+        placeChoice = value;
+        ReportLog.i(TAG, "bar place -> " + value);
+        TripProgressBar.placeChanged();
+    }
+
     private static SharedPreferences prefs(Context context) {
         return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
@@ -721,9 +751,19 @@ public final class TrafficDelay {
         content.setPadding(M3.px(themed, 24), M3.px(themed, 8), M3.px(themed, 24), M3.px(themed, 8));
         ScrollView root = new ScrollView(themed);
         root.addView(content);
-        LinearLayout baselines = baselines(host, themed, colors, thai);
-        Runnable update = () -> baselines.setVisibility(chosen(host, DELAY) || chosen(host, BAR) ? View.VISIBLE : View.GONE);
-        for (String part : PARTS) content.addView(switchRow(host, themed, colors, part, thai, update));
+        View baselines = baselines(host, themed, colors, thai);
+        // The line in the trip card has no minutes to count.
+        Runnable counted = () -> baselines.setVisibility(chosen(host, DELAY) || chosen(host, BAR) && TripProgressBar.hasMinutes()
+                ? View.VISIBLE : View.GONE);
+        View places = places(host, themed, colors, thai, counted);
+        Runnable update = () -> {
+            places.setVisibility(chosen(host, BAR) ? View.VISIBLE : View.GONE);
+            counted.run();
+        };
+        for (String part : PARTS) {
+            content.addView(switchRow(host, themed, colors, part, thai, update));
+            if (part.equals(BAR)) content.addView(places);
+        }
         content.addView(baselines);
         update.run();
         builder.setView(root)
@@ -748,8 +788,8 @@ public final class TrafficDelay {
         switch (part) {
             case DELAY: return thai ? "เวลาที่รถติดข้างหน้าทำให้นานขึ้น" : "The time traffic ahead adds";
             case BAR:
-                return thai ? "ทั้งทริปที่ขอบแผนที่ ช่วงที่ช้าและจุดที่รอนานเป็นสีส้มหรือแดง"
-                        : "The whole trip at the edge of the map, slow stretches and long waits in orange or red";
+                return thai ? "ทั้งทริปในแถบเดียว ช่วงที่ช้าและจุดที่รอนานเป็นสีส้มหรือแดง"
+                        : "The whole trip in one bar, slow stretches and long waits in orange or red";
             default:
                 return thai ? "จุดที่รอนาน เช่นไฟแดง เป็นสีส้มหรือแดง ปิดแล้วยังเห็นสีรถติดของ Google"
                         : "Long waits, such as at traffic lights, in orange or red. Off, Google's own traffic colors stay";
@@ -789,27 +829,47 @@ public final class TrafficDelay {
         return row;
     }
 
-    // What the (+N) and the bar's minutes count from, as a segmented button; shown while one of the two is on.
-    private static LinearLayout baselines(Activity host, Context themed, M3.Colors colors, boolean thai) {
+    // Where the bar shows; shown while it is on.
+    private static View places(Activity host, Context themed, M3.Colors colors, boolean thai, Runnable changed) {
+        return choice(host, themed, colors, thai ? "ตำแหน่งแถบ" : "Where the bar shows", new String[]{CARD, EDGE},
+                thai ? new String[]{"เหนือปุ่ม", "ริมแผนที่"} : new String[]{"Above the buttons", "Map edge"},
+                thai ? new String[]{"เส้นบางในกรอบเวลาเดินทาง", "แถบใหญ่ที่ขอบแผนที่ บอกนาทีที่เพิ่มของแต่ละช่วงด้วย"}
+                        : new String[]{"A thin line in the travel time box", "A larger bar at the edge of the map, with the minutes each slow stretch adds"},
+                () -> place(host), value -> {
+                    setPlace(host, value);
+                    changed.run();
+                });
+    }
+
+    // What the (+N) and the minutes beside the bar at the edge count from; shown while one of the two is on.
+    private static View baselines(Activity host, Context themed, M3.Colors colors, boolean thai) {
+        return choice(host, themed, colors, thai ? "นับนาทีที่เพิ่มจาก" : "Count the added minutes from", new String[]{NORMAL, LOWEST},
+                thai ? new String[]{"เวลาปกติ", "เวลาที่เร็วที่สุด"} : new String[]{"Usual time", "Fastest time"},
+                thai ? new String[]{"เวลาปกติของ Google ซึ่งรวมรถติดประจำวันแล้ว", "เวลาที่เร็วที่สุดของ Google นับรถติดประจำวันด้วย"}
+                        : new String[]{"Google's usual time, which already has everyday traffic in it", "Google's fastest time, so everyday traffic counts too"},
+                () -> baseline(host), value -> setBaseline(host, value));
+    }
+
+    // One of [values] as a segmented button under [title], with a line about the chosen one.
+    private static View choice(Activity host, Context themed, M3.Colors colors, String title, String[] values, String[] names,
+                               String[] captions, Supplier<String> chosen, Consumer<String> choose) {
         LinearLayout section = new LinearLayout(themed);
         section.setOrientation(LinearLayout.VERTICAL);
-        TextView label = M3.label(themed, colors, thai ? "นับนาทีที่เพิ่มจาก" : "Count the added minutes from");
+        TextView label = M3.label(themed, colors, title);
         label.setPadding(0, M3.px(themed, 12), 0, M3.px(themed, 8));
         section.addView(label);
         LinearLayout row = new LinearLayout(themed);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        String[] values = {NORMAL, LOWEST};
         TextView[] segments = new TextView[values.length];
         TextView caption = M3.text(themed, 14, colors.onSurfaceVariant, false);
         caption.setLineSpacing(0, 1.2f);
         caption.setPadding(0, M3.px(themed, 4), 0, M3.px(themed, 8));
         Runnable update = () -> {
-            boolean lowest = LOWEST.equals(baseline(host));
+            String now = chosen.get();
             for (int i = 0; i < values.length; i++) {
-                M3.segment(segments[i], colors, values[i].equals(baseline(host)), i == 0, i == values.length - 1);
+                M3.segment(segments[i], colors, values[i].equals(now), i == 0, i == values.length - 1);
+                if (values[i].equals(now)) caption.setText(captions[i]);
             }
-            caption.setText(lowest ? thai ? "เวลาที่เร็วที่สุดของ Google นับรถติดประจำวันด้วย" : "Google's fastest time, so everyday traffic counts too"
-                    : thai ? "เวลาปกติของ Google ซึ่งรวมรถติดประจำวันแล้ว" : "Google's usual time, which already has everyday traffic in it");
         };
         for (int i = 0; i < values.length; i++) {
             String value = values[i];
@@ -817,10 +877,10 @@ public final class TrafficDelay {
             segment.setGravity(Gravity.CENTER);
             segment.setMinHeight(M3.px(themed, 48));
             segment.setPadding(M3.px(themed, 8), M3.px(themed, 4), M3.px(themed, 8), M3.px(themed, 4));
-            segment.setText(LOWEST.equals(value) ? thai ? "เวลาที่เร็วที่สุด" : "Fastest time" : thai ? "เวลาปกติ" : "Usual time");
+            segment.setText(names[i]);
             segment.setOnClickListener(view -> {
-                if (value.equals(baseline(host))) return;
-                setBaseline(host, value);
+                if (value.equals(chosen.get())) return;
+                choose.accept(value);
                 update.run();
                 ReportBuilder.saveSnapshot(host.getApplicationContext(), true);
             });

@@ -24,18 +24,23 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * A trip progress bar at the edge of Maps' screen while navigating, on the side away from Maps' cards (the map
- * buttons' side; DriverSide; the right before Maps chose a side): the route from the start (bottom) to the
- * destination (top), the part already driven grey, a dot where the car is, and the rest in the colors of the route line
- * ({@link RouteTraffic}): the slow stretches Google sends with the route and the places where its times have the car
- * waiting, orange for slower traffic, red for a jam, blue elsewhere. Delayed stretches with short normal gaps
- * between them are merged and labeled with their summed extra time; the labels share out the nav box's +N exactly
- * (every remaining stretch's extra time goes to its nearest delayed stretch, whole minutes by largest remainder), and
- * stretches with 0 minutes or overlapping labels merge.
+ * The trip progress bar while navigating: the route from the start to the destination, the part already driven grey, a
+ * dot where the car is, and the rest in the colors of the route line ({@link RouteTraffic}): the slow stretches Google
+ * sends with the route and the places where its times have the car waiting, orange for slower traffic, red for a jam,
+ * blue elsewhere. The owner chooses its place ({@link TrafficDelay#barInCard}): a thin line in Maps' trip card ({@link
+ * TripCardBar}, the default), or this view at the edge of Maps' screen. A card without room for the line for {@link
+ * #NO_ROOM_MS} gets the bar at the edge until it has room or the bar hides. Without a card on the screen (the search
+ * page, a menu) the line waits for it.
+ * <p>
+ * At the edge: on the side away from Maps' cards (the map buttons' side; DriverSide; the right before Maps chose a
+ * side), the start at the bottom. Delayed stretches with short normal gaps between them are merged and labeled with
+ * their summed extra time; the labels share out the nav box's +N exactly (every remaining stretch's extra time goes to
+ * its nearest delayed stretch, whole minutes by largest remainder), and stretches with 0 minutes or overlapping labels
+ * merge.
  * <p>
  * Data: the route's live remaining-time table (a point every few tens of meters, Google's live update) and its
  * normal table (a point per step), the same ones {@link TrafficDelay} uses, read again only when Maps replaces a
- * table. Fed from TrafficDelay.onGuidance at most every 2 s; drawn as a non-touchable view under Maps' cards
+ * table. Fed from TrafficDelay.onGuidance at most every 2 s; at the edge drawn as a non-touchable view under Maps' cards
  * ({@link MapLayer}), so the search page and the cards cover it, or on top of the decor when Maps has no such layer;
  * Maps' own views and touches are not changed. Hidden as soon as Maps says guidance is over ({@link #guidance}), or when
  * no guidance update arrived for {@link #STALE_MS}.
@@ -54,7 +59,10 @@ final class TripProgressBar extends View {
      * apart, where rounding alone looks like a delay.
      */
     private static final double COMPARE_S = 20;
-    private static final int BLUE = 0xFF4285F4, GREY = 0xFF9AA0A6, ORANGE = TrafficDelay.ORANGE, RED = TrafficDelay.RED;
+    static final int BLUE = 0xFF4285F4;
+    private static final int GREY = 0xFF9AA0A6, ORANGE = TrafficDelay.ORANGE, RED = TrafficDelay.RED;
+    /** How long the trip card must be without room before the bar shows at the edge: Maps builds the card in steps. */
+    private static final long NO_ROOM_MS = 4_000;
 
     private static final Handler main = new Handler(Looper.getMainLooper());
     /** Weak: the bar holds its activity. */
@@ -72,8 +80,13 @@ final class TripProgressBar extends View {
     private static final Runnable hideIfStale = TripProgressBar::hideIfStale;
     /** The bar's side: left when Maps' cards are on the right. Set on the main thread when shown. */
     private static volatile boolean onLeft;
-    /** Where the bar went last: "below_cards" or "on_top"; null before it was shown. */
+    /** Where the bar at the edge went last: "below_cards" or "on_top"; null before it was shown. */
     private static volatile String layer;
+    /** What {@link TripCardBar#show} said last, null while the bar is set to the edge; and since when it had no room. */
+    private static volatile String card;
+    private static long noRoomSince;
+    /** The card had no room: the bar is at the edge instead, also while the card is covered. */
+    private static volatile boolean fellBack;
     private static volatile boolean drawFailedLogged;
     /** The last point arrays read and their points (update only): read again when Maps gives a table a new array. */
     private static Object liveArray, normalArray;
@@ -85,7 +98,7 @@ final class TripProgressBar extends View {
     private static Method secondsGetter;
 
     /** One route state: points (meters ascending) of remaining seconds, live and normal, and where the car is. */
-    private static final class Snapshot {
+    static final class Snapshot {
         int[] liveM, normalM;
         double[] liveS, normalS;
         double meters, total;
@@ -95,6 +108,51 @@ final class TripProgressBar extends View {
         double share;
         /** The slow stretches of {@link RouteTraffic#stretches}. */
         int[][] slow;
+
+        /** The share of the whole trip already driven, 0 to 1. */
+        double driven() {
+            return Math.max(0, Math.min(1, (offset + meters) / (offset + total)));
+        }
+
+        /**
+         * The colors of the whole trip (the meters driven on earlier routes, then the current route) in equal cells,
+         * cell 0 at the destination; and, when [extra] is given, the seconds each cell ahead takes longer than what the
+         * (+N) counts from.
+         */
+        void fill(int[] color, double[] extra) {
+            int cells = color.length;
+            double tripTotal = offset + total, tripMeters = offset + meters;
+            for (int r = 0; r < cells; r++) {
+                // Cell r covers trip meters [m0, m1].
+                double m1 = tripTotal * (cells - r) / cells, m0 = tripTotal * (cells - r - 1) / cells;
+                if (m1 <= tripMeters) {
+                    color[r] = GREY;
+                    continue;
+                }
+                // In the current route's meters from here on.
+                m0 = Math.max(m0, tripMeters) - offset;
+                m1 -= offset;
+                int traffic = traffic(slow, m0, m1);
+                color[r] = traffic == 2 ? RED : traffic == 1 ? ORANGE : BLUE;
+                if (extra == null) continue;
+                double dist = m1 - m0;
+                double usual = at(normalM, normalS, m0) - at(normalM, normalS, m1);
+                double ratio = 1;
+                if (usual > 0) {
+                    // The cell, widened to COMPARE_S of normal time within the rest of the route.
+                    double wider = Math.max(0, dist * (COMPARE_S / usual - 1) / 2);
+                    double from = Math.max(meters, m0 - wider), to = Math.min(total, m1 + wider);
+                    double usualThere = at(normalM, normalS, from) - at(normalM, normalS, to);
+                    if (usualThere > 0) ratio = (at(liveM, liveS, from) - at(liveM, liveS, to)) / usualThere;
+                }
+                extra[r] = Math.max(0, usual * (ratio - share));
+            }
+        }
+    }
+
+    /** The last update's route for {@link TripCardBar}, null before one. */
+    static Snapshot latest() {
+        return latest;
     }
 
     /** The traffic on [m0, m1] m of the route: 0 free, 1 slower somewhere in it, 2 a jam somewhere in it. */
@@ -260,6 +318,12 @@ final class TripProgressBar extends View {
             if (activity == null || activity.isFinishing()) return;
             View decor = activity.getWindow().peekDecorView();
             if (!(decor instanceof ViewGroup)) return;
+            main.removeCallbacks(hideIfStale);
+            main.postDelayed(hideIfStale, STALE_MS);
+            if (inCard(activity)) {
+                hideEdge();
+                return;
+            }
             TripProgressBar v = view.get();
             boolean created = v == null || v.getContext() != activity;
             if (created) {
@@ -287,11 +351,44 @@ final class TripProgressBar extends View {
             }
             v.setVisibility(VISIBLE);
             v.invalidate();
-            main.removeCallbacks(hideIfStale);
-            main.postDelayed(hideIfStale, STALE_MS);
         } catch (Throwable t) {
             ReportLog.w(TAG, "show failed: " + t);
         }
+    }
+
+    /** Whether the bar belongs in the trip card now (there, or waiting for the card), rather than at the edge. */
+    private static boolean inCard(Activity activity) {
+        if (!TrafficDelay.barInCard()) {
+            TripCardBar.remove();
+            card = null;
+            return false;
+        }
+        String now;
+        try {
+            now = TripCardBar.show(activity);
+        } catch (Throwable t) {
+            now = TripCardBar.NO_ROOM;
+            ReportLog.w(TAG, "trip card failed: " + t);
+        }
+        if (!now.equals(card)) {
+            card = now;
+            ReportLog.i(TAG, "trip card: " + now + (TripCardBar.gapDp == TripCardBar.NO_GAP ? "" : ", gap " + TripCardBar.gapDp + " dp"));
+        }
+        if (now.equals(TripCardBar.SHOWN)) fellBack = false;
+        else if (now.equals(TripCardBar.NO_ID)) fellBack = true;
+        if (!now.equals(TripCardBar.NO_ROOM)) {
+            noRoomSince = 0;
+            return !fellBack;
+        }
+        long time = SystemClock.elapsedRealtime();
+        if (noRoomSince == 0) noRoomSince = time;
+        fellBack |= time - noRoomSince >= NO_ROOM_MS;
+        return !fellBack;
+    }
+
+    /** From TrafficDelay's settings dialog, main thread: moves a bar that shows to the place chosen now. */
+    static void placeChanged() {
+        if (hide("place changed")) show();
     }
 
     /** From MapChip after the pill moved, main thread: draws the bar again so it keeps clear of the pill. */
@@ -309,23 +406,37 @@ final class TripProgressBar extends View {
         hide("switched off");
     }
 
-    private static void hide(String why) {
+    /** Takes the bar off the card and the edge; whether it was on one of them. */
+    private static boolean hide(String why) {
         main.removeCallbacks(hideIfStale);
+        noRoomSince = 0;
+        fellBack = false;
+        boolean hidden = TripCardBar.remove() | hideEdge();
+        if (hidden) ReportLog.i(TAG, "hidden (" + why + ")");
+        return hidden;
+    }
+
+    private static boolean hideEdge() {
+        if (!edgeShows()) return false;
         TripProgressBar v = view.get();
-        if (v == null || v.getVisibility() != VISIBLE) return;
-        v.setVisibility(GONE);
-        ReportLog.i(TAG, "hidden (" + why + ")");
+        if (v != null) v.setVisibility(GONE);
+        return true;
+    }
+
+    /** Whether the bar shows at the edge, also under a page that covers it. */
+    static boolean edgeShows() {
+        TripProgressBar v = view.get();
+        return v != null && v.getVisibility() == VISIBLE;
+    }
+
+    /** Whether the bar shows its minutes: at the edge, chosen or because the trip card has no room. */
+    static boolean hasMinutes() {
+        return fellBack || !TrafficDelay.barInCard();
     }
 
     private static void hideIfStale() {
-        TripProgressBar v = view.get();
-        if (v == null) return;
-        if (SystemClock.elapsedRealtime() - latestAt >= STALE_MS) {
-            v.setVisibility(GONE);
-            ReportLog.i(TAG, "hidden (no navigation update)");
-        } else {
-            main.postDelayed(hideIfStale, STALE_MS);
-        }
+        if (SystemClock.elapsedRealtime() - latestAt >= STALE_MS) hide("no navigation update");
+        else main.postDelayed(hideIfStale, STALE_MS);
     }
 
     /** Remaining seconds at [m], linear between the points. */
@@ -414,33 +525,7 @@ final class TripProgressBar extends View {
 
         int[] color = new int[rows];
         double[] extra = new double[rows];
-        // The whole trip: the meters driven on earlier routes (offset), then the current route.
-        double tripTotal = s.offset + s.total, tripMeters = s.offset + s.meters;
-        for (int r = 0; r < rows; r++) {
-            // Row r covers trip meters [m0, m1]; row 0 is the destination end.
-            double m1 = tripTotal * (rows - r) / rows, m0 = tripTotal * (rows - r - 1) / rows;
-            if (m1 <= tripMeters) {
-                color[r] = GREY;
-                continue;
-            }
-            // In the current route's meters from here on.
-            m0 = Math.max(m0, tripMeters) - s.offset;
-            m1 -= s.offset;
-            int traffic = traffic(s.slow, m0, m1);
-            color[r] = traffic == 2 ? RED : traffic == 1 ? ORANGE : BLUE;
-            double dist = m1 - m0;
-            // The extra time against what the (+N) counts from.
-            double usual = at(s.normalM, s.normalS, m0) - at(s.normalM, s.normalS, m1);
-            double ratio = 1;
-            if (usual > 0) {
-                // The row, widened to COMPARE_S of normal time within the rest of the route.
-                double wider = Math.max(0, dist * (COMPARE_S / usual - 1) / 2);
-                double from = Math.max(s.meters, m0 - wider), to = Math.min(s.total, m1 + wider);
-                double usualThere = at(s.normalM, s.normalS, from) - at(s.normalM, s.normalS, to);
-                if (usualThere > 0) ratio = (at(s.liveM, s.liveS, from) - at(s.liveM, s.liveS, to)) / usualThere;
-            }
-            extra[r] = Math.max(0, usual * (ratio - s.share));
-        }
+        s.fill(color, extra);
         android.graphics.Path clip = new android.graphics.Path();
         rect.set(barX, top, barX + barW, top + rows);
         clip.addRoundRect(rect, barW / 2, barW / 2, android.graphics.Path.Direction.CW);
@@ -546,20 +631,24 @@ final class TripProgressBar extends View {
         }
 
         // The car.
-        float carY = top + (float) (rows * (1 - tripMeters / tripTotal));
+        float carY = top + (float) (rows * (1 - s.driven()));
         paint.setColor(Color.WHITE);
         canvas.drawCircle(barX + barW / 2, carY, 10 * dp, paint);
         paint.setColor(BLUE);
         canvas.drawCircle(barX + barW / 2, carY, 7 * dp, paint);
 
+        logRoute(s, color, "labels:" + (log.length() == 0 ? " none" : log));
+    }
+
+    /** The route as drawn, at most every {@link #LOG_MS}. */
+    static void logRoute(Snapshot s, int[] color, String how) {
         long now = SystemClock.elapsedRealtime();
-        if (now - loggedAt >= LOG_MS) {
-            loggedAt = now;
-            ReportLog.i(TAG, "route " + Math.round(s.total) + " m, at " + Math.round(s.meters) + " m, driven before "
-                    + Math.round(s.offset) + " m, live points "
-                    + s.liveM.length + ", normal points " + s.normalM.length + ", "
-                    + slowAhead(s) + ", slow " + Math.round(100.0 * slow(color) / rows) + "% of the bar, labels:" + (log.length() == 0 ? " none" : log));
-        }
+        if (now - loggedAt < LOG_MS) return;
+        loggedAt = now;
+        ReportLog.i(TAG, "route " + Math.round(s.total) + " m, at " + Math.round(s.meters) + " m, driven before "
+                + Math.round(s.offset) + " m, live points "
+                + s.liveM.length + ", normal points " + s.normalM.length + ", "
+                + slowAhead(s) + ", slow " + Math.round(100.0 * slow(color) / color.length) + "% of the bar, " + how);
     }
 
     /** The slow stretches ahead for the log: how many, and where the first ones are, with the seconds lost in a wait. */
@@ -586,14 +675,19 @@ final class TripProgressBar extends View {
         Snapshot s = latest;
         TripProgressBar v = view.get();
         long at = latestAt;
+        boolean edge = edgeShows(), inCard = !edge && TripCardBar.placed();
         return new JSONObject()
-                .put("shown", v != null && v.getVisibility() == VISIBLE)
+                .put("shown", edge || inCard)
+                .put("place", TrafficDelay.barInCard() ? "card" : "edge")
+                .put("shown_at", inCard ? "card" : edge ? "edge" : JSONObject.NULL)
+                .put("card", card != null ? card : JSONObject.NULL)
+                .put("card_gap_dp", TripCardBar.gapDp != TripCardBar.NO_GAP ? TripCardBar.gapDp : JSONObject.NULL)
                 .put("side", v == null ? JSONObject.NULL : onLeft ? "left" : "right")
                 .put("layer", layer != null ? layer : JSONObject.NULL)
                 .put("update_age_s", at > 0 ? (SystemClock.elapsedRealtime() - at) / 1000 : JSONObject.NULL)
                 .put("live_points", s == null ? JSONObject.NULL : s.liveM.length)
                 .put("normal_points", s == null ? JSONObject.NULL : s.normalM.length)
                 .put("slow_stretches", s == null ? JSONObject.NULL : s.slow.length)
-                .put("draw_failed", drawFailedLogged);
+                .put("draw_failed", drawFailedLogged || TripCardBar.drawFailed());
     }
 }
