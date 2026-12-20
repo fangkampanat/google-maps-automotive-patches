@@ -34,6 +34,7 @@ final class TripCardBar extends Drawable {
     private static final String ROW = "guided_navigation_action_bar", CLOSE = "status_panel_close_button", CARD = "status_card_view";
     /** Where {@link #show} left the line. */
     static final String SHOWN = "shown", NO_CARD = "no_card", NO_ROOM = "no_room", NO_ID = "no_id";
+    private static final int DOT_EDGE = 0xFF80868B;
     private static final float LINE_DP = 5, DOT_DP = 10, MIN_GAP_DP = 7, MIN_LENGTH_DP = 100;
 
     /** Maps' ids, -1 before the lookup, 0 when Maps has no such id. */
@@ -227,10 +228,13 @@ final class TripCardBar extends Drawable {
             }
             canvas.restore();
             float car = (float) (length * s.driven()), x = rtl ? to - car : from + car;
-            paint.setColor(Color.WHITE);
+            // A thin grey edge: by day the card is white like the dot's ring.
+            paint.setColor(DOT_EDGE);
             canvas.drawCircle(x, middle, DOT_DP / 2 * dp, paint);
+            paint.setColor(Color.WHITE);
+            canvas.drawCircle(x, middle, DOT_DP / 2 * dp - 0.75f * dp, paint);
             paint.setColor(TripProgressBar.BLUE);
-            canvas.drawCircle(x, middle, DOT_DP / 2 * dp - 1.5f * dp, paint);
+            canvas.drawCircle(x, middle, DOT_DP / 2 * dp - 2 * dp, paint);
             TripProgressBar.logRoute(s, color, "in the trip card");
         } catch (Throwable t) {
             if (!drawFailedLogged) {

@@ -480,13 +480,13 @@ public final class TrafficDelay {
         return live >= 60 ? up : 0;
     }
 
-    /** Why the suffix is what it is, for the log. */
+    /** Why the suffix is what it is, for the log; without the seconds, which change at every update. */
     private static String why(boolean trafficColor) {
         long live = liveDelaySeconds;
         if (live < 0) return "no delay known";
         long age = System.currentTimeMillis() - liveAt;
         if (age > FRESH_MS) return "delay is stale";
-        return "delay " + live + " s, " + (trafficColor ? "traffic color" : "green or no color");
+        return trafficColor ? "traffic color" : "green or no color";
     }
 
     /**
@@ -521,11 +521,12 @@ public final class TrafficDelay {
             String extra = cluster ? "" : suffix(trafficColor);
             String decision = (cluster ? "cluster box" : "nav box") + " -> '" + extra + "' (" + why(trafficColor) + ")"
                     + (cluster || enabled(DELAY) ? "" : ", for the bar only");
-            // One "last logged" per box: the main screen's and the cluster's boxes redraw in turn.
+            // Only when the text or its reason changes. One "last logged" per box: the main screen's and the cluster's
+            // boxes redraw in turn.
             if (cluster ? !decision.equals(loggedCluster) : !decision.equals(loggedNav)) {
                 if (cluster) loggedCluster = decision;
                 else loggedNav = decision;
-                ReportLog.i(TAG, decision);
+                ReportLog.i(TAG, decision + (liveDelaySeconds < 0 ? "" : ", delay " + liveDelaySeconds + " s"));
             }
             if (!cluster) shownMinutes = extra.isEmpty() ? 0 : minutes(trafficColor);
             if (cluster || extra.isEmpty() || !enabled(DELAY)) return travelTime;
@@ -916,7 +917,7 @@ public final class TrafficDelay {
     static JSONObject report(Context context) throws JSONException {
         long live = liveDelaySeconds, at = liveAt;
         return new JSONObject()
-                .put("chosen", chosen(context))
+                .put("chosen", !chosen(context).isEmpty())
                 .put("baseline", baseline(context))
                 .put("baseline_used", baselineUsed == null ? JSONObject.NULL : baselineUsed)
                 .put("on", SafeMode.on(context, SafeMode.TRAFFIC_DELAY) && !chosen(context).isEmpty())
