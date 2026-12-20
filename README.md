@@ -24,7 +24,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [MicroG-RE 
 ### BYD battery (EV)
 
 - Battery on arrival from the car's own reading (read-only), with BYD's energy table adjusted to your car from guided routes.
-- On cars with BYD's energy table, **Range by speed** estimates the distance to 0% at 80, 90, 100, 110 and 120 km/h. An asterisk marks estimates from BYD's model when there's too little trip data at that speed.
+- On cars with BYD's energy table, **Range by speed** estimates how far you can go at 80, 90, 100, 110 and 120 km/h before the battery is down to the level you choose. An asterisk marks estimates from BYD's model when there's too little trip data at that speed.
 - **Battery icon**: The battery on arrival and at chargers shows as a number inside a battery, colored by level, and the map shows the car's speed and battery.
 - Choose the battery to arrive with at charging stops, choose whether Maps adds charging stops, and see the battery health.
 - Charging times from your car's own fast-charging power: learned from DC charges with Maps open, or picked in the battery dialog.
@@ -102,7 +102,7 @@ Reports leave out your location, e-mail, VIN and push tokens, and are deleted af
 ## Patches list
 
 <!-- PATCHES_START -->
-[v0.2.4-dev.7](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.2.4-dev.7) · 22 patches
+[v0.2.4](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.2.4) · 22 patches
 
 Eligible versions: Any version.
 
