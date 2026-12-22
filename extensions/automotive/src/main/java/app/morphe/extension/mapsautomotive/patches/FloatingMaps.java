@@ -420,7 +420,9 @@ public final class FloatingMaps {
                             : screenInFront(overHome);
                     if (away != null) {
                         hideWindow(away);
-                    } else if (!dismissed) {
+                    } else if (seen && !dismissed) {
+                        // Not while a missed guidance waits to be confirmed: on arrival the window would open for those
+                        // 2 s only. A window already on screen stays.
                         showWindow();
                     }
                     // This look read the gear: the next reading in WINDOW_GEAR_MS while the window shows.
