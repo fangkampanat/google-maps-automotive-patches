@@ -69,7 +69,8 @@ import java.util.function.IntConsumer;
  * <ul>
  * <li>The card is started once per guidance while a Maps screen is in front with the input focus. Starting an activity
  * on another display can move the input focus there; if Maps loses it, Maps' task is moved to the front again, so no
- * other app is left without the focus. A start the system drops is tried again on a new display, later each time.</li>
+ * other app is left without the focus. Not in R or once another screen (BYD's camera) came up over Maps: the move would
+ * cover it. A start the system drops is tried again on a new display, later each time.</li>
  * <li>The display has no surface until the window shows. The system stops the card while its display is off, so it
  * draws nothing in the background.</li>
  * <li>Guidance: Maps' own navigation notification, ongoing and with an action (its exit button). Maps posts the same
@@ -141,6 +142,8 @@ public final class FloatingMaps {
     private static String homePackage;
     /** Maps' screens that are started (visible), the card excepted. */
     private static final Set<Activity> inFront = Collections.newSetFromMap(new WeakHashMap<>());
+    /** Maps' screens between onPause and onResume, the card excepted. */
+    private static final Set<Activity> paused = Collections.newSetFromMap(new WeakHashMap<>());
     private static WeakReference<Activity> card;
     /** The card's display; [retiring] is the previous one, released once its card is gone. */
     private static VirtualDisplay display, retiring;
@@ -272,10 +275,12 @@ public final class FloatingMaps {
                 return;
             }
             inFront.remove(activity);
+            paused.remove(activity);
         }
 
         @Override
         public void onActivityResumed(Activity activity) {
+            paused.remove(activity);
             // Back from a page that only paused Maps (the system's permission page can): a look at once.
             if (!isOurCard(activity) && inFront.contains(activity)) watch();
             // Back from PiP to full screen: the PiP view is undone (also re-checked shortly after).
@@ -283,6 +288,7 @@ public final class FloatingMaps {
         }
         @Override
         public void onActivityPaused(Activity activity) {
+            if (!isOurCard(activity)) paused.add(activity);
             // Entering PiP pauses Maps.
             if (usePip) schedulePipView(activity);
         }
@@ -1271,7 +1277,7 @@ public final class FloatingMaps {
             noCardLogged = false;
             ReportLog.i(TAG, "card started on display " + target.getDisplayId() + " (" + CARD_DPI + " dpi)");
             WeakReference<Activity> starter = new WeakReference<>(maps);
-            main.postDelayed(() -> keepFocus(starter.get()), FOCUS_CHECK_MS);
+            main.postDelayed(() -> keepFocus(starter, false, false), FOCUS_CHECK_MS);
         } catch (Throwable error) {
             startFailures++;
             droppedStarts++;
@@ -1309,12 +1315,30 @@ public final class FloatingMaps {
         }
     }
 
-    // After the card's start: if Maps lost the input focus to the card's display, Maps' task to the front again.
-    private static void keepFocus(Activity maps) {
+    // After the card's start: if Maps lost the input focus to the card's display, Maps' task to the front again. Never over
+    // a screen that came up over Maps meanwhile (BYD's camera opens by itself, often just as guidance starts): the move
+    // would cover it, and that screen has brought the focus back to the main display anyway. In R the camera is about to
+    // come up, so the move waits. [last]: the look right before the move, posted behind the messages already waiting:
+    // starting the card keeps this thread busy for up to a second, and Maps' pause may be among them.
+    private static void keepFocus(WeakReference<Activity> starter, boolean waited, boolean last) {
         try {
-            if (maps == null || maps.isDestroyed() || !inFront.contains(maps)) return;
+            Activity maps = starter.get();
+            if (maps == null || maps.isDestroyed()) return;
+            if (covered(inFront.contains(maps), paused.contains(maps), Build.VERSION.SDK_INT)) {
+                ReportLog.i(TAG, "Maps' task not moved to the front: another screen came up over Maps");
+                return;
+            }
             if (maps.hasWindowFocus()) {
                 ReportLog.i(TAG, "Maps kept the input focus");
+                return;
+            }
+            if (reversing()) {
+                if (!waited) ReportLog.i(TAG, "Maps' task not moved to the front yet: gear R");
+                main.postDelayed(() -> keepFocus(starter, true, false), FOCUS_CHECK_MS);
+                return;
+            }
+            if (!last) {
+                main.post(() -> keepFocus(starter, waited, true));
                 return;
             }
             ActivityManager activities = (ActivityManager) application.getSystemService(Context.ACTIVITY_SERVICE);
@@ -1326,6 +1350,15 @@ public final class FloatingMaps {
         } catch (Throwable error) {
             note("input focus not restored", error);
         }
+    }
+
+    /**
+     * Another screen is over Maps' screen: it is stopped, or paused from Android 10 on, where the card's start on its own
+     * display does not pause it. On Android 9 only one activity is resumed at a time, so there the card's start may pause
+     * Maps itself and a pause says nothing. Plain Java.
+     */
+    static boolean covered(boolean started, boolean paused, int sdk) {
+        return !started || paused && sdk >= 29;
     }
 
     private static void showWindow() {
