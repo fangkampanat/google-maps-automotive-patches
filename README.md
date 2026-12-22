@@ -102,7 +102,7 @@ Reports leave out your location, e-mail, VIN and push tokens, and are deleted af
 ## Patches list
 
 <!-- PATCHES_START -->
-[v0.2.5-dev.5](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.2.5-dev.5) · 23 patches
+[v0.2.5-dev.6](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.2.5-dev.6) · 23 patches
 
 Eligible versions: Any version.
 
@@ -130,7 +130,7 @@ Eligible versions: Any version.
 | Traffic delay and trip bar | While navigating, shows "(+N min)" after the travel time when traffic adds to it, and a trip progress bar in the trip box or beside the map. Slow stretches and long waits are orange or red on the bar and on the route line. Off by default: turn each part on in the Traffic delay and trip bar row in Settings. Tested on a Dolphin and a Seal. |  |
 | Tunnel arrow | In tunnels, keeps the arrow normal (no grey arrow, no "Searching for GPS") for up to 3 minutes while Maps gets the car's speed from BYD motion sensors. A switch in the Position and arrow row in Settings. |  |
 | Tunnel rhythm | Without GPS (tunnels), Maps places the arrow about every second instead of every 1.5-2 s. A switch in the Position and arrow row in Settings. |  |
-| Zoom buttons | Hides the + and - buttons beside the map, so more of the map shows. The Zoom buttons row in Settings brings them back. |  |
+| Zoom buttons | Hides the + and - buttons beside the map and moves the arrival time card to the edge, so more of the map shows. The Zoom buttons row in Settings brings the buttons back or leaves the card where it was. |  |
 
 <!-- PATCHES_END -->
 

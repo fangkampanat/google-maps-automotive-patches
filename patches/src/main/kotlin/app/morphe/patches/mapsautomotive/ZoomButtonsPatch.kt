@@ -1,9 +1,12 @@
 package app.morphe.patches.mapsautomotive
 
+import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.resource.ResourceType
+import app.morphe.patcher.resource.resourceId
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
@@ -29,6 +32,8 @@ import java.util.logging.Logger
 //   gives its room to the rest of the column;
 // - adds an interface method to the model that makes Maps' own "bind again" call, so a choice in the Settings row
 //   applies at once;
+// - follows Maps' screens from MapsActivity's onCreate, to put the trip card where the buttons were (TripCardEdge, which
+//   finds Maps' views by the ids checked here);
 // - adds the "Zoom buttons" row to Maps' Settings.
 // The boolean's other reader (ijk) decides about a button that only cars with a rotary controller have; it is left alone.
 // Required anchors: a missing or ambiguous one, or another layout of the code, fails the patch.
@@ -39,6 +44,8 @@ private const val REFRESH_ZOOM_METHOD = "morpheRefreshZoom"
 /** The trace of the column's listener being added to the screen state. */
 private const val ZOOM_LISTENER_TRACE = "registerZoomButtonsChangeListener"
 private val ZOOM_MODES = setOf("DISABLED", "ENABLED")
+/** Maps' views that TripCardEdge looks up by name: the cards' holder, the trip card, its menus, the button column. */
+private val TRIP_CARD_VIEWS = listOf("overlay_main_view_holder", "status_card_view", "menu_frame_view", "map_interaction_buttons_view")
 private const val BOOLEAN_VALUE_OF = "Ljava/lang/Boolean;->valueOf(Z)Ljava/lang/Boolean;"
 private val zoomLogger = Logger.getLogger("app.morphe.patches.mapsautomotive.ZoomButtonsPatch")
 
@@ -55,8 +62,8 @@ private fun ClassDef.instanceFields() = fields.filter { !AccessFlags.STATIC.isSe
 @Suppress("unused")
 val zoomButtonsPatch = bytecodePatch(
     name = "Zoom buttons",
-    description = "Hides the + and - buttons beside the map, so more of the map shows. The Zoom buttons row in Settings " +
-        "brings them back.",
+    description = "Hides the + and - buttons beside the map and moves the arrival time card to the edge, so more of " +
+        "the map shows. The Zoom buttons row in Settings brings the buttons back or leaves the card where it was.",
     default = true,
 ) {
     compatibleWith(compatibility)
@@ -64,17 +71,20 @@ val zoomButtonsPatch = bytecodePatch(
 
     execute {
         requireExtensionMethod(ZOOM_BUTTONS_CLASS, "shown", listOf(ZOOM_MODEL, "Z"), "Z")
+        requireExtensionMethod(ZOOM_BUTTONS_CLASS, "install", listOf("Landroid/app/Activity;"), "V")
         requireExtensionMethod(ZOOM_BUTTONS_CLASS, "getSettingsTitle", listOf("Landroid/content/Context;"), "Ljava/lang/String;")
         requireExtensionMethod(ZOOM_BUTTONS_CLASS, "getSettingsSummary", listOf("Landroid/content/Context;"), "Ljava/lang/String;")
         requireExtensionMethod(
             ZOOM_BUTTONS_CLASS, "getSettingsAction",
             listOf("Landroid/content/Context;", "Landroid/view/View;"), "Ljava/lang/Runnable;",
         )
+        TRIP_CARD_VIEWS.forEach { resourceId(ResourceType.ID, it) }
         val flag = zoomFlag()
         // Both sites are found before either class changes.
         val (reader, index) = zoomGroupRead(flag)
         passThroughShown(reader, index)
         addZoomRefresh(flag)
+        installTripCardEdge()
         IncludedFeatures.features += "zoom_buttons"
         IncludedFeatures.settingsRows += ZOOM_BUTTONS_CLASS
     }
@@ -190,4 +200,14 @@ private fun BytecodePatchContext.addZoomRefresh(flag: ZoomFlag) {
     val mutable = mutableClassDefBy(flag.model)
     mutable.interfaces.add(ZOOM_MODEL)
     mutable.methods.add(refresh)
+}
+
+// The trip card's place follows Maps' screens from MapsActivity's creation on (the floating window's hook).
+private fun BytecodePatchContext.installTripCardEdge() {
+    val method = findHierarchyHook(MAIN_CLASS, "Maps activity onCreate") {
+        it.name == "onCreate" && it.returnType == "V" &&
+            it.parameterTypes.map { type -> type.toString() } == listOf("Landroid/os/Bundle;")
+    }
+    method.addInstruction(0, "invoke-static/range { p0 .. p0 }, $ZOOM_BUTTONS_CLASS->install(Landroid/app/Activity;)V")
+    zoomLogger.info("Zoom buttons: the trip card's place is followed from $method")
 }

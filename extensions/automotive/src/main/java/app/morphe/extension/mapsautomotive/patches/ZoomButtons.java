@@ -24,11 +24,14 @@ import app.morphe.extension.shared.Utils;
  * Maps shows the buttons' group while its own zoom button mode is ENABLED, and this build never turns that off. The
  * group reads the mode through {@link #shown}, so Maps itself lays its button column out without the group. A new
  * choice applies at once: Maps binds the views of the column's model again ({@link Model}, which the patch adds).
+ * <p>
+ * While they are hidden, Maps' trip card takes their place at the edge ({@link TripCardEdge}); the row can leave it in
+ * Maps' place.
  */
 @SuppressWarnings("unused")
 public final class ZoomButtons {
     private static final String TAG = "MorpheZoomButtons";
-    private static final String PREFERENCES = "morphe_zoom_buttons", KEY_SHOWN = "shown";
+    private static final String PREFERENCES = "morphe_zoom_buttons", KEY_SHOWN = "shown", KEY_CARD_EDGE = "card_edge";
 
     /** The model of Maps' button column. The patch makes Maps' class implement it. */
     public interface Model {
@@ -39,11 +42,22 @@ public final class ZoomButtons {
     /** The models seen, one per Maps screen with a map; a closed screen's is dropped when collected. */
     private static final Set<Model> models = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     /** The owner's choice, null before it is read. */
-    private static volatile Boolean chosen;
+    private static volatile Boolean chosen, cardEdge;
     /** The last answer to Maps, null before Maps asked. */
     private static volatile Boolean answered;
+    /** Whether the owner's choice hides them, as told to Maps. */
+    private static volatile boolean hidden;
 
     private ZoomButtons() {
+    }
+
+    /** Injection point: the start of MapsActivity's onCreate. */
+    public static void install(Activity activity) {
+        try {
+            TripCardEdge.install(activity);
+        } catch (Throwable error) {
+            ReportLog.w(TAG, "trip card not followed", error);
+        }
     }
 
     /** Injection point: where the zoom buttons' group reads whether it shows. [maps] is Maps' own answer. */
@@ -51,7 +65,9 @@ public final class ZoomButtons {
         try {
             if (model != null) models.add(model);
             boolean on = SafeMode.on(SafeMode.ZOOM_BUTTONS);
-            boolean answer = maps && (!on || chosen(Utils.getContext()));
+            boolean show = !on || chosen(Utils.getContext());
+            boolean answer = maps && show;
+            hidden = !show;
             Boolean before = answered;
             if (before == null || before != answer) {
                 answered = answer;
@@ -73,6 +89,21 @@ public final class ZoomButtons {
             chosen = choice;
         }
         return choice;
+    }
+
+    /** The owner's choice: whether the trip card goes to the edge while the buttons are hidden. It does by default. */
+    static boolean cardEdge(Context context) {
+        Boolean choice = cardEdge;
+        if (choice == null) {
+            choice = preferences(context).getBoolean(KEY_CARD_EDGE, true);
+            cardEdge = choice;
+        }
+        return choice;
+    }
+
+    /** Whether the trip card may take the hidden buttons' place now. */
+    static boolean cardMayMove(Context context) {
+        return hidden && cardEdge(context);
     }
 
     private static SharedPreferences preferences(Context context) {
@@ -110,11 +141,13 @@ public final class ZoomButtons {
         if (!SafeMode.on(context, SafeMode.ZOOM_BUTTONS)) {
             return (thai ? "แสดงชั่วคราว (เปิดคืนใน " : "Shown for now (back on in ") + ReportPatch.reportPlace(context, thai) + ")";
         }
-        return label(chosen(context), thai);
+        return label(chosen(context), cardEdge(context), thai);
     }
 
-    private static String label(boolean shown, boolean thai) {
-        return shown ? (thai ? "แสดง" : "Shown") : (thai ? "ซ่อน" : "Hidden");
+    private static String label(boolean shown, boolean edge, boolean thai) {
+        if (shown) return thai ? "แสดง" : "Shown";
+        if (edge) return thai ? "ซ่อน และเลื่อนการ์ดเวลาถึงไปชิดขอบ" : "Hidden, with the arrival time card at the edge";
+        return thai ? "ซ่อน" : "Hidden";
     }
 
     /** Injection point: the row's click action. */
@@ -133,23 +166,27 @@ public final class ZoomButtons {
         }
         Activity host = activity;
         boolean thai = UiDensityPatch.isThai(host);
-        boolean current = chosen(host);
-        String[] labels = {label(false, thai) + (thai ? " · ใช้สองนิ้วซูมแผนที่" : " · zoom the map with two fingers"), label(true, thai)};
+        int current = chosen(host) ? 2 : cardEdge(host) ? 0 : 1;
+        String[] labels = {label(false, true, thai), label(false, false, thai), label(true, false, thai)};
         new M3.Builder(host)
                 .setTitle(getSettingsTitle(host))
-                .setSingleChoiceItems(labels, current ? 1 : 0, (dialog, which) -> {
+                .setMessage(thai ? "ใช้สองนิ้วซูมแผนที่ได้เสมอ" : "Two fingers always zoom the map.")
+                .setSingleChoiceItems(labels, current, (dialog, which) -> {
                     dialog.dismiss();
-                    if ((which == 1) != current) choose(host, which == 1, container, subtitle);
+                    if (which != current) choose(host, which == 2, which == 0, container, subtitle);
                 })
                 .setNegativeButton(thai ? "ยกเลิก" : "Cancel", null)
                 .show();
     }
 
-    private static void choose(Activity activity, boolean shown, View container, String[] subtitle) {
-        boolean saved = preferences(activity).edit().putBoolean(KEY_SHOWN, shown).commit();
+    private static void choose(Activity activity, boolean shown, boolean edge, View container, String[] subtitle) {
+        boolean saved = preferences(activity).edit().putBoolean(KEY_SHOWN, shown).putBoolean(KEY_CARD_EDGE, edge).commit();
+        boolean before = chosen(activity);
         chosen = shown;
-        ReportLog.i(TAG, "zoom buttons set to " + (shown ? "shown" : "hidden") + " (saved " + saved + ")");
-        refresh();
+        cardEdge = edge;
+        ReportLog.i(TAG, "zoom buttons set to " + (shown ? "shown" : edge ? "hidden, trip card at the edge" : "hidden") + " (saved " + saved + ")");
+        if (shown != before) refresh();
+        TripCardEdge.refresh();
         // Maps keeps its Settings screen, so the row's subtitle is changed in place.
         String now = getSettingsSummary(activity);
         View title = PositionArrow.findText(container != null ? container : activity.getWindow().getDecorView(), getSettingsTitle(activity));
@@ -176,6 +213,8 @@ public final class ZoomButtons {
         return new JSONObject()
                 .put("chosen", chosen(context) ? "shown" : "hidden")
                 .put("shown", last != null ? last : JSONObject.NULL)
-                .put("screens", models.size());
+                .put("screens", models.size())
+                .put("card_edge", cardEdge(context))
+                .put("card", TripCardEdge.report());
     }
 }
