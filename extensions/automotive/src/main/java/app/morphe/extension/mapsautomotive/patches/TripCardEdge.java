@@ -7,6 +7,7 @@ import android.os.Bundle;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.ViewTreeObserver;
 
 import org.json.JSONException;
@@ -21,8 +22,8 @@ import java.util.List;
  * hidden: they were the buttons beside it. Part of "Zoom buttons", chosen in its Settings row.
  * <p>
  * Maps (120003.E) keeps a strip free beside its cards for the button column: {@code overlay_main_view_holder}, which
- * holds every card, ends where the strip starts, and the column lies over the strip from top to bottom. Maps' layout
- * stays as it is. The card alone is drawn the strip's width further out, so it keeps Maps' own distance to the edge:
+ * holds every card, ends where the strip starts, and the column lies over the strip from top to bottom. The two are in
+ * different branches of the window, under one view a few levels up ({@link #screen}). Maps' layout stays as it is. The card alone is drawn the strip's width further out, so it keeps Maps' own distance to the edge:
  * <ul>
  * <li>its parents no longer clip it where they end;</li>
  * <li>a touch on the part beyond them reaches the column's view, which passes it on to the card.</li>
@@ -41,7 +42,8 @@ final class TripCardEdge implements ViewTreeObserver.OnPreDrawListener, ViewTree
 
     /** Why the card is where it is, for the log and the report. */
     private static final String AT_EDGE = "at_edge", OFF = "off", NO_CARD = "no_card", NO_ID = "no_id", NO_STRIP = "no_strip",
-            NOT_BESIDE = "not_beside", MENU_OPEN = "menu_open", BUTTONS = "buttons_beside", NO_TOUCH = "no_touch";
+            NOT_BESIDE = "not_beside", MENU_OPEN = "menu_open", BUTTONS = "buttons_beside", NO_COLUMN = "no_column",
+            NO_TOUCH = "no_touch";
     private static boolean installed;
     private static volatile WeakReference<TripCardEdge> current = new WeakReference<>(null);
     private static volatile String state = NO_CARD;
@@ -53,12 +55,14 @@ final class TripCardEdge implements ViewTreeObserver.OnPreDrawListener, ViewTree
     private final int cardId, menuId, columnId;
     private final float dp;
     private View card, menu, column, touched;
+    /** The nearest view that holds both the cards and the column; places are in its coordinates. */
+    private ViewGroup screen;
     /** Maps' views that clipped the card at their edge, to set back. */
     private final List<ViewGroup> unclipped = new ArrayList<>();
-    private boolean search = true;
+    private boolean search = true, searchColumn = true;
     /** How far the card is moved, below 0 to the left. */
     private int moved;
-    private final Rect at = new Rect(), target = new Rect(), area = new Rect();
+    private final Rect at = new Rect(), target = new Rect(), area = new Rect(), spot = new Rect();
     private final int[] from = new int[2], to = new int[2];
 
     private TripCardEdge(Activity activity, View decor) {
@@ -121,7 +125,7 @@ final class TripCardEdge implements ViewTreeObserver.OnPreDrawListener, ViewTree
      */
     @Override
     public void onGlobalLayout() {
-        search = true;
+        search = searchColumn = true;
         if (card != null && moved != 0) card.setTranslationX(0);
     }
 
@@ -178,12 +182,12 @@ final class TripCardEdge implements ViewTreeObserver.OnPreDrawListener, ViewTree
         }
         ViewGroup cards = (ViewGroup) holder.getParent();
         if (card.getHeight() == 0 || !(cards.getParent() instanceof ViewGroup)) return NO_CARD;
-        ViewGroup root = (ViewGroup) cards.getParent();
-        // Places as laid out, in [root]: Maps' cards and buttons slide and fade while they come and go.
-        int right = root.getWidth() - cards.getRight(), left = cards.getLeft(), width = Math.max(right, left);
+        int right = ((View) cards.getParent()).getWidth() - cards.getRight(), left = cards.getLeft(), width = Math.max(right, left);
         if (width <= 0 || width > MAX_STRIP_DP * dp) return NO_STRIP;
-        if (!locate(card, root, at)) return NO_CARD;
-        int gap = right >= left ? cards.getRight() - at.right : at.left - cards.getLeft();
+        if (!findColumn(cards)) return NO_COLUMN;
+        // Places as laid out, in [screen]: Maps' cards and buttons slide and fade while they come and go.
+        if (!locate(card, screen, at) || !locate(cards, screen, area)) return NO_CARD;
+        int gap = right >= left ? area.right - at.right : at.left - area.left;
         if (gap < 0 || gap > width) return NOT_BESIDE;
         // Laid out over the card's place in Maps, up to the top: it would stand beside the shifted card.
         if (menu != null && draws(menu, 0, 0, null)) return MENU_OPEN;
@@ -192,31 +196,50 @@ final class TripCardEdge implements ViewTreeObserver.OnPreDrawListener, ViewTree
         // Whatever Maps draws over its cards: the column's buttons.
         area.set(target);
         area.top -= Math.round(CLEAR_DP * dp);
-        for (int i = root.indexOfChild(cards) + 1; i < root.getChildCount(); i++) {
-            View over = root.getChildAt(i);
-            if (draws(over, over.getLeft(), over.getTop(), area)) return BUTTONS;
+        for (View under = cards; under != screen; under = (View) under.getParent()) {
+            ViewGroup parent = (ViewGroup) under.getParent();
+            for (int i = parent.indexOfChild(under) + 1; i < parent.getChildCount(); i++) {
+                View over = parent.getChildAt(i);
+                if (locate(over, screen, spot) && draws(over, spot.left, spot.top, area)) return BUTTONS;
+            }
         }
-        return touchable(root) ? AT_EDGE : NO_TOUCH;
+        return touchable() ? AT_EDGE : NO_TOUCH;
+    }
+
+    /** Finds the shown column and the nearest view that holds it and [cards]; false without one. */
+    private boolean findColumn(ViewGroup cards) {
+        if (column != null && column.getRootView() == decor && column.isShown() && holds(screen, cards) && holds(screen, column)) return true;
+        // Only after a layout, which a view shown again brings too.
+        if (!searchColumn) return false;
+        searchColumn = false;
+        View found = shown(decor, columnId);
+        if (found == null) return false;
+        ViewParent both = cards.getParent();
+        while (both instanceof ViewGroup && !holds((ViewGroup) both, found)) both = both.getParent();
+        if (!(both instanceof ViewGroup)) return false;
+        // Maps sets no touch listener on this view (120003.E).
+        if (found != column) found.setOnTouchListener(this);
+        column = found;
+        screen = (ViewGroup) both;
+        return true;
+    }
+
+    private static boolean holds(ViewGroup outer, View inner) {
+        for (ViewParent v = inner.getParent(); v != null; v = v.getParent()) if (v == outer) return true;
+        return false;
     }
 
     /** Whether the column's view covers the part of the card beyond its parents, and passes touches on from there. */
-    private boolean touchable(ViewGroup root) {
-        if (column == null || column.getRootView() != decor || !column.isShown()) {
-            View found = shown(root, columnId);
-            if (found == null) return false;
-            // Maps sets no touch listener on this view (120003.E).
-            if (found != column) found.setOnTouchListener(this);
-            column = found;
-        }
+    private boolean touchable() {
         if (!column.isEnabled()) return false;
         // From [start] to [end] a touch reaches the card through its parents.
         int start = target.left, end = target.right;
-        for (View parent = (View) card.getParent(); parent != root; parent = (View) parent.getParent()) {
-            if (!locate(parent, root, area)) return false;
+        for (View parent = (View) card.getParent(); parent != screen; parent = (View) parent.getParent()) {
+            if (!locate(parent, screen, area)) return false;
             start = Math.max(start, area.left);
             end = Math.min(end, area.right);
         }
-        return locate(column, root, area) && area.top <= target.top && area.bottom >= target.bottom
+        return locate(column, screen, area) && area.top <= target.top && area.bottom >= target.bottom
                 && (end == target.right || area.left <= end && area.right >= target.right)
                 && (start == target.left || area.right >= start && area.left <= target.left);
     }
@@ -285,7 +308,7 @@ final class TripCardEdge implements ViewTreeObserver.OnPreDrawListener, ViewTree
         }
     }
 
-    /** [view]'s place in [root] as laid out, without shifts; false when it is not in there. */
+    /** [view]'s place in [root], which holds it, as laid out, without shifts; false when it is not in there. */
     private static boolean locate(View view, View root, Rect place) {
         int left = 0, top = 0;
         for (View v = view; v != root; v = (View) v.getParent()) {
@@ -297,13 +320,12 @@ final class TripCardEdge implements ViewTreeObserver.OnPreDrawListener, ViewTree
         return true;
     }
 
-    /** Whether [view], laid out at [left], [top], shows something in [area] (anywhere when null). */
+    /** Whether [view], laid out at [left], [top], shows something in [area] (anywhere when null): groups by what they hold. */
     private static boolean draws(View view, int left, int top, Rect area) {
         if (view.getVisibility() != View.VISIBLE) return false;
         boolean inside = view.getWidth() > 0 && view.getHeight() > 0
                 && (area == null || area.intersects(left, top, left + view.getWidth(), top + view.getHeight()));
         if (!(view instanceof ViewGroup)) return inside;
-        if (inside && view.getBackground() != null) return true;
         ViewGroup group = (ViewGroup) view;
         for (int i = 0; i < group.getChildCount(); i++) {
             View child = group.getChildAt(i);

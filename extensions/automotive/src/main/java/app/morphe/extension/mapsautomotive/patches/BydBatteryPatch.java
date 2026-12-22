@@ -4354,6 +4354,7 @@ public final class BydBatteryPatch {
                         .put("curves", dc.curves.size()), dcNone) : JSONObject.NULL)
                 .put("phone", PhoneBattery.report(context))
                 .put("forecasts", on ? forecastReport(now) : JSONObject.NULL)
+                .put("route_update", on ? RouteUpdate.report() : JSONObject.NULL)
                 .put("guided_drives", on ? guidedReport() : JSONObject.NULL)
                 .put("drives", on ? drivesReport() : JSONObject.NULL)
                 .put("calibration", on ? calibrationReport() : JSONObject.NULL)
