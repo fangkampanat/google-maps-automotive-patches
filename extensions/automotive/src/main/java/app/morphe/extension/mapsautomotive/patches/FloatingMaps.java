@@ -75,6 +75,11 @@ import java.util.function.IntConsumer;
  * <li>The card is a second map, and opening it holds Maps' own map still for about a second. So it waits 8 s after
  * guidance began, while Maps zooms in, and then for the car to stand still; from 30 s on it no longer waits for that.
  * If Maps is left before, the window shows only after Maps was in front again.</li>
+ * <li>Except under the reverse camera, on a BYD from Android 10 on: when R brought the camera up over Maps before the
+ * card opened, the card opens as the gear goes from R to D, while the camera still covers Maps. (In R itself BYD's
+ * system drops every start but the camera's.) Maps' task is not moved then: the camera stays, and Maps gets the input
+ * focus back once it is in front again. Until then, or until the screen is touched, hardware keys go to the card; the
+ * camera's own button does not need the focus (the system broadcasts it).</li>
  * <li>The display has no surface until the window shows, and the card draws nothing meanwhile. The system does not
  * always stop it, though: it laid its screen out again with every guidance update, once a second. So its layout is
  * held while no window shows (Android 10 on).</li>
@@ -131,6 +136,11 @@ public final class FloatingMaps {
     static final double STILL_KMH = 3;
     /** The card's layout is held this long after it was created or paused or its window went, once its screen is built. */
     static final long CARD_HOLD_MS = 2000;
+    /**
+     * R read within CAMERA_COVER_MS after Maps was left (the first look or two): the reverse camera covers Maps. It is
+     * taken to be there still for CAMERA_MS after the last R.
+     */
+    static final long CAMERA_COVER_MS = 2000, CAMERA_MS = 5000;
     /** Failed gear readings in a row that keep the last gear before it counts as unknown. */
     static final int GEAR_MISSES = 5;
     /** While PiP may open under the gear rule and Maps is on screen (full or in PiP): the gear this often (a look is 1 s). */
@@ -145,12 +155,15 @@ public final class FloatingMaps {
     private static Application application;
     private static Handler main;
     private static boolean installed, guiding, dismissed, cardRequested, noCardLogged, gearTried, homeTried, lastHome, cardRefused;
+    /** A card was started under the reverse camera, so Maps may lack the input focus when it comes back. */
+    private static boolean focusOwed;
     private static int startFailures, lastGear = BydGear.UNKNOWN, gearMisses, refusals;
     /**
      * [offSince]: when guidance was first missed (0: not missed); [retryAt]: no card start before this; [driveSince]:
-     * when D (or M, S) began, 0 in other gears; [guidingSince]: when this guidance was first seen. Uptime.
+     * when D (or M, S) began, 0 in other gears; [guidingSince]: when this guidance was first seen; [coveredSince]: when the
+     * last of Maps' screens was left; [reverseAt]: the last R read under the reverse camera (0: none). Uptime.
      */
-    private static long cardRequestedAt, offSince, lastGuidingAt, retryAt, driveSince, guidingSince;
+    private static long cardRequestedAt, offSince, lastGuidingAt, retryAt, driveSince, guidingSince, coveredSince, reverseAt;
     private static BydGear gear;
     private static String homePackage;
     /** Maps' screens that are started (visible), the card excepted. */
@@ -266,6 +279,7 @@ public final class FloatingMaps {
             if (activity.isInPictureInPictureMode()) pipWasOn.remove(activity);
             pipEntrySeen.remove(activity);
             if (inFront.isEmpty()) {
+                coveredSince = SystemClock.uptimeMillis();
                 main.removeCallbacks(coverCheck);
                 main.postDelayed(coverCheck, COVER_DELAY_MS);
             }
@@ -298,7 +312,10 @@ public final class FloatingMaps {
         public void onActivityResumed(Activity activity) {
             paused.remove(activity);
             // Back from a page that only paused Maps (the system's permission page can): a look at once.
-            if (!isOurCard(activity) && inFront.contains(activity)) watch();
+            if (!isOurCard(activity) && inFront.contains(activity)) {
+                watch();
+                if (focusOwed) keepFocusLater(activity);
+            }
             // Back from PiP to full screen: the PiP view is undone (also re-checked shortly after).
             if (usePip || !pipHidden.isEmpty()) schedulePipView(activity);
         }
@@ -343,6 +360,7 @@ public final class FloatingMaps {
     private static void mapsInFront() {
         main.removeCallbacks(coverCheck);
         dismissed = false;
+        reverseAt = 0;
         hideWindow("Maps in front");
         watch();
     }
@@ -393,6 +411,7 @@ public final class FloatingMaps {
                 lastGear = BydGear.UNKNOWN;
                 gearMisses = 0;
                 driveSince = 0;
+                reverseAt = 0;
                 if (!next) {
                     tearDown("guidance ended");
                     if (usePip) {
@@ -440,6 +459,14 @@ public final class FloatingMaps {
                     // Not while a missed guidance waits to be confirmed: the card would open only to be closed again.
                     if (seen && card() == null && !cardRequested && cardDue(now - guidingSince, FloatingMaps::speed)) startCard();
                 } else {
+                    if (gearKnown) {
+                        reverseAt = lastReverse(reverseAt, lastGear, coveredSince, now);
+                        if (seen && card() == null && !cardRequested
+                                && cardDueUnderCamera(lastGear, reverseAt, Build.VERSION.SDK_INT)) {
+                            reverseAt = 0;
+                            startCardUnderCamera();
+                        }
+                    }
                     boolean overHome = hideOverHome(application);
                     watchCover = gearKnown || overHome;
                     String away = gearKnown && !gearAllows(lastGear, driveSince, now)
@@ -475,6 +502,25 @@ public final class FloatingMaps {
     static boolean cardDue(long guidingFor, DoubleSupplier speed) {
         if (guidingFor < CARD_SETTLE_MS) return false;
         return guidingFor >= CARD_LATEST_MS || !(speed.getAsDouble() > STILL_KMH);
+    }
+
+    /**
+     * When R was last read with Maps under the reverse camera, after a reading of [gear] with Maps covered; 0: none, or
+     * longer ago than CAMERA_MS. The first R counts only within CAMERA_COVER_MS after Maps was left: later, the camera may
+     * be over another app. Plain Java.
+     */
+    static long lastReverse(long before, int gear, long coveredSince, long now) {
+        if (before != 0 && now - before > CAMERA_MS) before = 0;
+        if (gear != BydGear.REVERSE) return before;
+        return before != 0 || now - coveredSince <= CAMERA_COVER_MS ? now : 0;
+    }
+
+    /**
+     * The card may open under the reverse camera: in D (or M, S) right after R, while the camera still covers Maps.
+     * Android 9 pauses the camera when a screen starts on any display, so not there. Plain Java.
+     */
+    static boolean cardDueUnderCamera(int gear, long reverseAt, int sdk) {
+        return sdk >= 29 && reverseAt != 0 && BydGear.driving(gear);
     }
 
     // km/h now: the car's own speed on a BYD whose battery is read, else the last GPS fix's; NaN when neither is known.
@@ -1291,10 +1337,19 @@ public final class FloatingMaps {
         view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size);
     }
 
+    // Not in R, where BYD's system drops the start.
     private static void startCard() {
-        if (cardRefused || SystemClock.uptimeMillis() < retryAt) return;
-        Activity maps = focusedMaps();
-        if (maps == null) return;
+        Activity maps = cardRefused ? null : focusedMaps();
+        if (maps != null && !reversing() && startCard(maps, "")) keepFocusLater(maps);
+    }
+
+    // The camera is in front and stays there: nothing is moved now, and Maps gets the focus back when it is resumed.
+    private static void startCardUnderCamera() {
+        if (startCard(application, ", under the reverse camera")) focusOwed = true;
+    }
+
+    private static boolean startCard(Context from, String where) {
+        if (cardRefused || SystemClock.uptimeMillis() < retryAt) return false;
         try {
             if (display == null) {
                 Point size = savedSize(application);
@@ -1307,16 +1362,15 @@ public final class FloatingMaps {
                     .setClassName(application.getPackageName(), CARD_ACTIVITY)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION | Intent.FLAG_ACTIVITY_NO_USER_ACTION);
             ActivityOptions options = ActivityOptions.makeBasic().setLaunchDisplayId(target.getDisplayId());
-            maps.startActivity(intent, options.toBundle());
+            from.startActivity(intent, options.toBundle());
             cardRequested = true;
             cardRequestedAt = SystemClock.uptimeMillis();
             cardStarts++;
             refusals = 0;
             noCardLogged = false;
             ReportLog.i(TAG, "card started on display " + target.getDisplayId() + " (" + CARD_DPI + " dpi), "
-                    + (cardRequestedAt - guidingSince) / 1000 + " s into guidance");
-            WeakReference<Activity> starter = new WeakReference<>(maps);
-            main.postDelayed(() -> keepFocus(starter, false, false), FOCUS_CHECK_MS);
+                    + (cardRequestedAt - guidingSince) / 1000 + " s into guidance" + where);
+            return true;
         } catch (Throwable error) {
             startFailures++;
             droppedStarts++;
@@ -1324,7 +1378,13 @@ public final class FloatingMaps {
             note("card not started (" + startFailures + ")", error);
             refusals = error instanceof SecurityException ? refusals + 1 : 0;
             if (refusals >= CARD_REFUSALS) refuse(error);
+            return false;
         }
+    }
+
+    private static void keepFocusLater(Activity maps) {
+        WeakReference<Activity> screen = new WeakReference<>(maps);
+        main.postDelayed(() -> keepFocus(screen, false, false), FOCUS_CHECK_MS);
     }
 
     // The system refuses to start the card on our display: no more tries while Android's version stays (KEY_REFUSED).
@@ -1354,7 +1414,8 @@ public final class FloatingMaps {
         }
     }
 
-    // After the card's start: if Maps lost the input focus to the card's display, Maps' task to the front again. Never over
+    // After the card's start (or, for a card started under the reverse camera, after Maps came back): if Maps lost the
+    // input focus to the card's display, Maps' task to the front again. Never over
     // a screen that came up over Maps meanwhile (BYD's camera opens by itself, often just as guidance starts): the move
     // would cover it, and that screen has brought the focus back to the main display anyway. In R the camera is about to
     // come up, so the move waits. [last]: the look right before the move, posted behind the messages already waiting:
@@ -1368,6 +1429,7 @@ public final class FloatingMaps {
                 return;
             }
             if (maps.hasWindowFocus()) {
+                focusOwed = false;
                 ReportLog.i(TAG, "Maps kept the input focus");
                 return;
             }
@@ -1382,6 +1444,7 @@ public final class FloatingMaps {
             }
             ActivityManager activities = (ActivityManager) application.getSystemService(Context.ACTIVITY_SERVICE);
             activities.moveTaskToFront(maps.getTaskId(), 0);
+            focusOwed = false;
             focusRestores++;
             ReportLog.i(TAG, "the card's display took the input focus: Maps' task moved to the front again");
             main.postDelayed(() -> ReportLog.i(TAG, "Maps has the input focus: " + (!maps.isDestroyed() && maps.hasWindowFocus())),
