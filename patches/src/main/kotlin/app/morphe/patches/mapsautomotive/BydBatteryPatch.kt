@@ -164,6 +164,7 @@ val bydBatteryPatch = bytecodePatch(
         usePhoneBattery()
         useDisplayCurve()
         holdFirstRouteUpdate()
+        followMapsUnits()
         IncludedFeatures.settingsRows += BYD_BATTERY_CLASS
         IncludedFeatures.features += "byd_battery"
         IncludedFeatures.features += "dc_charging"
