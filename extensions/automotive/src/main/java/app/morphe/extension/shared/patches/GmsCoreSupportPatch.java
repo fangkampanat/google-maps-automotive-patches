@@ -381,7 +381,7 @@ public class GmsCoreSupportPatch {
             activity.startActivityForResult(intent, 0);
         } catch (RuntimeException ex) {
             // A head unit's settings may lack this screen (ActivityNotFoundException); the dialog also shows the ADB
-            // command. Reached on cars other than BYD, e.g. Android 9 units where Maps runs without car services.
+            // command. Reached on cars other than BYD.
             Logger.printInfo(() -> "battery optimization settings did not open", ex);
             Utils.showToastLong(text(activity, "ระบบนี้เปิดหน้าตั้งค่านี้ไม่ได้ ใช้คำสั่ง ADB แทน",
                     "This system can't open that setting. Use the ADB command instead."));

@@ -376,9 +376,8 @@ final class ReportBuilder {
      * Automotive), whether Android Automotive's car library and the TS car adapter (the vehicle SDK of
      * DiLink 5) load in this app, the system's shared libraries by name, and the user this app runs as
      * (Android Automotive keeps apps out of user 0, the system user; DiLink runs them there). The feature is read as
-     * the system declares it (the two-argument call, which the patch "Android 9 (API 28)" leaves alone; its
-     * PackageManager28 hides the feature from Maps where Maps gets no car library). car_api: whether Maps gets
-     * android.car (ApiCompat.canCreateCar); ecarx: ECARX's car layer (Geely, Lynk & Co), which turns it off on Android 9.
+     * the system declares it. car_api: whether Maps gets android.car (ApiCompat.canCreateCar); ecarx: ECARX's car
+     * layer (Geely, Lynk & Co).
      */
     private static JSONObject platform(Context context) throws JSONException {
         PackageManager packages = context.getPackageManager();

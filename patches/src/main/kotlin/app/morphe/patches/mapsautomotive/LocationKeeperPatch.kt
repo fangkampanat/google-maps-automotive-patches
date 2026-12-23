@@ -18,7 +18,6 @@ private const val LOCATION_KEEPER_SERVICE = "app.morphe.extension.mapsautomotive
 internal val locationKeeperManifestPatch = resourcePatch {
     dependsOn(manifestPatch)
     execute {
-        if (notOnThisMapsBuild()) return@execute
         document("AndroidManifest.xml").use { document ->
             val application = document.getElementsByTagName("application").item(0) as Element
             val services = document.getElementsByTagName("service")
@@ -47,7 +46,6 @@ val locationKeeperPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch, locationKeeperManifestPatch)
 
     execute {
-        if (notOnThisMapsBuild("Location in the background")) return@execute
         requireExtensionMethod(LOCATION_KEEPER, "onApplicationCreate", listOf("Landroid/app/Application;"), "V")
         findHierarchyHook(APPLICATION_CLASS, "Maps application onCreate") {
             it.name == "onCreate" && it.returnType == "V" && it.parameterTypes.isEmpty()

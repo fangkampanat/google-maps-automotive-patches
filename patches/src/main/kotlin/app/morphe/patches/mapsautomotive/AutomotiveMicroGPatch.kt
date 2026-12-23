@@ -44,7 +44,7 @@ import java.util.logging.Logger
 // Ported from fank-morphe-maps-patches (GoogleMapsMicroGPatch.kt) for the AAOS build of Maps.
 // Manifest identity and minSdk, GmsCore routing, availability, extension context,
 // crash log files (adapted from morphe-patches-library v2.0.0 "Save crash log"),
-// API 30 outline redirection (ApiCompatPatch.kt).
+// API 30 to 32 calls redirected to Android 10 fallbacks (ApiCompatPatch.kt).
 // App name from the "App name" option (AppName.kt), Google TTS warm-up (ported from the phone patch).
 // Remaining API 30 call sites (CloseGuard, NumberFormatter percent, InstallSourceInfo) and
 // Car.createCar without android.car. No exit as the system user where an Android Automotive build
@@ -129,7 +129,7 @@ internal val compatibility = Compatibility(
     signatures = setOf(AAOS_CERT_SHA256, AAOS_CERT_SHA256_ANDROID_13_PLUS),
     targets = listOf(
         AppTarget(
-            version = null,
+            version = MAPS_VERSION,
             isExperimental = false,
             minSdk = 29,
         ),
@@ -223,7 +223,7 @@ private fun patchManifest(document: Document, appName: String) {
     // Phone and AAOS Maps share a package name and the GUI may offer this patch for both.
     // Reject anything but the AAOS build before changing the manifest.
     val usesSdk = requireAutomotiveInput(manifest)
-    val packageName = MapsBuild.current.packageName
+    val packageName = APP_PACKAGE_NAME
     val appOwnedPermissionRenames = collectAppOwnedPermissionRenames(document)
 
     manifest.setAttribute("package", packageName)
@@ -302,7 +302,7 @@ private fun addReportActivity(document: Document, manifest: Element, reportLabel
             setAttribute("android:name", REPORT_ACTIVITY)
             setAttribute("android:process", REPORT_PROCESS)
             setAttribute("android:exported", "false")
-            setAttribute("android:taskAffinity", "${MapsBuild.current.packageName}.report")
+            setAttribute("android:taskAffinity", "${APP_PACKAGE_NAME}.report")
             setAttribute("android:launchMode", launchMode)
             setAttribute("android:configChanges", configChanges)
             setAttribute("android:label", reportLabel)
@@ -354,7 +354,7 @@ private fun mapsActivity(manifest: Element): Element =
 private fun requireAutomotiveInput(manifest: Element): Element {
     val usesSdk = manifest.directChildren("uses-sdk").singleOrNull()
         ?: throw PatchException("Expected one uses-sdk element in the AAOS Maps manifest")
-    MapsBuild.select(usesSdk.getAttribute("android:minSdkVersion"), manifest.getAttribute("android:versionCode"))
+    requireMapsBuild(usesSdk.getAttribute("android:minSdkVersion"), manifest.getAttribute("android:versionCode"))
 
     val application = manifest.directChildren("application").singleOrNull()
         ?: throw PatchException("Expected one application element")
@@ -397,7 +397,7 @@ private fun moveToRenamedMainProcess(node: Node): Int {
     if (node is Element) {
         val process = node.getAttribute("android:process")
         if (process == ORIGINAL_PACKAGE_NAME || process.startsWith("$ORIGINAL_PACKAGE_NAME:")) {
-            node.setAttribute("android:process", MapsBuild.current.packageName + process.removePrefix(ORIGINAL_PACKAGE_NAME))
+            node.setAttribute("android:process", APP_PACKAGE_NAME + process.removePrefix(ORIGINAL_PACKAGE_NAME))
             moved++
         }
     }
@@ -436,7 +436,7 @@ private fun renameAppLabels(manifest: Element, appName: String): Int {
 
 // Empty where the app keeps Google's package name: Maps' own permissions keep their names with it.
 private fun collectAppOwnedPermissionRenames(document: Document): Map<String, String> {
-    val packageName = MapsBuild.current.packageName
+    val packageName = APP_PACKAGE_NAME
     if (packageName == ORIGINAL_PACKAGE_NAME) return emptyMap()
     val renames = linkedMapOf<String, String>()
 
@@ -544,7 +544,7 @@ private fun validateAppOwnedPermissionRenames(
 }
 
 private fun String.replaceOriginalPackage() =
-    replace(ORIGINAL_PACKAGE_NAME, MapsBuild.current.packageName)
+    replace(ORIGINAL_PACKAGE_NAME, APP_PACKAGE_NAME)
 
 private val manifestPermissionDeclarationTags = setOf(
     "permission",
@@ -581,7 +581,7 @@ private fun queryPackages() = listOf(
     GMS_CORE_PACKAGE_NAME,
     "app.morphe.android.apps.maps",
     "com.google.android.apps.maps.automotive",
-) + listOf(PATCHED_PACKAGE_NAME).filter { it != MapsBuild.current.packageName }
+) + listOf(PATCHED_PACKAGE_NAME).filter { it != APP_PACKAGE_NAME }
 
 private fun ensureQueryPackage(document: Document, manifest: Element) {
     val queries = manifest.directChildren("queries").firstOrNull()
@@ -765,7 +765,7 @@ private fun BytecodePatchContext.rewriteGmsCoreStrings() {
 }
 
 private fun BytecodePatchContext.patchLocationServiceAction() {
-    // 120003.E has the same two const-string/return-object action getters as phone Maps.
+    // Two const-string/return-object action getters.
     val methods = getAllClassesWithStrings()
         .filterNot { it.type.startsWith("Lapp/morphe/extension/") }
         .flatMap { mutableClassDefBy(it).methods }
@@ -838,8 +838,7 @@ private fun Instruction.methodReferenceOrNull() = getReference<MethodReference>(
 internal fun BytecodePatchContext.uniqueMapsHook(
     fingerprint: Fingerprint,
     label: String,
-    required: Boolean = true,
-): MutableMethod? {
+): MutableMethod {
     var found: Method? = null
     classDefForEach { classDef ->
         if (!classDef.type.startsWith("Lapp/morphe/extension/")) {
@@ -858,11 +857,7 @@ internal fun BytecodePatchContext.uniqueMapsHook(
         }
     }
     fingerprint.clearMatch()
-    val method = found ?: run {
-        if (required) throw PatchException("Failed to match $label")
-        logger.info("Optional $label not found; skipping this hook")
-        return null
-    }
+    val method = found ?: throw PatchException("Failed to match $label")
     logger.info("Resolved $label: $method")
     return mutableClassDefBy(method.definingClass).methods.single {
         it.name == method.name && it.returnType == method.returnType &&
@@ -930,25 +925,23 @@ internal fun BytecodePatchContext.findHierarchyHook(
 }
 
 private fun BytecodePatchContext.patchAvailabilityChecks() {
-    uniqueMapsHook(serviceCheckFingerprint, "legacy Play services check", required = false)
-        ?.addInstruction(0, "return-void")
+    uniqueMapsHook(serviceCheckFingerprint, "legacy Play services check")
+        .addInstruction(0, "return-void")
 
     // AAOS has no GoogleApiClient. The class that posts the availability notification
     // (GoogleApiAvailability) owns or inherits the (Context, int) availability check.
     val notification = uniqueMapsHook(
         playServicesAvailabilityNotificationFingerprint, "Google Play services availability notification",
-    )!!
+    )
     val parameters = listOf("Landroid/content/Context;", "I")
     val method = findHierarchyHook(notification.definingClass, "Google Play services availability") {
         it.returnType == "I" && it.parameterTypes.map { type -> type.toString() } == parameters
     }
-    // R8 inlined GooglePlayServicesUtilLight into this method on 120003.E, so there is no
-    // integer delegate to prove it. Require the provider manifest-version read and the
-    // provider package lookup instead of accepting a signature-only match.
-    // On 26.11 the method asks one delegate, which holds both reads. ProviderInstaller asks the
-    // delegate too, so that one also reports success.
-    val delegate = if (MapsBuild.current == MapsBuild.MAPS_26_11) availabilityDelegate(method, parameters) else null
-    val instructions = (delegate ?: method).implementation!!.instructions
+    // The method asks one delegate. Require the provider manifest-version read and the provider package
+    // lookup there instead of accepting a signature-only match. ProviderInstaller asks the delegate too,
+    // so that one also reports success.
+    val delegate = availabilityDelegate(method, parameters)
+    val instructions = delegate.implementation!!.instructions
     val versionReads = instructions.count { stringReferenceOf(it)?.string == GMS_VERSION_METADATA }
     val packageLookups = instructions.count {
         it.methodReferenceOrNull()?.let { reference ->
@@ -957,7 +950,7 @@ private fun BytecodePatchContext.patchAvailabilityChecks() {
                 reference.parameterTypes.map { type -> type.toString() } == listOf("Ljava/lang/String;", "I")
         } == true
     }
-    val checks = listOfNotNull(method, delegate)
+    val checks = listOf(method, delegate)
     if (versionReads != 1 || packageLookups < 1 || checks.any { it.implementation!!.registerCount < 1 }) {
         throw PatchException(
             "Unexpected availability check: ${checks.last()}; version reads=$versionReads, package lookups=$packageLookups",
@@ -1135,10 +1128,7 @@ private fun BytecodePatchContext.injectNavigationTtsWarmup() {
         .filterNot { it.type.startsWith("Lapp/morphe/extension/") }
         .flatMap { classDef -> classDef.methods.filter { it.createsTtsClientFor(TTS_ENGINE_PACKAGE) } }
         .toList()
-    if (clients.isEmpty()) {
-        logger.info("Optional navigation TTS warm-up skipped: Maps creates no TextToSpeech client for $TTS_ENGINE_PACKAGE")
-        return
-    }
+    if (clients.isEmpty()) throw PatchException("Maps creates no TextToSpeech client for $TTS_ENGINE_PACKAGE")
     logger.info("Maps TextToSpeech clients for $TTS_ENGINE_PACKAGE: ${clients.joinToString()}")
 
     val method = findHierarchyHook(MAIN_CLASS, "Maps activity onCreate") {
@@ -1198,7 +1188,7 @@ private fun BytecodePatchContext.applyUiDensity() {
 // versions not checked), so Maps' own texts kept the system's language. The chosen language is added to the
 // configuration right after the helper returns it. Required: the language row would otherwise change only this app's
 // own texts. The checks fail the patch when the wrapper, its two builds, their contexts or the helper's callers differ
-// from what was inspected in 26.10.120003.E.
+// from what was inspected.
 private val carContextDumpFingerprint = Fingerprint(
     returnType = "V",
     parameters = listOf("Ljava/lang/String;", "Ljava/io/PrintWriter;"),
@@ -1215,7 +1205,7 @@ private fun Instruction.createsConfigurationContext(): Boolean {
 
 private fun BytecodePatchContext.applyLanguageToCarContext() {
     requireExtensionMethod(LANGUAGE_CLASS, "carConfiguration", listOf(CONFIGURATION), "V")
-    val dump = uniqueMapsHook(carContextDumpFingerprint, "Maps' car UI context dump")!!
+    val dump = uniqueMapsHook(carContextDumpFingerprint, "Maps' car UI context dump")
     val wrapper = mutableClassDefBy(dump.definingClass)
     if (wrapper.superclass != "Landroid/content/ContextWrapper;") {
         throw PatchException("Maps' car UI context ${wrapper.type} is not a ContextWrapper")
@@ -1253,7 +1243,7 @@ private fun BytecodePatchContext.applyLanguageToCarContext() {
         }
         Site(method, call + 1, register, instructions[call].methodReferenceOrNull().toString())
     }
-    // Inspected in 26.10.120003.E: the constructor and the configuration-change method (Configuration)V, one helper.
+    // Inspected: the constructor and the configuration-change method (Configuration)V, one helper.
     val constructors = sites.count { it.method.name == "<init>" }
     val changes = sites.count {
         it.method.name != "<init>" && it.method.returnType == "V" &&

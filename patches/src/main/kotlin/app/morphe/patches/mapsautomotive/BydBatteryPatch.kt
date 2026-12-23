@@ -132,8 +132,7 @@ private fun MutableMethod.filterString(index: Int, register: Int, extensionMetho
 private val bydEnergyProviderPatch = resourcePatch {
     dependsOn(manifestPatch)
     execute {
-        if (notOnThisMapsBuild()) return@execute
-        document("AndroidManifest.xml").use { addBydEnergyProvider(it, MapsBuild.current.packageName) }
+        document("AndroidManifest.xml").use { addBydEnergyProvider(it, APP_PACKAGE_NAME) }
     }
 }
 
@@ -153,7 +152,6 @@ val bydBatteryPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch, bydEnergyProviderPatch)
 
     execute {
-        if (notOnThisMapsBuild("BYD battery (EV)")) return@execute
         requireBydBatteryMethods()
         startBydBattery()
         declareBydVehicle()

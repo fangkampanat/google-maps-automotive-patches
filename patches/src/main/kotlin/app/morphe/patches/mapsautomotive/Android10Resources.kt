@@ -14,19 +14,18 @@ private val DAY_AND_NIGHT = listOf("values", "values-night")
 private val resourceLogger = Logger.getLogger("app.morphe.patches.mapsautomotive.Android10Resources")
 
 /**
- * What 26.11 left out of its resources for Android 10 and 11, whose own versions 26.10 still had. Each change applies
+ * What Maps' resources lack for Android 10 and 11, since Maps is built for Android 12L. Each change applies
  * below API 31; from there Google's version stays, moved to a folder for API 31.
  * [theme] is the theme of the Maps screen.
  */
 internal fun ResourcePatchContext.restoreAndroid10Resources(theme: String) {
-    if (MapsBuild.current != MapsBuild.MAPS_26_11) return
     restoreStartScreen(theme)
     replaceSystemPalette()
 }
 
 /**
  * The logo while Maps starts. From Android 12 the system draws it from the theme's icon. Android 10 and 11 show the
- * theme's window background there, so [theme] gets the same drawing as its background, as in 26.10.
+ * theme's window background there, so [theme] gets the same drawing as its background.
  */
 private fun ResourcePatchContext.restoreStartScreen(theme: String) {
     val name = theme.removePrefix("@style/")

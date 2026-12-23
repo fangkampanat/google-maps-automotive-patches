@@ -256,10 +256,13 @@ public final class SendToCarPush {
         }
     }
 
-    /** Injection point: the start of Maps' Send to car push handler. */
-    public static void tripPushReceived() {
+    /** Injection point: the start of Maps' Send to car push handler. False while switched off: Maps then drops the trip. */
+    public static boolean tripPushReceived() {
         try {
-            if (!SafeMode.on(SafeMode.SEND_TO_CAR)) return;
+            if (!SafeMode.on(SafeMode.SEND_TO_CAR)) {
+                ReportLog.i(TAG, "a trip push dropped: Send to car is switched off");
+                return false;
+            }
             ReportLog.i(TAG, "a trip push reached Maps' Send to car handler");
             Context context = context();
             if (context != null) {
@@ -269,6 +272,7 @@ public final class SendToCarPush {
         } catch (Throwable error) {
             ReportLog.w(TAG, "trip push not logged", error);
         }
+        return true;
     }
 
     /**

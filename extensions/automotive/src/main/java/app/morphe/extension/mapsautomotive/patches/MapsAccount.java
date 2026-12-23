@@ -36,9 +36,9 @@ import app.morphe.extension.shared.Utils;
  * have 0 or 1 accounts" in LoginControllerImpl.chooseAccount) and has no account switcher. Two hooks:
  * <ul>
  *   <li>The login controller registers itself when it is created ({@link #setController}), so a switch
- *   can call its own "sign in with this account" method (the phone build's switch path).</li>
- *   <li>The startup choice asks {@link #preferredFirst} or {@link #preferredOf} for the chosen account
- *   instead of the first, so the choice holds at every start; without a choice the list is unchanged.</li>
+ *   can call its own sign-in-by-name method (in 26.11.300005.E nyl's makes the startup choice again).</li>
+ *   <li>The startup choice asks {@link #preferredOf} for the chosen account instead of the first, so the choice
+ *   holds at every start.</li>
  * </ul>
  * The "Google account" row in Maps' Settings lists the accounts and switches at once. The broadcast {@link #ACTION}
  * to Maps' package (am broadcast -p, or Intent.setPackage: Android 8 and newer deliver no implicit broadcast to a
@@ -88,40 +88,7 @@ public final class MapsAccount {
         ReportLog.i(TAG, "login controller " + (loginController == null ? "null" : loginController.getClass().getName()));
     }
 
-    /**
-     * Injection point: the startup choice, the account list with the chosen account first when it is in the list.
-     * Never throws; returns the list unchanged on any doubt.
-     */
-    public static List<?> preferredFirst(List<?> accounts) {
-        try {
-            remember(accounts);
-            if (accounts != null && !accounts.isEmpty()) naturalFirst = accountName(accounts.get(0));
-            String preferred = on() ? preferred(null) : null;
-            if (preferred == null || preferred.isEmpty() || accounts == null || accounts.size() < 2) {
-                noteInUse(accounts != null && !accounts.isEmpty() ? accounts.get(0) : null);
-                return accounts;
-            }
-            for (int i = 0; i < accounts.size(); i++) {
-                if (preferred.equalsIgnoreCase(accountName(accounts.get(i)))) {
-                    noteInUse(accounts.get(i));
-                    if (i == 0) return accounts;
-                    List<Object> out = new ArrayList<>(accounts);
-                    out.add(0, out.remove(i));
-                    startupChoices++;
-                    ReportLog.i(TAG, "startup account: the chosen one (" + (i + 1) + " of " + accounts.size() + ")");
-                    return out;
-                }
-            }
-            missing++;
-            noteInUse(accounts.get(0));
-            ReportLog.w(TAG, "the chosen account is not in MicroG-RE; first account kept");
-        } catch (Throwable t) {
-            ReportLog.w(TAG, "preferredFirst failed: " + errorNames(t));
-        }
-        return accounts;
-    }
-
-    /** Injection point: the startup choice for a concrete list type, the chosen entry instead of element 0. */
+    /** Injection point: the startup choice, the chosen entry of [accounts] instead of its element 0 ([first]). Never throws. */
     public static Object preferredOf(List<?> accounts, Object first) {
         try {
             remember(accounts);
@@ -250,8 +217,8 @@ public final class MapsAccount {
     }
 
     /**
-     * The controller's one public (String, callback)V method, the callback an interface of ()V and (Z)V (H in ojf and
-     * oji in 26.10.120003.E); null when there is none or more than one.
+     * The controller's one public (String, callback)V method, the callback an interface of ()V and (Z)V (G in nyl and
+     * nyq in 26.11.300005.E); null when there is none or more than one.
      */
     static Method signInMethod(Class<?> type) {
         Method found = null;

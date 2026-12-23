@@ -14,7 +14,7 @@ import java.util.logging.Logger
 // other apps, while Maps is covered during guidance. The patch declares "Display over other apps" for that window and
 // "Reorder tasks" to give Maps the input focus back after the card starts, installs FloatingMaps when MapsActivity is
 // created, and adds a Settings row.
-// Required: the card activity as inspected in 26.10.120003.E (embeddable, resizeable, in its own task) and its class,
+// Required: the card activity as inspected in 26.11.300005.E (embeddable, resizeable, in its own task) and its class,
 // MapsActivity's onCreate in a class the card does not share, and the extension's entry points.
 
 private const val FLOATING_MAPS_CLASS = "Lapp/morphe/extension/mapsautomotive/patches/FloatingMaps;"
@@ -27,7 +27,6 @@ private val floatingLogger = Logger.getLogger("app.morphe.patches.mapsautomotive
 private val floatingMapsManifestPatch = resourcePatch {
     dependsOn(manifestPatch)
     execute {
-        if (notOnThisMapsBuild()) return@execute
         document("AndroidManifest.xml").use { document ->
             val manifest = document.documentElement
             requireCardActivity(manifest)
@@ -49,7 +48,6 @@ val floatingMapsPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch, floatingMapsManifestPatch)
 
     execute {
-        if (notOnThisMapsBuild("Floating Maps window")) return@execute
         requireExtensionMethod(FLOATING_MAPS_CLASS, "install", listOf("Landroid/app/Activity;"), "V")
         requireExtensionMethod(FLOATING_MAPS_CLASS, "getSettingsTitle", listOf("Landroid/content/Context;"), "Ljava/lang/String;")
         requireExtensionMethod(FLOATING_MAPS_CLASS, "getSettingsSummary", listOf("Landroid/content/Context;"), "Ljava/lang/String;")

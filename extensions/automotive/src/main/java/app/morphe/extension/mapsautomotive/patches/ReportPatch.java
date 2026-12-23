@@ -395,7 +395,7 @@ public final class ReportPatch {
         content.addView(row);
     }
 
-    /** "Patches 0.1.5 · Google Maps 26.10.120003.E", this build's: the report screen's subtitle. */
+    /** "Patches 0.1.5 · Google Maps 26.11.300005.E", this build's: the report screen's subtitle. */
     static String versions(Context context, boolean thai) {
         return versionLine(Utils.getPatchesReleaseVersion(), appVersion(context), thai);
     }
@@ -799,7 +799,7 @@ public final class ReportPatch {
             case SafeMode.SEND_TO_CAR: return thai ? "รับทริปจากมือถือไม่ได้ และมือถือเห็นชื่อรถของ Maps" : "trips from the phone do not arrive, and phone Maps shows Maps' car name";
             case SafeMode.MAPS_ACCOUNT: return thai ? "Maps ใช้บัญชีแรกใน MicroG-RE" : "Maps uses the first account in MicroG-RE";
             case SafeMode.LOCATION_LOCKOUT_DELAY: return thai ? "หน้าจอตำแหน่งปิดกะพริบเมื่อ GPS หลุด" : "the location lockout flashes when GPS drops";
-            case SafeMode.GPS_INTERVAL: return thai ? "Maps ขอ GPS ทุก 100 ms ระหว่างนำทาง" : "Maps asks for GPS every 100 ms during guidance";
+            case SafeMode.GPS_INTERVAL: return thai ? "Maps ขอ GPS ทุก 100 ms" : "Maps asks for GPS every 100 ms";
             case SafeMode.MOTION_SENSORS: return thai ? "Maps ไม่ใช้เซนเซอร์การเคลื่อนที่ของรถ" : "Maps uses none of the car's motion sensors";
             case SafeMode.WHEEL_SPEED: return thai ? "Maps ไม่ได้รับความเร็วจากรถ" : "Maps gets no speed from the car";
             case SafeMode.SMOOTH_ARROW: return thai ? "ลูกศรอาจกระตุกถอยหลังเมื่อตำแหน่งมาช้า" : "the arrow may jump back when positions arrive late";

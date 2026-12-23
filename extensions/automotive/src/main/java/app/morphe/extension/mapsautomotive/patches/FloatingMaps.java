@@ -462,7 +462,7 @@ public final class FloatingMaps {
                     if (gearKnown) {
                         reverseAt = lastReverse(reverseAt, lastGear, coveredSince, now);
                         if (seen && card() == null && !cardRequested
-                                && cardDueUnderCamera(lastGear, reverseAt, Build.VERSION.SDK_INT)) {
+                                && cardDueUnderCamera(lastGear, reverseAt)) {
                             reverseAt = 0;
                             startCardUnderCamera();
                         }
@@ -517,10 +517,10 @@ public final class FloatingMaps {
 
     /**
      * The card may open under the reverse camera: in D (or M, S) right after R, while the camera still covers Maps.
-     * Android 9 pauses the camera when a screen starts on any display, so not there. Plain Java.
+     * Plain Java.
      */
-    static boolean cardDueUnderCamera(int gear, long reverseAt, int sdk) {
-        return sdk >= 29 && reverseAt != 0 && BydGear.driving(gear);
+    static boolean cardDueUnderCamera(int gear, long reverseAt) {
+        return reverseAt != 0 && BydGear.driving(gear);
     }
 
     // km/h now: the car's own speed on a BYD whose battery is read, else the last GPS fix's; NaN when neither is known.
@@ -1139,9 +1139,7 @@ public final class FloatingMaps {
             params.x = where[0];
             params.y = where[1];
             params.windowAnimations = 0;
-            if (Build.VERSION.SDK_INT >= 28) {
-                params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-            }
+            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             params.setTitle("Maps Car switch cover");
             ImageView view = new ImageView(application);
             view.setOnTouchListener((touched, event) -> true);
@@ -1424,7 +1422,7 @@ public final class FloatingMaps {
         try {
             Activity maps = starter.get();
             if (maps == null || maps.isDestroyed()) return;
-            if (covered(inFront.contains(maps), paused.contains(maps), Build.VERSION.SDK_INT)) {
+            if (covered(inFront.contains(maps), paused.contains(maps))) {
                 ReportLog.i(TAG, "Maps' task not moved to the front: another screen came up over Maps");
                 return;
             }
@@ -1455,12 +1453,11 @@ public final class FloatingMaps {
     }
 
     /**
-     * Another screen is over Maps' screen: it is stopped, or paused from Android 10 on, where the card's start on its own
-     * display does not pause it. On Android 9 only one activity is resumed at a time, so there the card's start may pause
-     * Maps itself and a pause says nothing. Plain Java.
+     * Another screen is over Maps' screen: it is stopped, or paused, which the card's start on its own display does not
+     * cause. Plain Java.
      */
-    static boolean covered(boolean started, boolean paused, int sdk) {
-        return !started || paused && sdk >= 29;
+    static boolean covered(boolean started, boolean paused) {
+        return !started || paused;
     }
 
     private static void holdCardLater() {
@@ -1478,7 +1475,7 @@ public final class FloatingMaps {
     // layout request, so the views under it no longer reach the window with theirs; letting it run lays out once for all
     // of them.
     private static void holdLayout(Activity activity, boolean hold) {
-        if (activity == null || Build.VERSION.SDK_INT < 29) return;
+        if (activity == null) return;
         try {
             View content = activity.findViewById(android.R.id.content);
             if (!(content instanceof ViewGroup)) return;
