@@ -70,7 +70,7 @@ val tunnelArrowPatch = bytecodePatch(
 // The check: the one method of the state method's class that calls the state method once and reads both of the
 // state's static Durations (ntd.l() in 26.11.300005.E). An instance void method whose first instruction no branch
 // reaches, so every run of it passes the tick inserted there.
-private fun BytecodePatchContext.locationStateCheck(state: ClassDef, update: Method): Method {
+internal fun BytecodePatchContext.locationStateCheck(state: ClassDef, update: Method): Method {
     val owner = classDefByOrNull(update.definingClass)
         ?: throw PatchException("Tunnel arrow: no class ${update.definingClass}")
     val durations = state.staticFields.filter { it.type.endsWith("/time/Duration;") }
@@ -117,7 +117,7 @@ private fun BytecodePatchContext.locationStateCheck(state: ClassDef, update: Met
     return check
 }
 
-private fun BytecodePatchContext.locationStateClass(): ClassDef {
+internal fun BytecodePatchContext.locationStateClass(): ClassDef {
     val found = mutableListOf<ClassDef>()
     classDefForEach { classDef ->
         if (classDef.type.startsWith("Lapp/morphe/")) return@classDefForEach
@@ -133,7 +133,7 @@ private fun BytecodePatchContext.locationStateClass(): ClassDef {
 }
 
 // The one instance method (ZZZ)V that creates the state (new-instance and its (ZZZ) constructor).
-private fun BytecodePatchContext.locationStateUpdate(stateType: String): Method {
+internal fun BytecodePatchContext.locationStateUpdate(stateType: String): Method {
     val found = mutableListOf<Method>()
     classDefForEach { classDef ->
         if (classDef.type.startsWith("Lapp/morphe/") || classDef.type == stateType) return@classDefForEach

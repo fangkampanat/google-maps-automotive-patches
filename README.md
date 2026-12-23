@@ -37,6 +37,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [MicroG-RE 
 - **BYD navigation volume** for spoken directions.
 - **BYD motion sensors**: On cars with the Dolphin's, the Seal's or the Sealion 7's sensors, Maps uses the car's gyro, accelerometer and speed to place the arrow between GPS fixes.
 - **Position and arrow**: The arrow is steadier while you drive, stop and go through tunnels. On Android 10, GPS keeps working while another app covers Maps during guidance. Each is a switch in one Settings row.
+- **Stuck position fix**: Maps starts from the car's GPS position, not from the place where it was last parked. If the arrow still stays far from the car while you're parked, Maps works out its position again after about 10 seconds.
 - **Google account**: Choose which Google account in MicroG-RE Maps uses.
 - **Traffic delay and trip bar**, off by default (turn each part on in Settings): "(+N min)" after the travel time shows the delay from traffic, and a bar in the trip box or beside the map shows the trip. Slow stretches and long waits are orange or red on the bar and on the route line.
 - **Navigation speech**: When Google's online voice has no prompt ready, Maps uses the head unit's voice, so you still hear street names.
@@ -102,7 +103,7 @@ Reports leave out your location, e-mail, VIN and push tokens, and are deleted af
 ## Patches list
 
 <!-- PATCHES_START -->
-[v0.3.0-dev.3](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.0-dev.3) · 22 patches
+[v0.3.0-dev.4](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.0-dev.4) · 23 patches
 
 Eligible versions: 26.11.300005.E.
 
@@ -126,6 +127,7 @@ Eligible versions: 26.11.300005.E.
 | Send to car | Lets phone Maps send a trip to the head unit through MicroG-RE (push routes, the notification service identity and maps.app.goo.gl links). A sent trip opens on the display Maps is on, so Maps stays in a launcher's map frame. Adds a Send to car row in Settings: a status check and the car's name in phone Maps (default "Vehicle 1"). |  |
 | Smooth arrow | Stops the arrow from jumping back while driving or stopping: it aims at where the car is now, not where a late position put it. A switch in the Position and arrow row in Settings. |  |
 | Speed limits | Shows Maps' own speed limit sign also without guidance, on every road where Google's map data has a limit. Google turns it on for this app only in some countries. |  |
+| Stuck position fix | Keeps Maps from starting at an old place: with a good GPS fix it leaves out the position it saved when the car last stopped. If the arrow still stays more than 200 m from GPS while the car is parked, Maps works out its position again. |  |
 | Traffic delay and trip bar | While navigating, shows "(+N min)" after the travel time when traffic adds to it, and a trip progress bar in the trip box or beside the map. Slow stretches and long waits are orange or red on the bar and on the route line. Off by default: turn each part on in the Traffic delay and trip bar row in Settings. Tested on a Dolphin and a Seal. |  |
 | Tunnel arrow | In tunnels, keeps the arrow normal (no grey arrow, no "Searching for GPS") for up to 3 minutes while Maps gets the car's speed from BYD motion sensors. A switch in the Position and arrow row in Settings. |  |
 | Tunnel rhythm | Without GPS (tunnels), Maps places the arrow about every second instead of every 1.5-2 s. A switch in the Position and arrow row in Settings. |  |

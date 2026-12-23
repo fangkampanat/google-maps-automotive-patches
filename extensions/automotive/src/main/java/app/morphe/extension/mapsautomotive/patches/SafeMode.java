@@ -57,11 +57,11 @@ public final class SafeMode {
             WINDOW_REFRESH = "window_refresh", SETTINGS_ROWS = "settings_rows", SMOOTH_ARROW = "smooth_arrow", TUNNEL_ARROW = "tunnel_arrow",
             TUNNEL_RHYTHM = "tunnel_rhythm", PIPELINE_PRIORITY = "pipeline_priority", LOCATION_KEEPER = "location_keeper",
             MAPS_ACCOUNT = "maps_account", TRAFFIC_DELAY = "traffic_delay", DC_CHARGING = "dc_charging", ARRIVAL_BAND = "arrival_band",
-            ZOOM_BUTTONS = "zoom_buttons";
+            ZOOM_BUTTONS = "zoom_buttons", STUCK_POSITION = "stuck_position";
     /** Every switchable feature, in the report screen's order. */
     static final String[] FEATURES = {UI_DENSITY, LANGUAGE, DRIVER_SIDE, COLOR_SCHEME, CLUSTER_SATELLITE, BUILDINGS_3D, SPEED_LIMITS, HOME_WORK,
             SEARCH_CARD_COLLAPSED, ZOOM_BUTTONS, TRAFFIC_DELAY, FLOATING_MAPS, BYD_BATTERY, DC_CHARGING, ARRIVAL_BAND, BATTERY_ICON, SEND_TO_CAR, MAPS_ACCOUNT, LOCATION_LOCKOUT_DELAY, GPS_INTERVAL, MOTION_SENSORS, WHEEL_SPEED,
-            SMOOTH_ARROW, TUNNEL_ARROW, TUNNEL_RHYTHM, PIPELINE_PRIORITY, LOCATION_KEEPER, BYD_NAVIGATION_VOLUME, NAVIGATION_SPEECH,
+            SMOOTH_ARROW, STUCK_POSITION, TUNNEL_ARROW, TUNNEL_RHYTHM, PIPELINE_PRIORITY, LOCATION_KEEPER, BYD_NAVIGATION_VOLUME, NAVIGATION_SPEECH,
             TTS_WARMUP, WINDOW_REFRESH, SETTINGS_ROWS};
     /** In the core patch; the others are in the APK only when their own patch was included. */
     private static final List<String> CORE = Arrays.asList(UI_DENSITY, LANGUAGE, DRIVER_SIDE, COLOR_SCHEME, CLUSTER_SATELLITE,
@@ -208,6 +208,7 @@ public final class SafeMode {
         if (included(GPS_INTERVAL)) names.add("BYD GPS interval");
         if (included(MOTION_SENSORS)) names.add("BYD motion sensors");
         if (included(SMOOTH_ARROW)) names.add("Smooth arrow");
+        if (included(STUCK_POSITION)) names.add("Stuck position fix");
         if (included(TUNNEL_ARROW)) names.add("Tunnel arrow");
         if (included(TUNNEL_RHYTHM)) names.add("Tunnel rhythm");
         if (included(PIPELINE_PRIORITY)) names.add("Position priority");

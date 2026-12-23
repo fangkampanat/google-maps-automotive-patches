@@ -483,6 +483,7 @@ final class ReportBuilder {
                 .put("wheel_speed", SafeMode.included(SafeMode.WHEEL_SPEED) ? WheelSpeed.report() : JSONObject.NULL)
                 .put("car_speed_probe", SafeMode.included(SafeMode.WHEEL_SPEED) ? CarSpeedProbe.report() : JSONObject.NULL)
                 .put("smooth_arrow", SafeMode.included(SafeMode.SMOOTH_ARROW) ? SmoothArrow.report(context) : JSONObject.NULL)
+                .put("stuck_position", SafeMode.included(SafeMode.STUCK_POSITION) ? StuckPosition.report() : JSONObject.NULL)
                 .put("tunnel_arrow", SafeMode.included(SafeMode.TUNNEL_ARROW) ? TunnelArrow.report(context) : JSONObject.NULL)
                 .put("tunnel_rhythm", SafeMode.included(SafeMode.TUNNEL_RHYTHM) ? TunnelRhythm.report(context) : JSONObject.NULL)
                 .put("pipeline_priority", SafeMode.included(SafeMode.PIPELINE_PRIORITY) ? PipelinePriority.report(context) : JSONObject.NULL)
