@@ -51,6 +51,7 @@ import app.morphe.extension.shared.Utils;
 @SuppressWarnings("unused")
 public final class SendToCarLinks {
     private static final String TAG = "MorpheSendToCar";
+    private static final String ORIGINAL_PACKAGE = "com.google.android.apps.maps";
     private static final String SHORT_LINK_HOST = "maps.app.goo.gl";
     private static final int TIMEOUT_MS = 6000;
     // A link sent from the phone a moment ago can answer 404 for a few seconds, and a cold start right after the
@@ -84,6 +85,15 @@ public final class SendToCarLinks {
     }
 
     private SendToCarLinks() {
+    }
+
+    /**
+     * Injection point: each package name GnpSdk puts into its registration and device-info requests.
+     * Google accepts them only under the package MicroG-RE signs Maps in as (its SPOOFED_PACKAGE_NAME);
+     * with Send to car switched off GnpSdk keeps this app's own package, as before Send to car existed.
+     */
+    public static String chimePackage(String own) {
+        return SafeMode.on(SafeMode.SEND_TO_CAR) ? ORIGINAL_PACKAGE : own;
     }
 
     /**

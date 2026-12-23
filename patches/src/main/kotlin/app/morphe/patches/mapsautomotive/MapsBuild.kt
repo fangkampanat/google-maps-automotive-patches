@@ -9,9 +9,9 @@ internal const val MAPS_VERSION = "26.11.300005.E"
 private const val INPUT_VERSION_CODE = "1068917791"
 private const val INPUT_MIN_SDK = "32"
 
-// The patched app's package name: Google's own. The manifest patch can also give the app another name; it then
-// renames Maps' own permissions, provider authorities and processes with it.
-internal val APP_PACKAGE_NAME: String = ORIGINAL_PACKAGE_NAME
+// The patched app's package name, not Google's, so it installs next to phone Maps. The manifest patch renames Maps' own
+// permissions, provider authorities and processes with it.
+internal const val APP_PACKAGE_NAME = "app.morphe.android.apps.maps.automotive"
 
 private val mapsBuildLogger = Logger.getLogger("app.morphe.patches.mapsautomotive.MapsBuild")
 

@@ -33,7 +33,7 @@ private const val RECEIVER = "app.morphe.extension.mapsautomotive.patches.MapsAc
 private const val SHELL_RECEIVER = "app.morphe.extension.mapsautomotive.patches.MapsAccount\$ShellReceiver"
 private const val ACTION = "app.morphe.mapsautomotive.SWITCH_ACCOUNT"
 // The same switch in Maps' own namespace, for senders that only send actions starting with the target's package.
-private const val PACKAGE_ACTION = "$ORIGINAL_PACKAGE_NAME.SWITCH_ACCOUNT"
+private const val PACKAGE_ACTION = "$APP_PACKAGE_NAME.SWITCH_ACCOUNT"
 private const val PERMISSION = "app.morphe.mapsautomotive.permission.SWITCH_ACCOUNT"
 private const val LOGIN_CONTROLLER_TRACE = "LoginControllerImpl."
 private const val ONE_ACCOUNT_WARNING = "In eGMM we should always have 0 or 1 accounts."

@@ -14,6 +14,7 @@ import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.BuilderInstruction
 import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
+import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
@@ -35,10 +36,10 @@ import java.util.logging.Logger
 
 // Send to car, a separate patch on top of the core one. Phone Maps sends a trip through Google's
 // notification service (Chime, "GnpSdk" in Maps) as a maps.app.goo.gl link; on the car Maps opens it
-// as a route preview. Two things stood in the way with MicroG-RE 7.2.2: push actions under Google's names, and the
-// short link, which Maps expands through Firebase Dynamic Links and MicroG-RE answers without data (MicroG-RE #329).
-// The links follow the feature switch at run time (SendToCarLinks); the push routes are fixed. Google accepts GnpSdk's
-// registration only under the package name MicroG-RE signs Maps in as; the app has that name, Google's own.
+// as a route preview. Three things stood in the way with MicroG-RE 7.2.2:
+// push actions under Google's names, the GnpSdk identity, and the short link, which Maps expands
+// through Firebase Dynamic Links and MicroG-RE answers without data (MicroG-RE #329). The identity and
+// the links follow the feature switch at run time (SendToCarLinks); the push routes are fixed.
 // Required: a missing anchor, an ambiguity or an unknown layout fails the patch.
 
 private const val SEND_TO_CAR_LINKS_CLASS = "Lapp/morphe/extension/mapsautomotive/patches/SendToCarLinks;"
@@ -54,11 +55,16 @@ private const val FALLBACK_VEHICLE_NAME = "Vehicle 1"
 private const val LINK_TARGET_INTERFACE = "Lapp/morphe/extension/mapsautomotive/patches/SendToCarLinks\$Target;"
 private const val OPEN_MAPS_LINK = "morpheOpenMapsLink"
 private const val CLEAR_SENT_TRIP = "morpheClearSentTrip"
+private const val CHIME_PACKAGE = "chimePackage"
 private const val EXTENSION_PREFIX = "Lapp/morphe/extension/"
 private const val INTENT = "Landroid/content/Intent;"
 private const val URI = "Landroid/net/Uri;"
 private const val STRING = "Ljava/lang/String;"
 private const val PATTERN = "Ljava/util/regex/Pattern;"
+private const val GET_PACKAGE_NAME = "Landroid/content/Context;->getPackageName()Ljava/lang/String;"
+private const val USER_SERIAL = "Landroid/os/UserManager;->getSerialNumberForUser(Landroid/os/UserHandle;)J"
+private const val GSERVICES_KEY_ERROR = "Exception reading GServices key"
+private const val GNP_TAG = "GnpSdk"
 private const val DYNAMIC_LINK_REGISTRAR = "Lcom/google/firebase/dynamiclinks/internal/FirebaseDynamicLinkRegistrar;"
 // Maps' own short-link pattern, as compiled in its URL pattern class.
 private const val SHORT_LINK_PATTERN = "^https?://maps\\.app\\.goo\\.gl/.+"
@@ -98,20 +104,19 @@ private val pushReceiverPatch = resourcePatch {
 @Suppress("unused")
 val sendToCarPatch = bytecodePatch(
     name = "Send to car",
-    description = "Lets phone Maps send a trip to the head unit through MicroG-RE (push routes and " +
-        "maps.app.goo.gl links). A sent trip opens on the display Maps is on, so Maps stays in a launcher's map frame. " +
-        "Adds a Send to car row in Settings: a status check and the car's name in phone Maps (default \"Vehicle 1\").",
+    description = "Lets phone Maps send a trip to the head unit through MicroG-RE (push routes, the notification " +
+        "service identity and maps.app.goo.gl links). A sent trip opens on the display Maps is on, so Maps stays in " +
+        "a launcher's map frame. Adds a Send to car row in Settings: a status check and the car's name in phone Maps " +
+        "(default \"Vehicle 1\").",
     default = true,
 ) {
     compatibleWith(compatibility)
     dependsOn(automotiveMicroGPatch, pushReceiverPatch)
 
     execute {
-        if (APP_PACKAGE_NAME != ORIGINAL_PACKAGE_NAME) {
-            throw PatchException("Google's notification service refuses $APP_PACKAGE_NAME: MicroG-RE signs Maps in as $ORIGINAL_PACKAGE_NAME")
-        }
         routePushStrings()
         logPushArrivals()
+        useOriginalPackageForChime()
         val sentTripHelper = expandSendToCarLinks()
         logTripPushes(sentTripHelper)
         keepTripOnMapsDisplay(sentTripHelper)
@@ -170,6 +175,83 @@ private fun BytecodePatchContext.routePushStrings() {
     sendToCarLogger.info("Routed push actions to MicroG-RE: $routes")
 }
 
+// GnpSdk puts Context.getPackageName() into its registration and device-info requests, while MicroG-RE
+// signs Maps in as SPOOFED_PACKAGE_NAME; Google rejects the mismatch, as it did for re-signed YouTube
+// (morphe-patches #3481). These requests are the ones built next to the device identity GnpSdk sends: one GnpSdk
+// class reads the GServices android ID and the user serial, and each builder takes both from it, directly or
+// through a ()Long wrapper. The registration request calls such a builder of its own class. Each package read there
+// passes through SendToCarLinks.chimePackage, which gives the original AAOS package while Send to car is on;
+// GnpSdk's other reads (PackageManager lookups, intents, metrics) stay. A builder that takes only one of the two, or
+// that reads no package name, is an unknown layout and fails the patch.
+private fun BytecodePatchContext.useOriginalPackageForChime() {
+    val mapsClasses = buildList { classDefForEach { if (!it.type.startsWith(EXTENSION_PREFIX)) add(it) } }
+
+    val identityClasses = mapsClasses.filter { classDef ->
+        classDef.isTagged(GNP_TAG) && classDef.methods.any { it.hasStringStarting(GSERVICES_KEY_ERROR) } &&
+            classDef.methods.any { it.callsAny(setOf(USER_SERIAL)) }
+    }
+    val identity = identityClasses.singleOrNull()
+        ?: throw PatchException("Expected one GnpSdk device identity class, found ${identityClasses.map { it.type }}")
+
+    // One part of the identity: the class's methods that read it, those that call them, and the wrappers elsewhere.
+    fun getters(reads: (Method) -> Boolean): Set<String> {
+        val longs = identity.methods.filter { it.returnType == "J" }
+        val readers = longs.filter(reads).map { it.key() }.toSet()
+        val own = readers + longs.filter { it.callsAny(readers) }.map { it.key() }
+        return own + mapsClasses.flatMap { classDef ->
+            classDef.methods.filter {
+                it.returnType == "Ljava/lang/Long;" && it.parameterTypes.isEmpty() && it.callsAny(own)
+            }
+        }.map { it.key() }
+    }
+    val androidId = getters { it.hasStringStarting(GSERVICES_KEY_ERROR) }
+    val userSerial = getters { it.callsAny(setOf(USER_SERIAL)) }
+    val identityGetters = androidId + userSerial
+
+    val direct = mapsClasses.flatMap { classDef ->
+        classDef.methods.filter { it.key() !in identityGetters && it.callsAny(identityGetters) }
+    }
+    direct.forEach {
+        if (it.packageReads().isEmpty() || !it.callsAny(androidId) || !it.callsAny(userSerial)) {
+            throw PatchException("Unknown use of GnpSdk's device identity: ${it.key()}")
+        }
+    }
+    val directKeys = direct.map { it.key() }.toSet()
+    val viaBuilder = mapsClasses.flatMap { classDef ->
+        val ownBuilders = directKeys.filter { it.startsWith(classDef.type + "->") }.toSet()
+        if (ownBuilders.isEmpty()) return@flatMap emptyList()
+        classDef.methods.filter { it.key() !in directKeys && it.packageReads().isNotEmpty() && it.callsAny(ownBuilders) }
+    }
+    if (direct.isEmpty()) throw PatchException("GnpSdk device-info builders not found")
+    if (viaBuilder.isEmpty()) throw PatchException("GnpSdk registration builder not found")
+
+    requireExtensionMethod(SEND_TO_CAR_LINKS_CLASS, CHIME_PACKAGE, listOf(STRING), STRING)
+    val builders = direct + viaBuilder
+    var reads = 0
+    builders.forEach { method ->
+        val mutable = mutableMethodOf(method)
+        val code = mutable.implementation!!.instructions
+        // From the last read, so the earlier indices stay valid.
+        mutable.packageReads().sortedDescending().forEach { index ->
+            val result = code.getOrNull(index + 1)
+            if (result?.opcode != Opcode.MOVE_RESULT_OBJECT) throw PatchException("Unexpected GnpSdk package read in $method")
+            val register = result.registerA()
+            mutable.addInstructions(
+                index + 2,
+                """
+                    invoke-static/range { v$register .. v$register }, $SEND_TO_CAR_LINKS_CLASS->$CHIME_PACKAGE($STRING)$STRING
+                    move-result-object v$register
+                """.trimIndent(),
+            )
+            reads++
+        }
+    }
+    sendToCarLogger.info(
+        "GnpSdk identity: $reads package reads in ${builders.size} methods pass through $CHIME_PACKAGE: " +
+            builders.joinToString { it.key() },
+    )
+}
+
 // Firebase's message intake: the service's one (Intent)V method that checks the push RECEIVE action (routed
 // above). Its start passes the intent to SendToCarPush.pushReceived, which logs when each push arrived against
 // Google's send time (only times, nothing of the content); Maps' handling is unchanged.
@@ -196,7 +278,7 @@ private fun BytecodePatchContext.logPushArrivals() {
 // Maps' Send to car push handler: the one method outside the extension that both builds the trip's intent with
 // the sent-trip helper (a helper call returning an Intent) and asks for START_ACTIVITIES_FROM_BACKGROUND, a
 // (?, ?, Object)V payload callback. Its start asks SendToCarPush.tripPushReceived, and returns at once while Send to
-// car is switched off (the push arrives all the same: the app has Google's own package name). It then calls one private
+// car is switched off (a push can still come then, from the registration made while it was on). It then calls one private
 // (?, Z)V method of its class twice, with true before opening the trip at once and with false before posting
 // only the notification; each call passes that boolean to SendToCarPush.tripShown first. A duplicate of the route
 // on screen returns before either. Returns nothing; a missing or ambiguous anchor fails the patch.
@@ -765,5 +847,19 @@ private fun Instruction.registerA() = (this as OneRegisterInstruction).registerA
 private fun MethodReference.key() = "$definingClass->$name${parameterTypes.joinToString("", "(", ")")}$returnType"
 
 private fun FieldReference.key() = "$definingClass->$name:$type"
+
+private fun Method.packageReads(): List<Int> =
+    implementation?.instructions?.mapIndexedNotNull { index, instruction ->
+        index.takeIf { memberKey(instruction) == GET_PACKAGE_NAME }
+    }.orEmpty()
+
+private fun Method.callsAny(keys: Set<String>) =
+    implementation?.instructions?.any { memberKey(it) in keys } == true
+
+private fun Method.hasStringStarting(prefix: String) =
+    implementation?.instructions?.any { it.stringLiteral()?.startsWith(prefix) == true } == true
+
+private fun ClassDef.isTagged(tag: String) =
+    methods.firstOrNull { it.name == "<clinit>" }?.implementation?.instructions?.any { it.stringLiteral() == tag } == true
 
 private fun Instruction.stringLiteral() = ((this as? ReferenceInstruction)?.reference as? StringReference)?.string

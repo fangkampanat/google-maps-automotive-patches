@@ -60,7 +60,6 @@ import java.util.logging.Logger
 // volume (BydNavigationVolumePatch.kt) and 3D buildings (Buildings3dPatch.kt).
 
 internal const val ORIGINAL_PACKAGE_NAME = "com.google.android.apps.maps"
-internal const val PATCHED_PACKAGE_NAME = "app.morphe.android.apps.maps.automotive"
 // Present the phone Maps certificate first; the AAOS certificate
 // (SHA-1 58e1c4133f7441ec3d2c270270a14802da47ba0e) is the fallback.
 private const val SPOOFED_CERT_SHA1 = "38918a453d07199354f8b19af05ec6562ced5788"
@@ -223,19 +222,16 @@ private fun patchManifest(document: Document, appName: String) {
     // Phone and AAOS Maps share a package name and the GUI may offer this patch for both.
     // Reject anything but the AAOS build before changing the manifest.
     val usesSdk = requireAutomotiveInput(manifest)
-    val packageName = APP_PACKAGE_NAME
     val appOwnedPermissionRenames = collectAppOwnedPermissionRenames(document)
 
-    manifest.setAttribute("package", packageName)
+    manifest.setAttribute("package", APP_PACKAGE_NAME)
     usesSdk.setAttribute("android:minSdkVersion", OUTPUT_MIN_SDK)
     leaveSharedUser(manifest)
 
     rewriteManifestAttributes(manifest, appOwnedPermissionRenames)
     validateAppOwnedPermissionRenames(document, appOwnedPermissionRenames)
-    if (packageName != ORIGINAL_PACKAGE_NAME) {
-        val movedComponents = moveToRenamedMainProcess(manifest)
-        logger.info("Moved $movedComponents components from process $ORIGINAL_PACKAGE_NAME to $packageName")
-    }
+    val movedComponents = moveToRenamedMainProcess(manifest)
+    logger.info("Moved $movedComponents components from process $ORIGINAL_PACKAGE_NAME to $APP_PACKAGE_NAME")
     val renamedLabels = renameAppLabels(manifest, appName)
     logger.info("Set $renamedLabels app and chooser labels to \"$appName\"")
     ensureQueryPackage(document, manifest)
@@ -302,7 +298,7 @@ private fun addReportActivity(document: Document, manifest: Element, reportLabel
             setAttribute("android:name", REPORT_ACTIVITY)
             setAttribute("android:process", REPORT_PROCESS)
             setAttribute("android:exported", "false")
-            setAttribute("android:taskAffinity", "${APP_PACKAGE_NAME}.report")
+            setAttribute("android:taskAffinity", "$APP_PACKAGE_NAME.report")
             setAttribute("android:launchMode", launchMode)
             setAttribute("android:configChanges", configChanges)
             setAttribute("android:label", reportLabel)
@@ -434,10 +430,7 @@ private fun renameAppLabels(manifest: Element, appName: String): Int {
     return rename(application)
 }
 
-// Empty where the app keeps Google's package name: Maps' own permissions keep their names with it.
 private fun collectAppOwnedPermissionRenames(document: Document): Map<String, String> {
-    val packageName = APP_PACKAGE_NAME
-    if (packageName == ORIGINAL_PACKAGE_NAME) return emptyMap()
     val renames = linkedMapOf<String, String>()
 
     manifestPermissionDeclarationTags.forEach { tagName ->
@@ -449,10 +442,10 @@ private fun collectAppOwnedPermissionRenames(document: Document): Map<String, St
 
             renames[name] = when {
                 name.startsWith("$ORIGINAL_PACKAGE_NAME.") ->
-                    name.replaceFirst(ORIGINAL_PACKAGE_NAME, packageName)
+                    name.replaceFirst(ORIGINAL_PACKAGE_NAME, APP_PACKAGE_NAME)
 
-                name.startsWith('.') -> "$packageName$name"
-                else -> "${packageName}_$name"
+                name.startsWith('.') -> "$APP_PACKAGE_NAME$name"
+                else -> "${APP_PACKAGE_NAME}_$name"
             }
         }
     }
@@ -576,12 +569,12 @@ private fun String.rewriteManifestRoute() =
 
 // MicroG-RE, and the two apps of the report's setup list (ReportBuilder.OTHER_PACKAGES) that Maps does
 // not declare itself, so that Android 11+ shows them to this app: phone Patched Maps and the prior-art
-// AAOS build. An app with Google's package name also sees the one with this patch's own name.
-private fun queryPackages() = listOf(
+// AAOS build.
+private val queryPackages = listOf(
     GMS_CORE_PACKAGE_NAME,
     "app.morphe.android.apps.maps",
     "com.google.android.apps.maps.automotive",
-) + listOf(PATCHED_PACKAGE_NAME).filter { it != APP_PACKAGE_NAME }
+)
 
 private fun ensureQueryPackage(document: Document, manifest: Element) {
     val queries = manifest.directChildren("queries").firstOrNull()
@@ -594,7 +587,7 @@ private fun ensureQueryPackage(document: Document, manifest: Element) {
             }
         }
 
-    queryPackages().forEach { name ->
+    queryPackages.forEach { name ->
         val exists = queries.directChildren("package").any {
             it.getAttribute("android:name") == name
         }
