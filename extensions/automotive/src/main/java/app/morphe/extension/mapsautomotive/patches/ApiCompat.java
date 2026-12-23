@@ -54,6 +54,8 @@ import java.util.Set;
  * member's parameters (receiver first) and return type, calls the member itself on API 30+,
  * and below that uses an Android 10 equivalent, a documented no-op or an empty result.
  * Members whose types do not exist on API 29 are handled at their call sites instead.
+ * Maps 26.11 is compiled for minSdk 32: there the patch redirects the calls in Maps' own code, and
+ * {@link Android12Compat} has the members of API 31 and 32.
  */
 @SuppressWarnings({"deprecation", "unused"})
 public final class ApiCompat {
@@ -422,6 +424,14 @@ public final class ApiCompat {
      * insets still arrive through OnApplyWindowInsetsListener, without animation callbacks.
      */
     public static boolean hasWindowInsetsAnimations() {
+        return atLeastR();
+    }
+
+    /**
+     * ResourcesLoader exists from API 30. Below that, the account menu keeps the theme in the app instead of one that
+     * the car maker supplies.
+     */
+    public static boolean hasResourcesLoader() {
         return atLeastR();
     }
 

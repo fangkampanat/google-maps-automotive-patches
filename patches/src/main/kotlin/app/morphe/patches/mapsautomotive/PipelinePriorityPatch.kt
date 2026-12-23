@@ -37,6 +37,7 @@ val pipelinePriorityPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch)
 
     execute {
+        if (notOnThisMapsBuild("Position priority")) return@execute
         requireExtensionMethod(PIPELINE_PRIORITY, "priority", listOf("I"), "I")
         requireExtensionMethod(PIPELINE_PRIORITY, "priority", listOf("Ljava/lang/String;", "I"), "I")
         val (method, index) = threadPriorityCall()

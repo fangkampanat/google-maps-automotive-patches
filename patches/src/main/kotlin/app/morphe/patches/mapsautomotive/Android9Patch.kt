@@ -61,6 +61,7 @@ internal val android9ManifestPatch = resourcePatch {
     dependsOn(manifestPatch)
 
     execute {
+        if (notOnThisMapsBuild()) return@execute
         document("AndroidManifest.xml").use { document ->
             val usesSdk = document.getElementsByTagName("uses-sdk").item(0) as? Element
                 ?: throw PatchException("The manifest has no uses-sdk")
@@ -83,11 +84,13 @@ val android9Patch = bytecodePatch(
     extendWith(ANDROID9_EXTENSION)
 
     execute {
+        if (notOnThisMapsBuild("Android 9 (API 28)")) return@execute
         hookAndroid9Start()
     }
 
     // After every other patch's execute and finalize except the core's, which adds only calls of its extension.
     finalize {
+        if (notOnThisMapsBuild()) return@finalize
         val ours = android9ExtensionClasses()
         routeRecordingCanvas(ours)
         routeAndroid10Members(ours)

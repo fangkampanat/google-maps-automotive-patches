@@ -70,13 +70,15 @@ final class ReportBuilder {
     private static final long LOG_WINDOW_MS = 3 * ReportStore.DAY_MS;
     private static final String PROVIDER_PACKAGE = "app.revanced.android.gms";
     /**
-     * Apps that may get in the way: stock Maps, phone Patched Maps, the prior-art AAOS build and Google
-     * Play services. Android 11+ hides them unless declared: Maps' manifest declares stock Maps and Play
-     * services, the patch adds the other two (from 0.1.3), so null means not installed.
+     * Apps that may get in the way: stock Maps, this patch's app for Maps 26.10, phone Patched Maps, the
+     * prior-art AAOS build and Google Play services, without this app itself. Android 11+ hides them unless
+     * declared: Maps' manifest declares stock Maps and Play services, the patch adds the others (from
+     * 0.1.3), so null means not installed.
      * Google Play services' name is joined at run time: the patch rewrites that exact string everywhere
      * in the APK to MicroG-RE's package (a literal would report MicroG-RE under this name).
      */
-    private static final String[] OTHER_PACKAGES = {"com.google.android.apps.maps", "app.morphe.android.apps.maps",
+    private static final String[] OTHER_PACKAGES = {"com.google.android.apps.maps",
+            "app.morphe.android.apps.maps.automotive", "app.morphe.android.apps.maps",
             "com.google.android.apps.maps.automotive", String.join(".", "com", "google", "android", "gms")};
 
     private ReportBuilder() {
@@ -437,6 +439,7 @@ final class ReportBuilder {
     private static JSONObject setup(Context context) throws JSONException {
         JSONObject packages = new JSONObject();
         for (String name : OTHER_PACKAGES) {
+            if (name.equals(context.getPackageName())) continue;
             Object version = JSONObject.NULL;
             try {
                 PackageInfo info = context.getPackageManager().getPackageInfo(name, 0);

@@ -73,6 +73,7 @@ val batteryIconPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch)
 
     execute {
+        if (notOnThisMapsBuild("Battery icon")) return@execute
         requireExtensionMethod(BATTERY_ICON_CLASS, "arrivalText", listOf(OBJECT, CHAR_SEQUENCE), CHAR_SEQUENCE)
         requireExtensionMethod(BATTERY_ICON_CLASS, "arrivalIcon", listOf(OBJECT, CHAR_SEQUENCE), OBJECT)
         requireExtensionMethod(BATTERY_ICON_CLASS, "departureText", listOf(CHAR_SEQUENCE), CHAR_SEQUENCE)

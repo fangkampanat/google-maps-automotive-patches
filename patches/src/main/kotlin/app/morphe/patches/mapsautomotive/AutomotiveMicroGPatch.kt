@@ -73,7 +73,6 @@ internal const val MAIN_CLASS = "Lcom/google/android/maps/MapsActivity;"
 private const val MAIN_ACTIVITY_NAME = "com.google.android.maps.MapsActivity"
 private const val APPLICATION_NAME = "com.google.android.apps.gmm.car.embedded.app.EmbeddedGoogleMapsApplication"
 internal const val APPLICATION_CLASS = "Lcom/google/android/apps/gmm/car/embedded/app/EmbeddedGoogleMapsApplication;"
-private const val INPUT_MIN_SDK = "30"
 private const val OUTPUT_MIN_SDK = "29"
 private const val AUTOMOTIVE_FEATURE = "android.hardware.type.automotive"
 private const val GMS_VERSION_METADATA = "com.google.android.gms.version"
@@ -146,6 +145,7 @@ internal val manifestPatch = resourcePatch {
         addReportIcon()
         document("AndroidManifest.xml").use { document ->
             patchManifest(document, appName)
+            restoreAndroid10Resources(mapsActivity(document.documentElement).getAttribute("android:theme"))
         }
     }
 }
@@ -191,12 +191,17 @@ val automotiveMicroGPatch = bytecodePatch(
         injectGmsCoreCheck()
         injectNavigationTtsWarmup()
         injectWindowRefresh()
-        redirectApiModelOutlines()
+        redirectNewApiMembers()
         replaceWindowBoundsCalls()
         replaceInstallSourceCalls()
         replaceCloseGuardCalls()
         replacePercentFormatChains()
         guardInsetsAnimationCallbackSetter()
+        guardViewTranslationSetter()
+        guardTypefaceFontLookup()
+        guardResourcesLoaderTheme()
+        useGlyphOutlinesWithoutTextShaper()
+        replaceAccessibilityEventConstructors()
         guardCarCreation()
         skipSystemUserExit()
         applyUiDensity()
@@ -218,16 +223,19 @@ private fun patchManifest(document: Document, appName: String) {
     // Phone and AAOS Maps share a package name and the GUI may offer this patch for both.
     // Reject anything but the AAOS build before changing the manifest.
     val usesSdk = requireAutomotiveInput(manifest)
+    val packageName = MapsBuild.current.packageName
     val appOwnedPermissionRenames = collectAppOwnedPermissionRenames(document)
 
-    manifest.setAttribute("package", PATCHED_PACKAGE_NAME)
+    manifest.setAttribute("package", packageName)
     usesSdk.setAttribute("android:minSdkVersion", OUTPUT_MIN_SDK)
     leaveSharedUser(manifest)
 
     rewriteManifestAttributes(manifest, appOwnedPermissionRenames)
     validateAppOwnedPermissionRenames(document, appOwnedPermissionRenames)
-    val movedComponents = moveToRenamedMainProcess(manifest)
-    logger.info("Moved $movedComponents components from process $ORIGINAL_PACKAGE_NAME to $PATCHED_PACKAGE_NAME")
+    if (packageName != ORIGINAL_PACKAGE_NAME) {
+        val movedComponents = moveToRenamedMainProcess(manifest)
+        logger.info("Moved $movedComponents components from process $ORIGINAL_PACKAGE_NAME to $packageName")
+    }
     val renamedLabels = renameAppLabels(manifest, appName)
     logger.info("Set $renamedLabels app and chooser labels to \"$appName\"")
     ensureQueryPackage(document, manifest)
@@ -282,8 +290,7 @@ private fun addReportActivity(document: Document, manifest: Element, reportLabel
     val components = application.directChildren("activity") + application.directChildren("activity-alias")
     val taken = components.map { it.getAttribute("android:name") }.filter { it == REPORT_ACTIVITY || it == REPORT_LAUNCHER }
     if (taken.isNotEmpty()) throw PatchException("Components already declared: ${taken.joinToString()}")
-    val mapsActivity = application.directChildren("activity").singleOrNull { it.getAttribute("android:name") == MAIN_ACTIVITY_NAME }
-        ?: throw PatchException("Expected one $MAIN_ACTIVITY_NAME")
+    val mapsActivity = mapsActivity(manifest)
     val launchMode = mapsActivity.getAttribute("android:launchMode")
     val configChanges = mapsActivity.getAttribute("android:configChanges")
     if (launchMode.isEmpty() || configChanges.isEmpty()) {
@@ -295,7 +302,7 @@ private fun addReportActivity(document: Document, manifest: Element, reportLabel
             setAttribute("android:name", REPORT_ACTIVITY)
             setAttribute("android:process", REPORT_PROCESS)
             setAttribute("android:exported", "false")
-            setAttribute("android:taskAffinity", "$PATCHED_PACKAGE_NAME.report")
+            setAttribute("android:taskAffinity", "${MapsBuild.current.packageName}.report")
             setAttribute("android:launchMode", launchMode)
             setAttribute("android:configChanges", configChanges)
             setAttribute("android:label", reportLabel)
@@ -339,13 +346,15 @@ private fun addReportActivity(document: Document, manifest: Element, reportLabel
     )
 }
 
+private fun mapsActivity(manifest: Element): Element =
+    manifest.directChildren("application").single().directChildren("activity")
+        .singleOrNull { it.getAttribute("android:name") == MAIN_ACTIVITY_NAME }
+        ?: throw PatchException("Expected one $MAIN_ACTIVITY_NAME")
+
 private fun requireAutomotiveInput(manifest: Element): Element {
     val usesSdk = manifest.directChildren("uses-sdk").singleOrNull()
         ?: throw PatchException("Expected one uses-sdk element in the AAOS Maps manifest")
-    val minSdk = usesSdk.getAttribute("android:minSdkVersion")
-    if (minSdk != INPUT_MIN_SDK) {
-        throw PatchException("Expected the AAOS Maps build with minSdk $INPUT_MIN_SDK, found '$minSdk'")
-    }
+    MapsBuild.select(usesSdk.getAttribute("android:minSdkVersion"), manifest.getAttribute("android:versionCode"))
 
     val application = manifest.directChildren("application").singleOrNull()
         ?: throw PatchException("Expected one application element")
@@ -388,7 +397,7 @@ private fun moveToRenamedMainProcess(node: Node): Int {
     if (node is Element) {
         val process = node.getAttribute("android:process")
         if (process == ORIGINAL_PACKAGE_NAME || process.startsWith("$ORIGINAL_PACKAGE_NAME:")) {
-            node.setAttribute("android:process", PATCHED_PACKAGE_NAME + process.removePrefix(ORIGINAL_PACKAGE_NAME))
+            node.setAttribute("android:process", MapsBuild.current.packageName + process.removePrefix(ORIGINAL_PACKAGE_NAME))
             moved++
         }
     }
@@ -425,7 +434,10 @@ private fun renameAppLabels(manifest: Element, appName: String): Int {
     return rename(application)
 }
 
+// Empty where the app keeps Google's package name: Maps' own permissions keep their names with it.
 private fun collectAppOwnedPermissionRenames(document: Document): Map<String, String> {
+    val packageName = MapsBuild.current.packageName
+    if (packageName == ORIGINAL_PACKAGE_NAME) return emptyMap()
     val renames = linkedMapOf<String, String>()
 
     manifestPermissionDeclarationTags.forEach { tagName ->
@@ -437,10 +449,10 @@ private fun collectAppOwnedPermissionRenames(document: Document): Map<String, St
 
             renames[name] = when {
                 name.startsWith("$ORIGINAL_PACKAGE_NAME.") ->
-                    name.replaceFirst(ORIGINAL_PACKAGE_NAME, PATCHED_PACKAGE_NAME)
+                    name.replaceFirst(ORIGINAL_PACKAGE_NAME, packageName)
 
-                name.startsWith('.') -> "$PATCHED_PACKAGE_NAME$name"
-                else -> "${PATCHED_PACKAGE_NAME}_$name"
+                name.startsWith('.') -> "$packageName$name"
+                else -> "${packageName}_$name"
             }
         }
     }
@@ -532,7 +544,7 @@ private fun validateAppOwnedPermissionRenames(
 }
 
 private fun String.replaceOriginalPackage() =
-    replace(ORIGINAL_PACKAGE_NAME, PATCHED_PACKAGE_NAME)
+    replace(ORIGINAL_PACKAGE_NAME, MapsBuild.current.packageName)
 
 private val manifestPermissionDeclarationTags = setOf(
     "permission",
@@ -564,12 +576,12 @@ private fun String.rewriteManifestRoute() =
 
 // MicroG-RE, and the two apps of the report's setup list (ReportBuilder.OTHER_PACKAGES) that Maps does
 // not declare itself, so that Android 11+ shows them to this app: phone Patched Maps and the prior-art
-// AAOS build.
-private val queryPackages = listOf(
+// AAOS build. An app with Google's package name also sees the one with this patch's own name.
+private fun queryPackages() = listOf(
     GMS_CORE_PACKAGE_NAME,
     "app.morphe.android.apps.maps",
     "com.google.android.apps.maps.automotive",
-)
+) + listOf(PATCHED_PACKAGE_NAME).filter { it != MapsBuild.current.packageName }
 
 private fun ensureQueryPackage(document: Document, manifest: Element) {
     val queries = manifest.directChildren("queries").firstOrNull()
@@ -582,7 +594,7 @@ private fun ensureQueryPackage(document: Document, manifest: Element) {
             }
         }
 
-    queryPackages.forEach { name ->
+    queryPackages().forEach { name ->
         val exists = queries.directChildren("package").any {
             it.getAttribute("android:name") == name
         }
@@ -933,7 +945,10 @@ private fun BytecodePatchContext.patchAvailabilityChecks() {
     // R8 inlined GooglePlayServicesUtilLight into this method on 120003.E, so there is no
     // integer delegate to prove it. Require the provider manifest-version read and the
     // provider package lookup instead of accepting a signature-only match.
-    val instructions = method.implementation!!.instructions
+    // On 26.11 the method asks one delegate, which holds both reads. ProviderInstaller asks the
+    // delegate too, so that one also reports success.
+    val delegate = if (MapsBuild.current == MapsBuild.MAPS_26_11) availabilityDelegate(method, parameters) else null
+    val instructions = (delegate ?: method).implementation!!.instructions
     val versionReads = instructions.count { stringReferenceOf(it)?.string == GMS_VERSION_METADATA }
     val packageLookups = instructions.count {
         it.methodReferenceOrNull()?.let { reference ->
@@ -942,19 +957,37 @@ private fun BytecodePatchContext.patchAvailabilityChecks() {
                 reference.parameterTypes.map { type -> type.toString() } == listOf("Ljava/lang/String;", "I")
         } == true
     }
-    if (versionReads != 1 || packageLookups < 1 || method.implementation!!.registerCount < 1) {
+    val checks = listOfNotNull(method, delegate)
+    if (versionReads != 1 || packageLookups < 1 || checks.any { it.implementation!!.registerCount < 1 }) {
         throw PatchException(
-            "Unexpected availability check: $method; version reads=$versionReads, package lookups=$packageLookups",
+            "Unexpected availability check: ${checks.last()}; version reads=$versionReads, package lookups=$packageLookups",
         )
     }
 
-    method.addInstructions(
-        0,
-        """
-            const/4 v0, 0x0
-            return v0
-        """.trimIndent(),
-    )
+    checks.forEach { check ->
+        check.addInstructions(
+            0,
+            """
+                const/4 v0, 0x0
+                return v0
+            """.trimIndent(),
+        )
+    }
+}
+
+// The one static method with the same [parameters] and an int result that the availability check calls.
+private fun BytecodePatchContext.availabilityDelegate(check: Method, parameters: List<String>): MutableMethod {
+    val delegates = check.implementation!!.instructions
+        .filter { it.opcode == Opcode.INVOKE_STATIC }
+        .mapNotNull { it.methodReferenceOrNull() }
+        .filter { it.returnType == "I" && it.parameterTypes.map { type -> type.toString() } == parameters }
+        .distinct()
+    val delegate = delegates.singleOrNull()
+        ?: throw PatchException("Expected one availability delegate in $check, found ${delegates.joinToString()}")
+    logger.info("Resolved Google Play services availability delegate: $delegate")
+    return mutableClassDefBy(delegate.definingClass).methods.single {
+        it.name == delegate.name && it.returnType == delegate.returnType && it.parameterTypes == delegate.parameterTypes
+    }
 }
 
 private val patchesReleaseVersionFingerprint = Fingerprint(

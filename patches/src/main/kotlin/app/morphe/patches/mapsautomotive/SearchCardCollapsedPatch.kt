@@ -42,6 +42,7 @@ val searchCardCollapsedPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch)
 
     execute {
+        if (notOnThisMapsBuild("Search card starts collapsed")) return@execute
         requireExtensionMethod(SEARCH_CARD_CLASS, "startCollapsed", emptyList(), "Z")
         val state = searchCardStateInterface()
         val implementations = mutableListOf<ClassDef>()

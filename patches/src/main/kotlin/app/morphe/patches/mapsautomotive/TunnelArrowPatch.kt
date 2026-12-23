@@ -43,6 +43,7 @@ val tunnelArrowPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch)
 
     execute {
+        if (notOnThisMapsBuild("Tunnel arrow")) return@execute
         requireExtensionMethod(TUNNEL_ARROW, "tick", listOf(), "V")
         requireExtensionMethod(TUNNEL_ARROW, "recentFix", listOf("Z", "Z"), "Z")
         requireExtensionMethod(TUNNEL_ARROW, "noFix10s", listOf("Z"), "Z")

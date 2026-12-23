@@ -42,6 +42,7 @@ val navigationSpeechPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch)
 
     execute {
+        if (notOnThisMapsBuild("Navigation speech")) return@execute
         requireExtensionMethod(NAVIGATION_SPEECH_CLASS, "bothVoices", listOf("I"), "Z")
         requireExtensionMethod(NAVIGATION_SPEECH_CLASS, "localReady", listOf("Ljava/lang/Object;", "Ljava/lang/Object;"), "Z")
         requireExtensionMethod(NAVIGATION_SPEECH_CLASS, "onlineResult", listOf("Z"), "V")

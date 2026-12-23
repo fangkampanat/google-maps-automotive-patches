@@ -39,6 +39,7 @@ val tunnelRhythmPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch)
 
     execute {
+        if (notOnThisMapsBuild("Tunnel rhythm")) return@execute
         requireExtensionMethod(TUNNEL_RHYTHM, "taskStart", listOf(), "V")
         requireExtensionMethod(TUNNEL_RHYTHM, "delay", listOf("J"), "J")
 

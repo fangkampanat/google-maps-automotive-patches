@@ -94,6 +94,7 @@ val bydMotionSensorsPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch)
 
     execute {
+        if (notOnThisMapsBuild("BYD motion sensors")) return@execute
         requireExtensionMethod(MOTION_SENSORS_CLASS, "defaultSensor", listOf(SENSOR_MANAGER, "I"), SENSOR)
         requireExtensionMethod(MOTION_SENSORS_CLASS, "type", listOf(SENSOR), "I")
         requireExtensionMethod(MOTION_SENSORS_CLASS, "onEvent", listOf(SENSOR_EVENT), "V")

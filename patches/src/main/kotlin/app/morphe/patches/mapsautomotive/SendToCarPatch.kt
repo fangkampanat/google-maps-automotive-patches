@@ -96,6 +96,7 @@ private val requiredPushActions = listOf(
 private val pushReceiverPatch = resourcePatch {
     dependsOn(manifestPatch)
     execute {
+        if (notOnThisMapsBuild()) return@execute
         document("AndroidManifest.xml").use { document ->
             routePushActions(document.documentElement)
             validatePushReceiver(document)
@@ -116,6 +117,7 @@ val sendToCarPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch, pushReceiverPatch)
 
     execute {
+        if (notOnThisMapsBuild("Send to car")) return@execute
         routePushStrings()
         logPushArrivals()
         useOriginalPackageForChime()

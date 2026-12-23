@@ -72,6 +72,7 @@ val trafficDelayPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch)
 
     execute {
+        if (notOnThisMapsBuild("Traffic delay and trip bar")) return@execute
         requireExtensionMethod(TRAFFIC_DELAY, "onGuidance", listOf("Ljava/lang/Object;"), "V")
         requireExtensionMethod(TRAFFIC_DELAY, "guidance", listOf("Z"), "V")
         requireExtensionMethod(TRAFFIC_DELAY, "lineStretches", listOf("Ljava/lang/Object;", "Ljava/util/Collection;"), "Ljava/util/Collection;")

@@ -53,6 +53,7 @@ private val smoothLogger = Logger.getLogger("app.morphe.patches.mapsautomotive.S
 private val smoothArrowManifestPatch = resourcePatch {
     dependsOn(manifestPatch)
     execute {
+        if (notOnThisMapsBuild()) return@execute
         document("AndroidManifest.xml").use { document ->
             val application = document.getElementsByTagName("application").item(0) as Element
             val receivers = document.getElementsByTagName("receiver")
@@ -86,6 +87,7 @@ val smoothArrowPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch, smoothArrowManifestPatch)
 
     execute {
+        if (notOnThisMapsBuild("Smooth arrow")) return@execute
         requireExtensionMethod(SMOOTH_ARROW, "routeEnd", listOf("D", "Ljava/lang/Object;", "D", "D", "D", "D"), "D")
         requireExtensionMethod(SMOOTH_ARROW, "freeEnd", listOf("D", "D", "Ljava/lang/Object;"), "D")
         requireExtensionMethod(SMOOTH_ARROW, "routeEndVelocity", listOf("D"), "D")

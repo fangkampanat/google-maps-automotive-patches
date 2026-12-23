@@ -48,6 +48,7 @@ val homeWorkShortcutsPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch)
 
     execute {
+        if (notOnThisMapsBuild("Home and Work shortcuts")) return@execute
         requireExtensionMethod(HOME_WORK_CLASS, "label", listOf("Ljava/lang/String;", "I", "I"), "Ljava/lang/String;")
         requireExtensionMethod(HOME_WORK_CLASS, "icon", listOf("I"), "I")
         requireExtensionMethod(HOME_WORK_CLASS, "click", listOf(CLICK_LISTENER), CLICK_LISTENER)

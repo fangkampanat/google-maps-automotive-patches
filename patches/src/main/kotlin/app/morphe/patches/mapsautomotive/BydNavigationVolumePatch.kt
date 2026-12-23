@@ -39,6 +39,7 @@ val bydNavigationVolumePatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch)
 
     execute {
+        if (notOnThisMapsBuild("BYD navigation volume")) return@execute
         routeMediaAlertAudio()
         IncludedFeatures.features += "byd_navigation_volume"
     }

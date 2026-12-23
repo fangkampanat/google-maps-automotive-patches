@@ -70,6 +70,7 @@ val zoomButtonsPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch)
 
     execute {
+        if (notOnThisMapsBuild("Zoom buttons")) return@execute
         requireExtensionMethod(ZOOM_BUTTONS_CLASS, "shown", listOf(ZOOM_MODEL, "Z"), "Z")
         requireExtensionMethod(ZOOM_BUTTONS_CLASS, "install", listOf("Landroid/app/Activity;"), "V")
         requireExtensionMethod(ZOOM_BUTTONS_CLASS, "getSettingsTitle", listOf("Landroid/content/Context;"), "Ljava/lang/String;")

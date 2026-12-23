@@ -44,6 +44,7 @@ val bydLocationFlickerPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch)
 
     execute {
+        if (notOnThisMapsBuild("BYD location flicker fix")) return@execute
         delayLocationLockout()
         IncludedFeatures.features += "location_lockout_delay"
     }

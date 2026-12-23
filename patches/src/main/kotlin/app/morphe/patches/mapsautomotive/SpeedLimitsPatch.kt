@@ -53,6 +53,7 @@ val speedLimitsPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch)
 
     execute {
+        if (notOnThisMapsBuild("Speed limits")) return@execute
         requireSpeedLimitsMethods()
         val source = limitSource()
         forceSourceFlags(source)

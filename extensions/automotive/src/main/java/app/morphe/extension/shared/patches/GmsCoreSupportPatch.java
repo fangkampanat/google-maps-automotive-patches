@@ -25,6 +25,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
 
@@ -43,8 +44,6 @@ import app.morphe.extension.mapsautomotive.patches.MicroGNotice;
 import app.morphe.extension.mapsautomotive.patches.MicroGReminders;
 import app.morphe.extension.mapsautomotive.patches.UiDensityPatch;
 import app.morphe.extension.shared.Logger;
-import app.morphe.extension.shared.ResourceType;
-import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.requests.Requester;
 import app.morphe.extension.shared.requests.Route;
@@ -87,6 +86,15 @@ public class GmsCoreSupportPatch {
         String originalPackageName = getOriginalPackageName();
         return originalPackageName == null
                 || originalPackageName.equals(context.getPackageName());
+    }
+
+    /**
+     * @return If the installed app has the meta-data that the patch adds for MicroG-RE's sign-in.
+     */
+    private static boolean hasPatchedManifest(Context context) throws PackageManager.NameNotFoundException {
+        Bundle metaData = context.getPackageManager()
+                .getApplicationInfo(context.getPackageName(), PackageManager.GET_META_DATA).metaData;
+        return metaData != null && metaData.containsKey(GMS_CORE_PACKAGE_NAME + ".SPOOFED_PACKAGE_NAME");
     }
 
     private static void open(Activity context, String queryOrLink) {
@@ -200,12 +208,10 @@ public class GmsCoreSupportPatch {
     public static void checkGmsCore(Activity context) {
         try {
             // Verify the user has not included GmsCore for a root installation.
-            // GmsCore Support changes the package name, but with a mounted installation
-            // all manifest changes are ignored and the original package name is used.
-            // Must check both original package name and if resources load correctly
-            // to allow changing to original package name with YT Music.
-            if (isPackageNameOriginal(context) && ResourceUtils.getIdentifier(
-                    ResourceType.STRING, "gms_core_dialog_title") == 0) {
+            // With a mounted installation all manifest changes are ignored and the original
+            // package name is used. The patched app for Maps 26.11 has that name too, so the
+            // patched manifest is what tells the two apart.
+            if (isPackageNameOriginal(context) && !hasPatchedManifest(context)) {
                 Logger.printInfo(() -> "App is mounted with root, but GmsCore patch was included");
                 // Cannot use localize text here, since the app will load resources
                 // from the unpatched app and all patch strings are missing.

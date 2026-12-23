@@ -45,6 +45,7 @@ val bydGpsIntervalPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch)
 
     execute {
+        if (notOnThisMapsBuild("BYD GPS interval")) return@execute
         requireExtensionMethod(GPS_INTERVAL_CLASS, "interval", listOf("J"), "J")
         hookFastGpsRequest()
         IncludedFeatures.features += "gps_interval"

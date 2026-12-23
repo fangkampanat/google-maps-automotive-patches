@@ -56,6 +56,7 @@ val buildings3dPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch)
 
     execute {
+        if (notOnThisMapsBuild("3D buildings")) return@execute
         useBuildings3d()
         useSaved3dLayerOnCluster()
         IncludedFeatures.features += "buildings_3d"

@@ -45,6 +45,7 @@ private val accountLogger = Logger.getLogger("app.morphe.patches.mapsautomotive.
 private val accountSwitchManifestPatch = resourcePatch {
     dependsOn(manifestPatch)
     execute {
+        if (notOnThisMapsBuild()) return@execute
         document("AndroidManifest.xml").use { addAccountSwitch(it) }
     }
 }
@@ -60,6 +61,7 @@ val accountSwitchPatch = bytecodePatch(
     dependsOn(automotiveMicroGPatch, accountSwitchManifestPatch)
 
     execute {
+        if (notOnThisMapsBuild("Google account switch")) return@execute
         requireExtensionMethod(MAPS_ACCOUNT, "setController", listOf("Ljava/lang/Object;"), "V")
         requireExtensionMethod(MAPS_ACCOUNT, "preferredFirst", listOf("Ljava/util/List;"), "Ljava/util/List;")
         requireExtensionMethod(MAPS_ACCOUNT, "preferredOf", listOf("Ljava/util/List;", "Ljava/lang/Object;"), "Ljava/lang/Object;")
