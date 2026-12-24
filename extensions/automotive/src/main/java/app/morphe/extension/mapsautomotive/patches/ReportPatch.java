@@ -766,6 +766,7 @@ public final class ReportPatch {
             case SafeMode.MOTION_SENSORS: return thai ? "เซนเซอร์การเคลื่อนที่ของ BYD" : "BYD motion sensors";
             case SafeMode.WHEEL_SPEED: return thai ? "ความเร็วรถ BYD ให้ Maps" : "BYD speed for Maps";
             case SafeMode.SMOOTH_ARROW: return thai ? "ลูกศรไม่กระตุกถอยหลัง" : "Smooth arrow";
+            case SafeMode.EVEN_MOTION: return thai ? "แผนที่ขยับสม่ำเสมอ" : "Even map motion";
             case SafeMode.STUCK_POSITION: return thai ? "แก้ตำแหน่งค้างผิดที่" : "Stuck position fix";
             case SafeMode.TUNNEL_ARROW: return thai ? "ลูกศรปกติในอุโมงค์" : "Tunnel arrow";
             case SafeMode.TUNNEL_RHYTHM: return thai ? "ตำแหน่งทุกวินาทีในอุโมงค์" : "Tunnel rhythm";
@@ -804,6 +805,7 @@ public final class ReportPatch {
             case SafeMode.MOTION_SENSORS: return thai ? "Maps ไม่ใช้เซนเซอร์การเคลื่อนที่ของรถ" : "Maps uses none of the car's motion sensors";
             case SafeMode.WHEEL_SPEED: return thai ? "Maps ไม่ได้รับความเร็วจากรถ" : "Maps gets no speed from the car";
             case SafeMode.SMOOTH_ARROW: return thai ? "ลูกศรอาจกระตุกถอยหลังเมื่อตำแหน่งมาช้า" : "the arrow may jump back when positions arrive late";
+            case SafeMode.EVEN_MOTION: return thai ? "แผนที่อาจขยับไม่สม่ำเสมอ" : "the map may move less evenly";
             case SafeMode.STUCK_POSITION: return thai ? "ตอนจอด ตำแหน่งอาจค้างอยู่ที่เก่าจนกว่าจะเปิด Maps ใหม่" : "parked, the position may stay at an old place until Maps is reopened";
             case SafeMode.TUNNEL_ARROW: return thai ? "ในอุโมงค์ลูกศรเป็นสีเทาและ Maps ค้นหา GPS" : "in tunnels the arrow turns grey and Maps searches for GPS";
             case SafeMode.TUNNEL_RHYTHM: return thai ? "ในอุโมงค์ลูกศรขยับทุก 1.5–2 วินาที" : "in tunnels the arrow moves every 1.5-2 s";
