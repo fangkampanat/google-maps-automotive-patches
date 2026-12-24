@@ -106,7 +106,7 @@ Reports leave out your location, e-mail, VIN and push tokens, and are deleted af
 ## Patches list
 
 <!-- PATCHES_START -->
-[v0.3.0-dev.11](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.0-dev.11) · 26 patches
+[v0.3.0-dev.13](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.0-dev.13) · 26 patches
 
 Eligible versions: 26.11.300005.E.
 
