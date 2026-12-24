@@ -34,10 +34,11 @@ import java.lang.ref.WeakReference;
  * just above Maps' logo and speed limit sign, or the top one (the dialog's choice): the display speed in
  * km/h as the dashboard shows it (BYD SDK, twice a second; none in P) and the battery as the dashboard shows it (BYD
  * battery's reading, every 10 s), drawn as the horizontal battery with the number inside, colored by level. Only on
- * MapsActivity on the car's main display, full screen or a split-screen pane at least 45% of the display wide: Maps'
- * cards and buttons take about 620 px of a pane (Quick Controls' 40:60 split), so a 50:50 pane leaves about
- * 330 px beside them for the pill and a 40% pane too little. BYD keeps both panes resumed, so the pill follows Maps'
- * resume and pause there too. Not in picture-in-picture, not in the floating window (LimitedMapsActivity, on its own
+ * MapsActivity on the car's main display, full screen or a split-screen pane at least 35% of the display wide (Quick
+ * Controls' smaller pane has 40%). Maps' cards and buttons take about 620 px of a pane, so below 45% the turn card covers
+ * the top corner and the pill is at the bottom one whatever the choice, above the trip card where that leaves no room
+ * beside it. BYD keeps both panes resumed, so the pill follows Maps' resume and pause there too. Not in
+ * picture-in-picture, not in the floating window (LimitedMapsActivity, on its own
  * display) or another small window. Hidden while BYD battery has no fresh reading. A tap opens BYD battery's dialog.
  * The view is added on top of Maps' content and only draws; Maps' screens are not changed.
  * <p>
@@ -54,9 +55,13 @@ final class MapChip {
     /** Failed reads in a row that keep the last speed, and the last gear (as the floating window). */
     private static final int SPEED_MISSES = 3, GEAR_MISSES = 5;
     /** The smallest share of the display's width and height Maps' content may have for the pill (split-screen panes). */
-    private static final float MIN_WIDTH = .45f, MIN_HEIGHT = .6f;
+    private static final float MIN_WIDTH = .35f, MIN_HEIGHT = .6f;
+    /** Below this share of the display's width there is no room for the pill beside Maps' turn card. */
+    private static final float TOP_WIDTH = .45f;
     /** Maps' boxes at the bottom corner on the map's side (300005.E): its speed limit sign and, under it, its logo. */
     private static final MapsBox[] MAPS_BOXES = {new MapsBox("speed_limit_view"), new MapsBox("watermark_view")};
+    /** Maps' trip card during guidance, at the bottom beside the button column (300005.E). */
+    private static final MapsBox TRIP_CARD = new MapsBox("status_card_view");
     /** The pill's bottom margin when Maps has no such ids: clears Maps' logo (80 px at 1.5 to 1.69 px per dp). */
     private static final int FIXED_BOTTOM_DP = 56;
     /** boxTop's answers: no box shown at the pill's corner, or no such id in this Maps. */
@@ -76,8 +81,9 @@ final class MapChip {
     /** Why attach() gave no pill: "no content view", or "no map layer" while Maps builds its views. */
     private static String notAttached = "no content view";
     /**
-     * Where the pill went last: "top", "above_maps_box" (just above Maps' logo and speed limit sign), "bottom"
-     * (neither shown at that corner) or "bottom_fixed" (no such ids: a fixed margin); null before it was placed.
+     * Where the pill went last: "top", "above_trip_card" (no room beside it), "above_maps_box" (just above Maps' logo
+     * and speed limit sign), "bottom" (none of them at that corner) or "bottom_fixed" (no such ids for the logo and the
+     * sign: a fixed margin); null before it was placed.
      */
     private static volatile String position;
     // The reading thread.
@@ -246,7 +252,7 @@ final class MapChip {
             screenWidth = real.widthPixels;
             screenHeight = real.heightPixels;
         }
-        // Full screen or a split-screen pane of at least 45% of the width (split panes have the full height).
+        // Full screen or a split-screen pane of at least 35% of the width (split panes have the full height).
         if (content.getWidth() < screenWidth * MIN_WIDTH || content.getHeight() < screenHeight * MIN_HEIGHT) return "narrow window";
         return null;
     }
@@ -395,11 +401,12 @@ final class MapChip {
     // when they show at this corner (again each tick: the sign comes and goes).
     private static void place(Activity activity, Chip view) {
         boolean right = onRight();
-        boolean top = BatteryIcon.mapAtTop(activity);
+        View parent = (View) view.getParent();
+        // The whole pane's width: the pill's parent leaves out the strip of Maps' buttons.
+        boolean top = BatteryIcon.mapAtTop(activity) && activity.findViewById(android.R.id.content).getWidth() >= screenWidth * TOP_WIDTH;
         int margin = view.dp(16);
         int edge = margin;
         String now = top ? "top" : "bottom";
-        View parent = (View) view.getParent();
         if (parent != null) {
             int[] where = new int[2];
             parent.getLocationInWindow(where);
@@ -417,6 +424,11 @@ final class MapChip {
                     // 4 dp clear of Maps' sign, or of its logo without a sign.
                     edge = Math.max(edge, parent.getHeight() - boxTop + view.dp(4));
                     now = "above_maps_box";
+                }
+                int cardTop = tripCardTop(activity, parent, where, right, margin + view.widest() + view.dp(8));
+                if (cardTop != NOT_THERE && parent.getHeight() - cardTop + view.dp(8) > edge) {
+                    edge = parent.getHeight() - cardTop + view.dp(8);
+                    now = "above_trip_card";
                 }
             }
         }
@@ -436,7 +448,7 @@ final class MapChip {
         view.post(TripProgressBar::pillMoved);
     }
 
-    /** One of Maps' views at the bottom corner, found by its id. */
+    /** One of Maps' views at the bottom, found by its id. */
     private static final class MapsBox {
         final String name;
         /** -1 before the lookup, 0 when Maps has no such id. */
@@ -464,6 +476,32 @@ final class MapChip {
     }
 
     private static int boxTop(MapsBox box, Activity activity, View parent, int[] where, boolean right) {
+        View found = find(box, activity, parent);
+        if (found == null) return box.id == 0 ? NO_ID : NOT_THERE;
+        int[] at = new int[2];
+        found.getLocationInWindow(at);
+        // Only at the pill's corner: its middle on the pill's half of the parent.
+        int middle = at[0] + found.getWidth() / 2 - where[0];
+        if (right != (middle > parent.getWidth() / 2)) return NOT_THERE;
+        return at[1] - where[1];
+    }
+
+    /**
+     * The top of Maps' trip card in [parent]'s coordinates when it reaches into the [room] the pill needs from its side,
+     * else NOT_THERE. The place on the screen: {@link TripCardEdge} moves the card after its layout.
+     */
+    private static int tripCardTop(Activity activity, View parent, int[] where, boolean right, int room) {
+        View card = find(TRIP_CARD, activity, parent);
+        if (card == null || card.getWidth() == 0) return NOT_THERE;
+        int[] at = new int[2];
+        card.getLocationInWindow(at);
+        int left = at[0] - where[0];
+        boolean clear = right ? left + card.getWidth() <= parent.getWidth() - room : left >= room;
+        return clear ? NOT_THERE : at[1] - where[1];
+    }
+
+    /** Maps' view for [box] while it is shown and has a height, else null. */
+    private static View find(MapsBox box, Activity activity, View parent) {
         if (box.id < 0) {
             try {
                 box.id = MapLayer.id(activity, box.name);
@@ -472,21 +510,15 @@ final class MapChip {
             }
             if (box.id == 0) ReportLog.w(TAG, "Maps' " + box.name + " not found: the pill does not keep clear of it");
         }
-        if (box.id == 0) return NO_ID;
+        if (box.id == 0) return null;
         View found = box.view.get();
         if (found == null || !found.isShown() || found.getRootView() != parent.getRootView()) {
             found = shown(parent.getRootView(), box.id);
             box.view = new WeakReference<>(found);
         }
-        // Empty without a sign or logo. Not a box taller than half the map (another layout reusing the id): the pill
-        // would leave its corner.
-        if (found == null || found.getHeight() == 0 || found.getHeight() > parent.getHeight() / 2) return NOT_THERE;
-        int[] at = new int[2];
-        found.getLocationInWindow(at);
-        // Only at the pill's corner: its middle on the pill's half of the parent.
-        int middle = at[0] + found.getWidth() / 2 - where[0];
-        if (right != (middle > parent.getWidth() / 2)) return NOT_THERE;
-        return at[1] - where[1];
+        // Empty without a sign, a logo or a trip. Not a box taller than half the map (another layout reusing the id): the
+        // pill would leave its corner.
+        return found == null || found.getHeight() == 0 || found.getHeight() > parent.getHeight() / 2 ? null : found;
     }
 
     // The first shown view with [id] under [view], parents before their children.
@@ -622,9 +654,18 @@ final class MapChip {
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            setMeasuredDimension(width(speed >= 0), (int) Math.ceil(height));
+        }
+
+        private int width(boolean withSpeed) {
             float width = pad + batteryWidth() + pad;
-            if (speed >= 0) width += speedWidth() + gap + unitPaint.measureText(unit) + 2 * lineMargin + lineWidth;
-            setMeasuredDimension((int) Math.ceil(width), (int) Math.ceil(height));
+            if (withSpeed) width += speedWidth() + gap + unitPaint.measureText(unit) + 2 * lineMargin + lineWidth;
+            return (int) Math.ceil(width);
+        }
+
+        /** The width with a speed, also in P: the pill does not change its place when the car drives off. */
+        int widest() {
+            return width(true);
         }
 
         @Override

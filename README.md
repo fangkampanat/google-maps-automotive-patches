@@ -18,7 +18,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [MicroG-RE 
 - **Speed limits**: Maps' speed limit sign also shows without guidance, where Google's map data has a limit (few on Thai roads so far).
 - **Home and Work** replace the third and fourth icons under the search box. Tap one to start the route to the place saved in your Google account.
 - **Search card starts collapsed**, off by default (choose it in Morphe Desktop): The search card opens with only the search box.
-- **Vehicle icon**: Google's 3D car, SUV or truck on the map instead of the arrow, downloaded from Google once (about 0.4 MB). The arrow is the default.
+- **Vehicle icon**: A 3D car on the map instead of the arrow: Google's car, SUV or truck, or a BYD Dolphin. The one you choose is downloaded once (up to 0.3 MB), from Google or, for the Dolphin, from this project's server. The arrow is the default.
 - **Floating window**: During guidance, when the camera, another app or Home covers Maps, a small window shows the next turn, the map and the arrival time. On BYD it shows only in D, and after P, R or N only once the car has been in D for 30 seconds, so it never covers the rear camera. After you start guidance, keep Maps open for about 10 seconds, or about 30 while driving, so the window can get ready. It needs "Display over other apps", which the Floating window row in Maps' Settings opens. If the window doesn't show on Android 12 or newer, turn on "Use picture-in-picture" in that row.
 - **Cluster map**: If Maps also draws a map on the instrument cluster, it uses the main map's colors and layers.
 
@@ -106,7 +106,7 @@ Reports leave out your location, e-mail, VIN and push tokens, and are deleted af
 ## Patches list
 
 <!-- PATCHES_START -->
-[v0.3.0-dev.10](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.0-dev.10) · 26 patches
+[v0.3.0-dev.11](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.0-dev.11) · 26 patches
 
 Eligible versions: 26.11.300005.E.
 
@@ -136,7 +136,7 @@ Eligible versions: 26.11.300005.E.
 | Traffic delay and trip bar | While navigating, shows "(+N min)" after the travel time when traffic adds to it, and a trip progress bar in the trip box or beside the map. Slow stretches and long waits are orange or red on the bar and on the route line. Off by default: turn each part on in the Traffic delay and trip bar row in Settings. Tested on a Dolphin and a Seal. |  |
 | Tunnel arrow | In tunnels, keeps the arrow normal (no grey arrow, no "Searching for GPS") for up to 3 minutes while Maps gets the car's speed from BYD motion sensors. A switch in the Position and arrow row in Settings. |  |
 | Tunnel rhythm | Without GPS (tunnels), Maps places the arrow about every second instead of every 1.5-2 s. A switch in the Position and arrow row in Settings. |  |
-| Vehicle icon | Adds a Vehicle icon row to Settings: Google's 3D car, SUV or truck on the map instead of the arrow. The arrow stays until you choose one, and whenever Maps can't show the icon. |  |
+| Vehicle icon | Adds a Vehicle icon row to Settings: Google's 3D car, SUV or truck, or a BYD Dolphin, on the map instead of the arrow. The arrow stays until you choose one, and whenever Maps can't show the icon. |  |
 | Zoom buttons | Hides the + and - buttons beside the map and moves the arrival time card to the edge, so more of the map shows. The Zoom buttons row in Settings brings the buttons back or leaves the card where it was. |  |
 
 <!-- PATCHES_END -->

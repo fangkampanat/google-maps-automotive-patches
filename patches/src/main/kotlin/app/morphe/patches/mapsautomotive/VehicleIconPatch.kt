@@ -31,7 +31,7 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
 import java.util.logging.Logger
 
-// Vehicle icon: Google's 3D car, SUV or truck on the map instead of the arrow. Class names are those of 26.11.300005.E.
+// Vehicle icon: a 3D car on the map instead of the arrow, Google's or one of the project's server. Class names are those of 26.11.300005.E.
 // The displayer (hxv, "NavatarDisplayer" in Maps' dump) starts with every car map. When Google's switch is on it reads the
 // icon's name, color and version from Maps' store (mjp) for the current travel mode, loads the model and puts it on the
 // map. This build has no screen that fills the store, and one of the store's two forms cannot even be written.
@@ -69,7 +69,7 @@ private val vehicleIconLogger = Logger.getLogger("app.morphe.patches.mapsautomot
 @Suppress("unused")
 val vehicleIconPatch = bytecodePatch(
     name = "Vehicle icon",
-    description = "Adds a Vehicle icon row to Settings: Google's 3D car, SUV or truck on the map instead of the arrow. " +
+    description = "Adds a Vehicle icon row to Settings: Google's 3D car, SUV or truck, or a BYD Dolphin, on the map instead of the arrow. " +
         "The arrow stays until you choose one, and whenever Maps can't show the icon.",
     default = true,
 ) {

@@ -1,6 +1,7 @@
 package app.morphe.extension.mapsautomotive.patches;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.view.View;
@@ -22,30 +23,32 @@ import java.util.concurrent.atomic.AtomicInteger;
 import app.morphe.extension.shared.Utils;
 
 /**
- * Google's 3D car, SUV or truck on the map instead of the arrow (patch "Vehicle icon", switch "vehicle_icon"), chosen in
- * the "Vehicle icon" row in Maps' Settings. The arrow is the default.
+ * A 3D car on the map instead of the arrow (patch "Vehicle icon", switch "vehicle_icon"): Google's car, SUV or truck, or
+ * one of the cars that the project's server offers, chosen in the "Vehicle icon" row in Maps' Settings. The arrow is the
+ * default.
  * <p>
  * Maps for Android Automotive has the code that shows such an icon, but no screen to choose one, and Google's switch for
  * it is off. The class that shows it ({@link Controller}, which the patch adds) reads the icon's name from Maps' own
- * store, looks it up in Google's list of models, loads the model and gives it to the map. The list and the models come from
- * the head unit ({@link VehicleModels}, which downloads them once). When a step fails, Maps keeps the arrow without a word,
- * so the steps are noted here for the problem report.
+ * store, looks it up in a list of models, loads the model and gives it to the map. The list and the model come from the
+ * head unit ({@link VehicleModels}, which downloads the model once). When a step fails, Maps keeps the arrow without a
+ * word, so the steps are noted here for the problem report.
  * <p>
  * The owner's choice is kept here and copied into Maps' store before Maps reads it. While the arrow is chosen and no icon
  * was used since Maps started, Google's switch keeps its value and Maps runs as without the patch. With an icon chosen the
- * switch is off until the files are there, then on. After a change back to the arrow it stays on until Maps restarts, so
+ * switch is off until its model is there, then on. After a change back to the arrow it stays on until Maps restarts, so
  * that Maps itself takes the icon off the map.
  */
 @SuppressWarnings("unused")
 public final class VehicleIcon {
     private static final String TAG = "MorpheVehicleIcon";
     private static final String PREFERENCES = "morphe_vehicle_icon", KEY_ICON = "icon";
-    /** The names in Google's list of models; an empty name is Maps' arrow. */
-    private static final String ARROW = "", CAR = "car", SUV = "SUV", TRUCK = "truck";
+    /** The last chosen car of the server: its entry in the server's list and its name for Maps. */
+    private static final String KEY_MODEL = "model", KEY_MODEL_NAME = "model_name";
+    /** Google's names of its models; an empty name is Maps' arrow. */
+    static final String ARROW = "", CAR = "car", SUV = "SUV", TRUCK = "truck";
     /** In Maps' name of the marker while it shows a model. */
     private static final String MODEL_MARKER = "CUSTOM_3D_CHEVRON";
-    private static final String[] CHOICES = {ARROW, CAR, SUV, TRUCK};
-    static final String[] MODELS = {CAR, SUV, TRUCK};
+    static final String[] GOOGLE_ICONS = {CAR, SUV, TRUCK};
 
     /** Maps' class that shows the icon. The patch makes it implement this. */
     public interface Controller {
@@ -62,10 +65,51 @@ public final class VehicleIcon {
         Object morpheMarker();
     }
 
+    /** What the owner chose: the arrow, one of {@link #GOOGLE_ICONS}, or the server's car [own] with its id as [icon]. */
+    static final class Choice {
+        final String icon;
+        final VehicleModels.Model own;
+        /** The name in Maps' store and list. */
+        final String mapsName;
+
+        private Choice(String icon, VehicleModels.Model own, String mapsName) {
+            this.icon = icon;
+            this.own = own;
+            this.mapsName = mapsName;
+        }
+
+        private static Choice google(String icon) {
+            return new Choice(icon, null, icon);
+        }
+
+        /** [own] in Maps' other place for the server's cars than the last one, unless it is still that car and file. */
+        private static Choice own(Context context, VehicleModels.Model own) {
+            SharedPreferences preferences = preferences(context);
+            VehicleModels.Model last = savedModel(preferences);
+            boolean first = VehicleModels.OWN[0].equals(preferences.getString(KEY_MODEL_NAME, VehicleModels.OWN[0]));
+            boolean stays = last == null || VehicleModels.key(last.id, last).equals(VehicleModels.key(own.id, own));
+            return new Choice(own.id, own, VehicleModels.OWN[first == stays ? 0 : 1]);
+        }
+
+        String label(boolean thai) {
+            if (own != null) return own.label(thai);
+            switch (icon) {
+                case CAR: return thai ? "รถเก๋ง" : "Car";
+                case SUV: return "SUV";
+                case TRUCK: return thai ? "รถกระบะ" : "Truck";
+                default: return thai ? "ลูกศร" : "Arrow";
+            }
+        }
+
+        private boolean same(Choice other) {
+            return icon.equals(other.icon) && (own == null ? other.own == null : own.same(other.own));
+        }
+    }
+
     /** The controllers of the maps that run now. */
     private static final Set<Controller> running = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     /** The owner's choice, null before it is read. */
-    private static volatile String chosen;
+    private static volatile Choice chosen;
     /** Google's own switch at Maps' last read, null before it. */
     private static volatile Boolean mapsFlag;
     /** Whether Maps was let to show an icon in this process. */
@@ -86,9 +130,10 @@ public final class VehicleIcon {
         mapsFlag = maps;
         try {
             if (!SafeMode.on(SafeMode.VEHICLE_ICON)) return maps;
-            if (!chosen(Utils.getContext()).isEmpty()) {
+            Context context = Utils.getContext();
+            if (!choice(context).icon.isEmpty()) {
                 // Maps would load a list of its own and keep it until it restarts.
-                if (!VehicleModels.ready()) return false;
+                if (!VehicleModels.ready(context)) return false;
                 used = true;
             }
             return maps || used;
@@ -107,7 +152,7 @@ public final class VehicleIcon {
             if (wanted(context)) VehicleModels.prepare(context);
             // Without a choice Maps' store stays as Maps has it. Switched off, the arrow comes back.
             if (!preferences(context).contains(KEY_ICON)) return;
-            String wanted = SafeMode.on(SafeMode.VEHICLE_ICON) ? chosen(context) : ARROW;
+            String wanted = SafeMode.on(SafeMode.VEHICLE_ICON) ? choice(context).mapsName : ARROW;
             if (wanted.equals(controller.morpheIcon())) return;
             controller.morpheSetIcon(wanted);
             // One form of Maps' store takes an icon for driving only.
@@ -170,23 +215,43 @@ public final class VehicleIcon {
 
     /** Whether an icon is chosen and the patch is on. */
     static boolean wanted(Context context) {
-        return SafeMode.on(SafeMode.VEHICLE_ICON) && !chosen(context).isEmpty();
+        return SafeMode.on(SafeMode.VEHICLE_ICON) && !choice(context).icon.isEmpty();
     }
 
-    /** The files are there, or it is time to try again: the running maps start again. Main thread. */
+    /** The model is there, or it is time to try again: the running maps start again. Main thread. */
     static void modelsReady() {
-        if (wanted(Utils.getContext())) refresh();
+        Context context = Utils.getContext();
+        if (wanted(context) && VehicleModels.ready(context)) refresh();
     }
 
-    private static String chosen(Context context) {
-        String icon = chosen;
-        if (icon == null) {
-            String saved = preferences(context).getString(KEY_ICON, ARROW);
-            icon = ARROW;
-            for (String choice : CHOICES) if (choice.equals(saved)) icon = choice;
-            chosen = icon;
+    static Choice choice(Context context) {
+        Choice choice = chosen;
+        if (choice == null) {
+            choice = saved(preferences(context));
+            chosen = choice;
         }
-        return icon;
+        return choice;
+    }
+
+    private static Choice saved(SharedPreferences preferences) {
+        String icon = preferences.getString(KEY_ICON, ARROW);
+        for (String google : GOOGLE_ICONS) if (google.equals(icon)) return Choice.google(google);
+        if (!icon.isEmpty()) {
+            // The server's list may no longer have the car: its entry is kept with the choice.
+            VehicleModels.Model own = savedModel(preferences);
+            if (own != null && own.id.equals(icon)) return new Choice(icon, own, preferences.getString(KEY_MODEL_NAME, VehicleModels.OWN[0]));
+            ReportLog.w(TAG, "the saved vehicle icon is unknown: " + icon);
+        }
+        return Choice.google(ARROW);
+    }
+
+    /** The last chosen car of the server, or null. */
+    private static VehicleModels.Model savedModel(SharedPreferences preferences) {
+        try {
+            return VehicleModels.Model.from(new JSONObject(preferences.getString(KEY_MODEL, "{}")));
+        } catch (JSONException damaged) {
+            return null;
+        }
     }
 
     private static SharedPreferences preferences(Context context) {
@@ -227,16 +292,7 @@ public final class VehicleIcon {
         if (!SafeMode.on(context, SafeMode.VEHICLE_ICON)) {
             return (thai ? "ลูกศรชั่วคราว (เปิดคืนใน " : "Arrow for now (back on in ") + ReportPatch.reportPlace(context, thai) + ")";
         }
-        return label(chosen(context), thai);
-    }
-
-    private static String label(String icon, boolean thai) {
-        switch (icon) {
-            case CAR: return thai ? "รถเก๋ง" : "Car";
-            case SUV: return "SUV";
-            case TRUCK: return thai ? "รถกระบะ" : "Truck";
-            default: return thai ? "ลูกศร" : "Arrow";
-        }
+        return choice(context).label(thai);
     }
 
     /** Injection point: the row's click action. */
@@ -254,34 +310,90 @@ public final class VehicleIcon {
             return;
         }
         Activity host = activity;
+        Context app = host.getApplicationContext();
+        boolean server = VehicleModels.hasServer(), known = !VehicleModels.offered(app).isEmpty();
+        Dialog[] shown = {chooser(host, container, subtitle, !server || known ? null : Boolean.TRUE)};
+        if (!server) return;
+        List<Choice> before = choices(app);
+        VehicleModels.askServer(app, answered -> {
+            // The chosen car has a new file or name: as if it was chosen again.
+            Choice now = choice(app);
+            for (VehicleModels.Model model : VehicleModels.offered(app)) {
+                if (now.own != null && model.id.equals(now.icon) && !model.same(now.own)) choose(host, Choice.own(app, model), container, subtitle);
+            }
+            if (!shown[0].isShowing() || host.isFinishing() || host.isDestroyed()) return;
+            // The rows as they are now, unless nothing would change.
+            if (known && same(before, choices(app))) return;
+            shown[0].dismiss();
+            shown[0] = chooser(host, container, subtitle, answered || known ? null : Boolean.FALSE);
+        });
+    }
+
+    /** The rows of the chooser: the arrow, Google's models and the server's cars, also a chosen one that its list lost. */
+    private static List<Choice> choices(Context context) {
+        List<Choice> choices = new ArrayList<>();
+        choices.add(Choice.google(ARROW));
+        for (String google : GOOGLE_ICONS) choices.add(Choice.google(google));
+        for (VehicleModels.Model model : VehicleModels.offered(context)) choices.add(Choice.own(context, model));
+        Choice now = choice(context);
+        if (index(choices, now) < 0) choices.add(now);
+        return choices;
+    }
+
+    private static int index(List<Choice> choices, Choice choice) {
+        for (int i = 0; i < choices.size(); i++) if (choices.get(i).icon.equals(choice.icon)) return i;
+        return -1;
+    }
+
+    private static boolean same(List<Choice> some, List<Choice> others) {
+        if (some.size() != others.size()) return false;
+        for (int i = 0; i < some.size(); i++) if (!some.get(i).same(others.get(i))) return false;
+        return true;
+    }
+
+    /** [asking]: the server's cars are not known yet (true) or could not be asked for (false); null: nothing to say. */
+    private static Dialog chooser(Activity host, View container, String[] subtitle, Boolean asking) {
         boolean thai = UiDensityPatch.isThai(host);
-        String[] labels = new String[CHOICES.length];
-        int current = 0;
-        for (int i = 0; i < CHOICES.length; i++) {
-            labels[i] = label(CHOICES[i], thai);
-            if (CHOICES[i].equals(chosen(host))) current = i;
+        List<Choice> choices = choices(host);
+        String[] labels = new String[choices.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = choices.get(i).label(thai);
+        int selected = index(choices, choice(host));
+        String message = !VehicleModels.hasServer()
+                ? (thai ? "ไอคอนโหลดจาก Google ครั้งเดียว (ไม่เกิน 0.3 MB)" : "An icon is downloaded from Google once (up to 0.3 MB).")
+                : (thai ? "ไอคอนที่เลือกโหลดครั้งเดียว (ไม่เกิน 0.3 MB) รถเก๋ง SUV และรถกระบะมาจาก Google รถรุ่นอื่นมาจากเซิร์ฟเวอร์ของ Maps Car"
+                : "The icon you choose is downloaded once (up to 0.3 MB). Car, SUV and Truck come from Google, other cars from the Maps Car server.");
+        message += thai ? " ระหว่างโหลดจะเห็นไอคอนเดิมก่อน ถ้าแสดงไอคอนไม่ได้จะเห็นลูกศร"
+                : " Until then you see the one you have now. If an icon can't be shown, you see the arrow.";
+        if (Boolean.TRUE.equals(asking)) message += thai ? "\n\nกำลังหารถรุ่นอื่น…" : "\n\nLooking for other cars…";
+        if (Boolean.FALSE.equals(asking)) {
+            message += thai ? "\n\nยังโหลดรายชื่อรถรุ่นอื่นไม่ได้ เช็กอินเทอร์เน็ตแล้วเปิดหน้านี้ใหม่"
+                    : "\n\nOther cars can't be listed now. Check the internet, then open this again.";
         }
-        int selected = current;
-        new M3.Builder(host)
+        return new M3.Builder(host)
                 .setTitle(getSettingsTitle(host))
-                .setMessage(thai ? "ไอคอนโหลดจาก Google ครั้งเดียว (ราว 0.4 MB) ระหว่างโหลด หรือถ้าแสดงไม่ได้ จะเห็นลูกศรเดิม"
-                        : "The icons are downloaded from Google once (about 0.4 MB). Until then, or if one can't be shown, you see the arrow.")
+                .setMessage(message)
                 .setSingleChoiceItems(labels, selected, (dialog, which) -> {
                     dialog.dismiss();
-                    if (which != selected) choose(host, CHOICES[which], container, subtitle);
+                    if (which != selected) choose(host, choices.get(which), container, subtitle);
                 })
                 .setNegativeButton(thai ? "ยกเลิก" : "Cancel", null)
                 .show();
     }
 
-    private static void choose(Activity activity, String icon, View container, String[] subtitle) {
-        boolean saved = preferences(activity).edit().putString(KEY_ICON, icon).commit();
-        chosen = icon;
+    private static void choose(Activity activity, Choice choice, View container, String[] subtitle) {
+        SharedPreferences.Editor editor = preferences(activity).edit().putString(KEY_ICON, choice.icon);
+        try {
+            if (choice.own != null) editor.putString(KEY_MODEL, choice.own.toJson().toString()).putString(KEY_MODEL_NAME, choice.mapsName);
+        } catch (JSONException impossible) {
+            ReportLog.w(TAG, "the car's entry is not saved", impossible);
+        }
+        boolean saved = editor.commit();
+        chosen = choice;
         lastRead = null;
         noModels.set(0);
-        ReportLog.i(TAG, "vehicle icon set to " + name(icon) + " (saved " + saved + ")");
-        // Without the files the maps start again when they are there.
-        if (wanted(activity) && !VehicleModels.ready()) VehicleModels.prepare(activity.getApplicationContext());
+        ReportLog.i(TAG, "vehicle icon set to " + name(choice.icon) + " (saved " + saved + ")");
+        // Without the model the maps start again when it is there.
+        if (wanted(activity) && !VehicleModels.ready(activity)) VehicleModels.prepare(activity.getApplicationContext());
         else if (SafeMode.on(SafeMode.VEHICLE_ICON)) refresh();
         // Maps keeps its Settings screen, so the row's subtitle is changed in place.
         String now = getSettingsSummary(activity);
@@ -326,7 +438,7 @@ public final class VehicleIcon {
             maps.put(map);
         }
         return new JSONObject()
-                .put("chosen", name(chosen(context)))
+                .put("chosen", name(choice(context).icon))
                 .put("maps_flag", mapsFlag != null ? mapsFlag : JSONObject.NULL)
                 .put("used", used)
                 .put("step", step(context, maps.length() > 0, shown))
@@ -334,14 +446,14 @@ public final class VehicleIcon {
                 .put("read_error", readError != null ? readError : JSONObject.NULL)
                 .put("models_read", modelsRead.get())
                 .put("no_models", noModels.get())
-                .put("models", VehicleModels.report(context, chosen(context)))
+                .put("models", VehicleModels.report(context))
                 .put("maps", maps);
     }
 
     /** The first step that is not done, or that the model is on the map. */
     private static String step(Context context, boolean map, boolean shown) {
         if (!wanted(context)) return "arrow";
-        if (!VehicleModels.ready()) return VehicleModels.unusable() ? "the files can't be used" : "waiting for the files";
+        if (!VehicleModels.ready(context)) return VehicleModels.unusable() ? "the file can't be used" : "waiting for the file";
         if (!map) return "no map runs";
         // The marker changes only after Maps has the model.
         if (shown) return "model on the map";
