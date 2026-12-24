@@ -18,7 +18,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [MicroG-RE 
 - **Speed limits**: Maps' speed limit sign also shows without guidance, where Google's map data has a limit (few on Thai roads so far).
 - **Home and Work** replace the third and fourth icons under the search box. Tap one to start the route to the place saved in your Google account.
 - **Search card starts collapsed**, off by default (choose it in Morphe Desktop): The search card opens with only the search box.
-- **Vehicle icon**: Google's 3D car, SUV or truck on the map instead of the arrow. The arrow is the default.
+- **Vehicle icon**: Google's 3D car, SUV or truck on the map instead of the arrow, downloaded from Google once (about 0.4 MB). The arrow is the default.
 - **Floating window**: During guidance, when the camera, another app or Home covers Maps, a small window shows the next turn, the map and the arrival time. On BYD it shows only in D, and after P, R or N only once the car has been in D for 30 seconds, so it never covers the rear camera. After you start guidance, keep Maps open for about 10 seconds, or about 30 while driving, so the window can get ready. It needs "Display over other apps", which the Floating window row in Maps' Settings opens. If the window doesn't show on Android 12 or newer, turn on "Use picture-in-picture" in that row.
 - **Cluster map**: If Maps also draws a map on the instrument cluster, it uses the main map's colors and layers.
 
@@ -106,7 +106,7 @@ Reports leave out your location, e-mail, VIN and push tokens, and are deleted af
 ## Patches list
 
 <!-- PATCHES_START -->
-[v0.3.0-dev.6](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.0-dev.6) · 26 patches
+[v0.3.0-dev.7](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.0-dev.7) · 26 patches
 
 Eligible versions: 26.11.300005.E.
 

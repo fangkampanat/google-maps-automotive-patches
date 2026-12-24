@@ -65,7 +65,12 @@ private fun gpsWrites(i: Instruction, register: Int): Boolean {
 }
 
 // Indices of the instructions control can jump to in [method]: branch targets, switch cases and exception handlers.
-internal fun jumpTargets(method: Method, code: List<Instruction>): Set<Int> {
+internal fun jumpTargets(method: Method, code: List<Instruction>): Set<Int> = jumpTargets(method, code, handlers = true)
+
+// The same without the exception handlers.
+internal fun branchTargets(method: Method, code: List<Instruction>): Set<Int> = jumpTargets(method, code, handlers = false)
+
+private fun jumpTargets(method: Method, code: List<Instruction>, handlers: Boolean): Set<Int> {
     val addresses = IntArray(code.size)
     var position = 0
     code.forEachIndexed { i, instruction -> addresses[i] = position; position += instruction.codeUnits }
@@ -84,8 +89,10 @@ internal fun jumpTargets(method: Method, code: List<Instruction>): Set<Int> {
             else -> targets += target
         }
     }
-    method.implementation?.tryBlocks?.forEach { block ->
-        block.exceptionHandlers.forEach { targets += at(it.handlerCodeAddress, "handler") }
+    if (handlers) {
+        method.implementation?.tryBlocks?.forEach { block ->
+            block.exceptionHandlers.forEach { targets += at(it.handlerCodeAddress, "handler") }
+        }
     }
     return targets
 }
