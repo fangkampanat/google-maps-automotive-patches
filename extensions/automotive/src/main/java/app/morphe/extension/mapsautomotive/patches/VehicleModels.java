@@ -32,7 +32,7 @@ import app.morphe.extension.shared.Utils;
 
 /**
  * Google's 3D models for {@link VehicleIcon}, kept on the head unit: the car, the SUV and the truck, and Google's list
- * that says how they are shown. The list's size and direction do not fit this Maps, so Maps gets it with ours
+ * that says how they are shown. The list's size, direction and light do not fit this Maps, so Maps gets it with ours
  * ({@link #forMaps}).
  * <p>
  * Maps' own download takes the list its server names at that moment and the model anew for every map, and says nothing
@@ -55,8 +55,11 @@ final class VehicleModels {
      * Maps' own marker. Google's list says 1, which this Maps draws about one pixel long.
      */
     static final int SIZE_DP = 60;
-    /** Stands the models on their wheels with the front in the driving direction; the list's own lays them on the side. */
-    static final String DIRECTION = "rotX 90 rotY 90 rotZ 0";
+    /**
+     * Stands the models on their wheels with the front in the driving direction. Maps takes the points as the files hold
+     * them, front +X and top +Z (seen on the Dolphin with 0.3.0-dev.8); "Z_UP" makes the top Maps' own Y first.
+     */
+    static final String BASIS = "Z_UP", DIRECTION = "rotX 90 rotY -90 rotZ 0";
     private static final byte[] MODEL_START = "Kaydara FBX Binary".getBytes(StandardCharsets.US_ASCII);
     private static final int CONNECT_TIMEOUT_MS = 15_000, READ_TIMEOUT_MS = 20_000, MAX_BYTES = 4 * 1024 * 1024;
     /** After a failure without an answer from Google, as before the car's internet is up. The last one repeats. */
@@ -205,8 +208,8 @@ final class VehicleModels {
     }
 
     /**
-     * Google's list with our size and direction for the three models. The list's lights fit: Maps applies them to the
-     * model before it is turned, so both sides of the car get the same light.
+     * Google's list with our size and direction for the three models. Without lights in the list Maps uses its own: as
+     * strong, and both shine from above, so that the roof is the brightest part.
      */
     static byte[] forMaps(byte[] body) throws Unusable {
         try {
@@ -215,9 +218,8 @@ final class VehicleModels {
             for (int i = 0; i < entries.length(); i++) {
                 JSONObject entry = entries.getJSONObject(i);
                 if (!Arrays.asList(VehicleIcon.MODELS).contains(entry.optString("name"))) continue;
-                entry.put("scale", String.valueOf(SIZE_DP)).put("transform", DIRECTION);
-                // The direction above is for models whose top is Y, as Google's are.
-                entry.remove("modelBasis");
+                entry.put("scale", String.valueOf(SIZE_DP)).put("modelBasis", BASIS).put("transform", DIRECTION);
+                entry.remove("lights");
             }
             return whole.toString().getBytes(StandardCharsets.UTF_8);
         } catch (JSONException problem) {
