@@ -32,7 +32,8 @@ import app.morphe.extension.shared.Utils;
 
 /**
  * Google's 3D models for {@link VehicleIcon}, kept on the head unit: the car, the SUV and the truck, and Google's list
- * that says how Maps shows them (size, direction, light, animations).
+ * that says how they are shown. The list's size and direction do not fit this Maps, so Maps gets it with ours
+ * ({@link #forMaps}).
  * <p>
  * Maps' own download takes the list its server names at that moment and the model anew for every map, and says nothing
  * when that fails. Here the files come once from the same public address, after the owner chose an icon. Maps gets them
@@ -49,6 +50,13 @@ final class VehicleModels {
     private static final String MAPS_NEW_LIST = "temp_manifest_", MAPS_MODEL = "model.fbx";
     /** A model in the older format, the only one that Maps' older renderer reads. */
     private static final Pattern MODEL = Pattern.compile("(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\.fbx");
+    /**
+     * The model's longest side in dp, before Maps' own factor of 0.4 to 1 for the zoom and the tilt; 60 is the size of
+     * Maps' own marker. Google's list says 1, which this Maps draws about one pixel long.
+     */
+    static final int SIZE_DP = 60;
+    /** Stands the models on their wheels with the front in the driving direction; the list's own lays them on the side. */
+    static final String DIRECTION = "rotX 90 rotY 90 rotZ 0";
     private static final byte[] MODEL_START = "Kaydara FBX Binary".getBytes(StandardCharsets.US_ASCII);
     private static final int CONNECT_TIMEOUT_MS = 15_000, READ_TIMEOUT_MS = 20_000, MAX_BYTES = 4 * 1024 * 1024;
     /** After a failure without an answer from Google, as before the car's internet is up. The last one repeats. */
@@ -56,7 +64,8 @@ final class VehicleModels {
 
     /** The files as Google names them in the list ("fbx/car.fbx") and where they are kept; null until all are there. */
     private static volatile Map<String, File> models;
-    private static volatile File list;
+    /** The list as Maps gets it, there before {@link #models}. */
+    private static volatile byte[] mapsList;
     // Guarded by the class.
     private static ScheduledExecutorService worker;
     private static Future<?> next;
@@ -117,8 +126,8 @@ final class VehicleModels {
         try {
             Map<String, File> kept = keep(new File(context.getFilesDir(), DIRECTORY));
             // An older list of Maps' own must not be read before ours is there.
-            File maps = new File(context.getDir(MAPS_DIRECTORY, Context.MODE_PRIVATE), MAPS_LIST);
-            byte[] ours = read(list);
+            File maps = mapsListFile(context);
+            byte[] ours = mapsList;
             if (!maps.isFile() || !Arrays.equals(read(maps), ours)) write(maps, ours, true);
             error = null;
             models = kept;
@@ -134,6 +143,10 @@ final class VehicleModels {
             ReportLog.w(TAG, "models not there (try " + now + ", again in " + wait + " s): " + error);
             later(context, wait);
         }
+    }
+
+    private static File mapsListFile(Context context) {
+        return new File(context.getDir(MAPS_DIRECTORY, Context.MODE_PRIVATE), MAPS_LIST);
     }
 
     /** The files in [directory], those that are missing or damaged downloaded first. */
@@ -164,7 +177,7 @@ final class VehicleModels {
             }
             files.put(name, file);
         }
-        list = kept;
+        mapsList = forMaps(read(kept));
         return Collections.unmodifiableMap(files);
     }
 
@@ -189,6 +202,27 @@ final class VehicleModels {
         }
         for (int i = 0; i < names.length; i++) if (names[i] == null) throw new Unusable("the list has no " + VehicleIcon.MODELS[i]);
         return names;
+    }
+
+    /**
+     * Google's list with our size and direction for the three models. The list's lights fit: Maps applies them to the
+     * model before it is turned, so both sides of the car get the same light.
+     */
+    static byte[] forMaps(byte[] body) throws Unusable {
+        try {
+            JSONObject whole = new JSONObject(new String(body, StandardCharsets.UTF_8));
+            JSONArray entries = whole.getJSONArray("models");
+            for (int i = 0; i < entries.length(); i++) {
+                JSONObject entry = entries.getJSONObject(i);
+                if (!Arrays.asList(VehicleIcon.MODELS).contains(entry.optString("name"))) continue;
+                entry.put("scale", String.valueOf(SIZE_DP)).put("transform", DIRECTION);
+                // The direction above is for models whose top is Y, as Google's are.
+                entry.remove("modelBasis");
+            }
+            return whole.toString().getBytes(StandardCharsets.UTF_8);
+        } catch (JSONException problem) {
+            throw new Unusable("the list can't be changed: " + problem.getMessage());
+        }
     }
 
     static boolean isModel(byte[] body) {
@@ -248,30 +282,44 @@ final class VehicleModels {
         Map<String, File> kept = models;
         if (kept == null) return false;
         File file = null;
-        boolean model = name.endsWith(MAPS_MODEL);
-        if (name.startsWith(MAPS_NEW_LIST)) {
-            file = list;
-        } else if (model) {
-            for (Map.Entry<String, File> entry : kept.entrySet()) if (url.endsWith(entry.getKey())) file = entry.getValue();
-        }
-        if (file == null) return false;
+        boolean model = name.endsWith(MAPS_MODEL), newList = name.startsWith(MAPS_NEW_LIST);
+        if (model) for (Map.Entry<String, File> entry : kept.entrySet()) if (url.endsWith(entry.getKey())) file = entry.getValue();
+        if (file == null && !newList) return false;
+        String given = newList ? "the list" : file.getName();
         try {
             // Maps asks for these again at every start of a map.
-            write(new File(directory, name), read(file), false);
+            write(new File(directory, name), newList ? mapsList : read(file), false);
         } catch (IOException problem) {
-            error = file.getName() + " not given to Maps: " + problem;
+            error = given + " not given to Maps: " + problem;
             ReportLog.w(TAG, error);
             throw new UncheckedIOException(problem);
         }
         error = null;
         if (model) modelsGiven++;
         else listsGiven++;
-        lastGiven = file.getName();
-        ReportLog.i(TAG, "Maps got " + file.getName());
+        lastGiven = given;
+        ReportLog.i(TAG, "Maps got " + given);
         return true;
     }
 
-    static JSONObject report(Context context) throws JSONException {
+    /** The size and direction of [icon] in the list that Maps has now, or why there is none. */
+    private static Object inMapsList(Context context, String icon) {
+        try {
+            JSONArray entries = new JSONObject(new String(read(mapsListFile(context)), StandardCharsets.UTF_8)).getJSONArray("models");
+            for (int i = 0; i < entries.length(); i++) {
+                JSONObject entry = entries.getJSONObject(i);
+                if (!icon.equals(entry.optString("name"))) continue;
+                return new JSONObject().put("scale", entry.opt("scale")).put("transform", entry.opt("transform"))
+                        .put("lights", entry.has("lights")).put("basis", entry.opt("modelBasis"));
+            }
+            return "not in the list";
+        } catch (IOException | JSONException problem) {
+            return "no list: " + problem.getClass().getSimpleName();
+        }
+    }
+
+    /** [icon] is the chosen model's name in the list, empty for the arrow. */
+    static JSONObject report(Context context, String icon) throws JSONException {
         JSONObject files = new JSONObject();
         File[] kept = new File(context.getFilesDir(), DIRECTORY).listFiles();
         if (kept != null) for (File file : kept) files.put(file.getName(), file.length());
@@ -280,6 +328,7 @@ final class VehicleModels {
                 .put("tries", tries)
                 .put("error", error != null ? error : JSONObject.NULL)
                 .put("file_bytes", files)
+                .put("in_maps_list", icon.isEmpty() ? JSONObject.NULL : inMapsList(context, icon))
                 .put("lists_given", listsGiven)
                 .put("models_given", modelsGiven)
                 .put("last_given", lastGiven != null ? lastGiven : JSONObject.NULL);

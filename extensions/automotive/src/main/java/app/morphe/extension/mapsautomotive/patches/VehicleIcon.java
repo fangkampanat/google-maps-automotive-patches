@@ -334,7 +334,7 @@ public final class VehicleIcon {
                 .put("read_error", readError != null ? readError : JSONObject.NULL)
                 .put("models_read", modelsRead.get())
                 .put("no_models", noModels.get())
-                .put("models", VehicleModels.report(context))
+                .put("models", VehicleModels.report(context, chosen(context)))
                 .put("maps", maps);
     }
 
