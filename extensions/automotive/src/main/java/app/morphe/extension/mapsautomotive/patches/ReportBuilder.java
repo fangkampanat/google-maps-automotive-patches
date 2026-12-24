@@ -52,7 +52,7 @@ import app.morphe.extension.shared.Utils;
  * Maps' push token store and Android's power and network services.
  */
 final class ReportBuilder {
-    static final int SCHEMA = 1, CONSENT_TEXT_VERSION = 9, MAX_COMMENT_CHARS = 2000;
+    static final int SCHEMA = 1, CONSENT_TEXT_VERSION = 10, MAX_COMMENT_CHARS = 2000;
     /** The main process's last battery and window state is saved at most this often, unless asked for at once. */
     private static final long SNAPSHOT_EVERY_MS = 60 * 1000;
     private static long snapshotAt;
@@ -467,6 +467,7 @@ final class ReportBuilder {
                 .put("language", AppLanguage.report(context))
                 .put("driver_side", DriverSide.report(context))
                 .put("color_scheme", ColorScheme.report(context))
+                .put("google_flags", GoogleFlags.report())
                 .put("buildings_3d", SafeMode.included(SafeMode.BUILDINGS_3D) ? Buildings3d.report() : JSONObject.NULL)
                 .put("speed_limits", SafeMode.included(SafeMode.SPEED_LIMITS) ? SpeedLimits.report() : JSONObject.NULL)
                 .put("oem_settings", SpeedLimits.oemSettings(context))
@@ -474,8 +475,10 @@ final class ReportBuilder {
                 .put("home_work", SafeMode.included(SafeMode.HOME_WORK) ? HomeWorkShortcuts.report() : JSONObject.NULL)
                 .put("search_card_collapsed", SafeMode.included(SafeMode.SEARCH_CARD_COLLAPSED) ? SearchCard.report() : JSONObject.NULL)
                 .put("zoom_buttons", SafeMode.included(SafeMode.ZOOM_BUTTONS) ? ZoomButtons.report(context) : JSONObject.NULL)
+                .put("vehicle_icon", SafeMode.included(SafeMode.VEHICLE_ICON) ? VehicleIcon.report(context) : JSONObject.NULL)
                 .put("traffic_delay", SafeMode.included(SafeMode.TRAFFIC_DELAY) ? TrafficDelay.report(context) : JSONObject.NULL)
                 .put("battery_icon", SafeMode.included(SafeMode.BATTERY_ICON) ? BatteryIcon.report(context) : JSONObject.NULL)
+                .put("charging_details", SafeMode.included(SafeMode.CHARGING_DETAILS) ? ChargingDetails.report() : JSONObject.NULL)
                 .put("navigation_speech", SafeMode.included(SafeMode.NAVIGATION_SPEECH) ? NavigationSpeech.report() : JSONObject.NULL)
                 .put("floating_maps", SafeMode.included(SafeMode.FLOATING_MAPS) ? FloatingMaps.report(context) : JSONObject.NULL)
                 .put("gps_interval", SafeMode.included(SafeMode.GPS_INTERVAL) ? GpsInterval.report() : JSONObject.NULL)

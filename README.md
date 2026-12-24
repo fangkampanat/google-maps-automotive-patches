@@ -18,6 +18,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [MicroG-RE 
 - **Speed limits**: Maps' speed limit sign also shows without guidance, where Google's map data has a limit (few on Thai roads so far).
 - **Home and Work** replace the third and fourth icons under the search box. Tap one to start the route to the place saved in your Google account.
 - **Search card starts collapsed**, off by default (choose it in Morphe Desktop): The search card opens with only the search box.
+- **Vehicle icon**: Google's 3D car, SUV or truck on the map instead of the arrow. The arrow is the default.
 - **Floating window**: During guidance, when the camera, another app or Home covers Maps, a small window shows the next turn, the map and the arrival time. On BYD it shows only in D, and after P, R or N only once the car has been in D for 30 seconds, so it never covers the rear camera. After you start guidance, keep Maps open for about 10 seconds, or about 30 while driving, so the window can get ready. It needs "Display over other apps", which the Floating window row in Maps' Settings opens. If the window doesn't show on Android 12 or newer, turn on "Use picture-in-picture" in that row.
 - **Cluster map**: If Maps also draws a map on the instrument cluster, it uses the main map's colors and layers.
 
@@ -26,6 +27,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [MicroG-RE 
 - Battery on arrival from the car's own reading (read-only), with BYD's energy table adjusted to your car from guided routes.
 - On cars with BYD's energy table, **Range by speed** estimates how far you can go at 80, 90, 100, 110 and 120 km/h (50 to 70 mph when Maps shows miles) before the battery is down to the level you choose. An asterisk marks estimates from BYD's model when there's too little trip data at that speed.
 - **Battery icon**: The battery on arrival and at chargers shows as a number inside a battery, colored by level, and the map shows the car's speed and battery.
+- **Charging stations**: Choose your charging networks under EV payment filters in Maps' Settings. A station's page also shows the networks it takes and how to find the charger. All of this shows only where Google has the data.
 - Choose the battery to arrive with at charging stops, choose whether Maps adds charging stops, and see the battery health.
 - Charging times from your car's own fast-charging power: learned from DC charges with Maps open, or picked in the battery dialog.
 - **Battery on the phone**, on by default: Maps sends the battery percentage and this car's energy model (capacity, weight, consumption, charging curves, outside temperature) to your Google account, so Google Maps on your phone can show the battery. A switch in the BYD battery dialog turns it off.
@@ -104,7 +106,7 @@ Reports leave out your location, e-mail, VIN and push tokens, and are deleted af
 ## Patches list
 
 <!-- PATCHES_START -->
-[v0.3.0-dev.5](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.0-dev.5) · 24 patches
+[v0.3.0-dev.6](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.0-dev.6) · 26 patches
 
 Eligible versions: 26.11.300005.E.
 
@@ -117,6 +119,7 @@ Eligible versions: 26.11.300005.E.
 | BYD motion sensors | On BYD cars with the Dolphin's, the Seal's or the Sealion 7's motion sensors, Maps' dead reckoning between GPS fixes uses the car's gyroscope, accelerometer and speed (on DiLink 3 the speed needs BYD battery on). Tested on a Dolphin, a Seal and a Sealion 7. |  |
 | BYD navigation volume | Plays Maps' spoken directions on BYD's navigation volume instead of the media volume. |  |
 | Battery icon | Shows the battery on arrival and at chargers as a horizontal battery with the percentage inside, green, yellow or red by level, where Maps shows the percentage beside its battery icon (guidance card, stops, search results). On BYD the map also shows the car's speed and battery in a bottom corner. A Battery icon row in Settings switches back to Maps' icon, moves the speed and battery to the top or turns them off. |  |
+| Charging networks and station details | Turns on parts of Maps that Google keeps off on some cars: choosing your charging networks (EV payment filters in Settings), the networks a station takes, and how to find the charger, with photos. Each shows only where Google has the data. |  |
 | Even map motion | Shows the map's frames at even intervals, so the map and the floating window move with fewer small jerks. A frame may come up to 0.03 s later. |  |
 | Floating Maps window | Shows the next turn, the map and the arrival time in a small window at the bottom right during guidance, when the camera, another app or Home covers Maps. Tap the window to open Maps; drag it to move it, or drag its top-left corner to resize it. On BYD it shows only in D; after P, R or N it comes back after 30 s in D. It needs "Display over other apps"; its Settings row opens that page, turns the window on or off, keeps it off Home and sets its size and opacity. |  |
 | Google Maps Automotive for MicroG-RE | Runs Google Maps for Android Automotive on Android 10 with MicroG-RE 7.3.0, named "Maps" unless the App name option says otherwise. Adds display size, language, driver side and day/night color settings, a problem report, an update check and a safe mode. The cluster map uses the main map's colors and satellite layer. | • App name |
@@ -133,6 +136,7 @@ Eligible versions: 26.11.300005.E.
 | Traffic delay and trip bar | While navigating, shows "(+N min)" after the travel time when traffic adds to it, and a trip progress bar in the trip box or beside the map. Slow stretches and long waits are orange or red on the bar and on the route line. Off by default: turn each part on in the Traffic delay and trip bar row in Settings. Tested on a Dolphin and a Seal. |  |
 | Tunnel arrow | In tunnels, keeps the arrow normal (no grey arrow, no "Searching for GPS") for up to 3 minutes while Maps gets the car's speed from BYD motion sensors. A switch in the Position and arrow row in Settings. |  |
 | Tunnel rhythm | Without GPS (tunnels), Maps places the arrow about every second instead of every 1.5-2 s. A switch in the Position and arrow row in Settings. |  |
+| Vehicle icon | Adds a Vehicle icon row to Settings: Google's 3D car, SUV or truck on the map instead of the arrow. The arrow stays until you choose one, and whenever Maps can't show the icon. |  |
 | Zoom buttons | Hides the + and - buttons beside the map and moves the arrival time card to the edge, so more of the map shows. The Zoom buttons row in Settings brings the buttons back or leaves the card where it was. |  |
 
 <!-- PATCHES_END -->

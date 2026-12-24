@@ -753,12 +753,14 @@ public final class ReportPatch {
             case SafeMode.HOME_WORK: return thai ? "ปุ่มบ้านและที่ทำงาน" : "Home and Work shortcuts";
             case SafeMode.SEARCH_CARD_COLLAPSED: return thai ? "การ์ดค้นหาเริ่มแบบย่อ" : "Search card starts collapsed";
             case SafeMode.ZOOM_BUTTONS: return thai ? "ซ่อนปุ่มซูม" : "Hide zoom buttons";
+            case SafeMode.VEHICLE_ICON: return thai ? "ไอคอนรถ" : "Vehicle icon";
             case SafeMode.TRAFFIC_DELAY: return thai ? "เวลาที่รถติดเพิ่มและแถบการเดินทาง" : "Traffic delay and trip bar";
             case SafeMode.FLOATING_MAPS: return thai ? "หน้าต่างลอย" : "Floating window";
             case SafeMode.BYD_BATTERY: return thai ? "แบตเตอรี่ BYD" : "BYD battery";
             case SafeMode.DC_CHARGING: return thai ? "เวลาชาร์จ DC ตามรถ" : "DC charging times for this car";
             case SafeMode.ARRIVAL_BAND: return thai ? "เลขแบตตอนถึงไม่แกว่ง" : "Steady battery on arrival";
             case SafeMode.BATTERY_ICON: return thai ? "ไอคอนแบตเตอรี่" : "Battery icon";
+            case SafeMode.CHARGING_DETAILS: return thai ? "เครือข่ายและข้อมูลตู้ชาร์จ" : "Charging networks and station details";
             case SafeMode.SEND_TO_CAR: return thai ? "ส่งไปยังรถ" : "Send to car";
             case SafeMode.MAPS_ACCOUNT: return thai ? "เลือกบัญชี Google" : "Google account switch";
             case SafeMode.LOCATION_LOCKOUT_DELAY: return thai ? "แก้ตำแหน่งกะพริบของ BYD" : "BYD location flicker fix";
@@ -792,12 +794,14 @@ public final class ReportPatch {
             case SafeMode.HOME_WORK: return thai ? "ไอคอนใต้ช่องค้นหาเป็นหมวดของ Maps" : "the icons under the search box are Maps' categories";
             case SafeMode.SEARCH_CARD_COLLAPSED: return thai ? "การ์ดค้นหาเปิดแบบเต็ม" : "the search card opens expanded";
             case SafeMode.ZOOM_BUTTONS: return thai ? "ปุ่มซูม + และ − แสดงข้างแผนที่" : "the + and − zoom buttons show beside the map";
+            case SafeMode.VEHICLE_ICON: return thai ? "แผนที่ใช้ลูกศรเสมอ" : "the map always shows the arrow";
             case SafeMode.TRAFFIC_DELAY: return thai ? "ไม่มี (+N นาที) หลังเวลาเดินทาง แถบการเดินทาง และสีจุดรอบนเส้นนำทาง" : "no (+N min) after the travel time, trip bar or waits on the route line";
             case SafeMode.FLOATING_MAPS: return thai ? "ไม่มีหน้าต่าง Maps เมื่อแอปอื่นบัง" : "no Maps window when another app covers Maps";
             case SafeMode.BYD_BATTERY: return thai ? "ไม่ส่งแบตเตอรี่ให้ Maps ไม่มีหน้าจอ EV" : "no battery for Maps, no EV screens";
             case SafeMode.DC_CHARGING: return thai ? "Maps คิดเวลาชาร์จแบบเดิม ไม่เรียนรู้การชาร์จ DC" : "Maps times charging stops as before, no DC charge is learned";
             case SafeMode.ARRIVAL_BAND: return thai ? "เลขแบตตอนถึงขยับตาม Maps ทุกครั้งเหมือนเดิม" : "the battery on arrival moves with every Maps estimate, as before";
             case SafeMode.BATTERY_ICON: return thai ? "แบตเมื่อไปถึงแสดงด้วยไอคอนของ Maps และไม่มีความเร็วบนแผนที่" : "the battery on arrival shows Maps' icon and the map shows no speed";
+            case SafeMode.CHARGING_DETAILS: return thai ? "ตู้ชาร์จแสดงเท่าที่ Google เปิดให้รถคันนี้" : "charging stations show only what Google turns on for this car";
             case SafeMode.SEND_TO_CAR: return thai ? "รับทริปจากมือถือไม่ได้ และมือถือเห็นชื่อรถของ Maps" : "trips from the phone do not arrive, and phone Maps shows Maps' car name";
             case SafeMode.MAPS_ACCOUNT: return thai ? "Maps ใช้บัญชีแรกใน MicroG-RE" : "Maps uses the first account in MicroG-RE";
             case SafeMode.LOCATION_LOCKOUT_DELAY: return thai ? "หน้าจอตำแหน่งปิดกะพริบเมื่อ GPS หลุด" : "the location lockout flashes when GPS drops";
@@ -1084,7 +1088,7 @@ public final class ReportPatch {
     }
 
     /**
-     * The consent text, version 9: version 8 plus the setup state for Send to car (battery optimization of the app
+     * The consent text, version 10: version 9 plus the features Google turns on or off in Maps. Version 9: version 8 plus the setup state for Send to car (battery optimization of the app
      * and MicroG-RE, the push token count and the newest one's age, the network type and whether it reaches the
      * internet, the boot and sleep time). Version 8: version 7
      * (headlight state) plus the BYD battery's drive summaries and Maps'
@@ -1101,7 +1105,7 @@ public final class ReportPatch {
                 + " SDK ของรถ, system library) รหัสรุ่นและเวอร์ชันซอฟต์แวร์ของรถ BYD สถานะ BYD battery พร้อมสรุปการขับ (เวลา ระยะทาง ความเร็ว พลังงาน อุณหภูมิ ทางขึ้นลง)"
                 + " ค่าแบตเมื่อถึงที่ Maps ทำนายระหว่างนำทาง (พร้อมระยะทางและเวลาที่เหลือ) สถานะแอร์ กระแส แรงดันและกำลังไฟของแบต และสัดส่วนพลังงานของทริปจากรถ"
                 + " ไฟหน้า และหน้าจอ"
-                + " การตั้งค่าฟีเจอร์เสริม แอปที่อาจรบกวน (Google Maps, Google Play services)"
+                + " การตั้งค่าฟีเจอร์เสริม ฟีเจอร์ของ Maps ที่ Google เปิดหรือปิดไว้ แอปที่อาจรบกวน (Google Maps, Google Play services)"
                 + " การยกเว้นการประหยัดแบตของแอปและ MicroG-RE จำนวน push token ของแอปและอายุของอันล่าสุด (ไม่ส่งตัว token)"
                 + " ประเภทเครือข่ายและการเข้าถึงอินเทอร์เน็ต (ไม่มีชื่อ Wi-Fi หรือ IP) เวลาบูตและเวลาที่เครื่องหลับ บันทึกการทำงานของแอป"
                 + " ย้อนหลังไม่เกิน 3 วัน บรรทัดคำเตือนและข้อผิดพลาดใน log ระบบของ process หลักของแอป (รวมของโค้ด Maps"
@@ -1116,7 +1120,7 @@ public final class ReportPatch {
                 + " Automotive, car SDKs, system libraries), BYD model id and head unit software version, BYD battery"
                 + " with drive summaries (times, distance, speeds, energy, temperatures, climb), Maps' battery-on-arrival forecasts"
                 + " (with the distance and time left), A/C state, battery current, voltage and power, and the car's split of the trip energy,"
-                + " headlight and window state, the extra features' settings, other apps that may interfere (Google Maps, Google Play"
+                + " headlight and window state, the extra features' settings, which Maps features Google turned on or off, other apps that may interfere (Google Maps, Google Play"
                 + " services), whether the app and MicroG-RE are exempt from battery optimization, how many push tokens the app"
                 + " holds and how old the newest is (not the tokens), the network type and whether it reaches the internet (no"
                 + " Wi-Fi name or IP address), when the head unit booted and how long it slept, the app's own logs from the last 3 days at most, the warning and error lines the app's main"

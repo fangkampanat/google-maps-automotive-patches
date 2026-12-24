@@ -208,6 +208,7 @@ val automotiveMicroGPatch = bytecodePatch(
         useColorScheme()
         useCarColorsOnCluster()
         useCarSatelliteOnCluster()
+        recordGoogleFlags()
     }
 
     finalize {
