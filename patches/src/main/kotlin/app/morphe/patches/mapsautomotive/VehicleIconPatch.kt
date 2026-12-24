@@ -46,6 +46,9 @@ import java.util.logging.Logger
 //   VehicleIcon.file first;
 // - tells VehicleIcon why loading or reading failed and whether the model was read, since Maps keeps the arrow silently.
 //   VehicleIcon.read throws when there is no model, which Maps would otherwise load again without end;
+// - keeps the model still. Google's poses (standing, driving, turning) are animations of one second: the body goes up and
+//   down without end and Maps draws the map again for it, also when parked. Without the clock that Maps gives a new model,
+//   it shows the first picture of each pose, with the front wheels turned in a turn;
 // - adds the "Vehicle icon" row to Maps' Settings.
 // Required: a missing anchor, an ambiguity or an unknown layout fails the patch.
 
@@ -93,6 +96,7 @@ val vehicleIconPatch = bytecodePatch(
         val oldForm = oldFormWriter(store)
         val newForm = newFormWrite(store)
         val loader = iconLoader(displayer)
+        val clock = iconClock(loader)
 
         passFlagReads("Vehicle icon", mapOf(displayer.switch to "$VEHICLE_ICON->flag"))
         mutableClassDefBy(store.old).methods.apply {
@@ -102,13 +106,15 @@ val vehicleIconPatch = bytecodePatch(
         mutableMethodOf(newForm.method).addInstructions(newForm.index, newForm.smali)
         addController(displayer, store)
         hookLoader(loader)
+        mutableMethodOf(clock.method).replaceInstruction(clock.index, "nop")
         IncludedFeatures.features += "vehicle_icon"
         IncludedFeatures.settingsRows += VEHICLE_ICON
         vehicleIconLogger.info(
             "Vehicle icon: displayer ${displayer.type.type}, switch ${displayer.switch.method}, store ${store.type} " +
                 "(${store.old.type}, ${store.new.type}), travel mode ${store.mode}, loader ${loader.download}, " +
                 "failure ${loader.failure} at ${loader.failureAt}, model ${loader.read} at ${loader.readFailureAt}, " +
-                "used by ${loader.use} at ${loader.useAt}, shown ${loader.shown} case ${loader.shownCase}",
+                "used by ${loader.use} at ${loader.useAt}, shown ${loader.shown} case ${loader.shownCase}, " +
+                "clock of ${clock.model} given in ${clock.method} at ${clock.index}",
         )
     }
 }
@@ -563,6 +569,49 @@ private fun BytecodePatchContext.iconLoader(displayer: IconDisplayer): IconLoade
     return IconLoader(
         download, done.iconKey(), wrap, failure, failureAt, read, end.index, free, end.none.iconKey(), use, useAt, shown, shownField, case.narrowLiteral,
     )
+}
+
+/** The one call that gives a new [model] the clock of its animation. */
+private class IconClock(val model: String, val method: Method, val index: Int)
+
+private fun BytecodePatchContext.iconClock(loader: IconLoader): IconClock {
+    // Each frame tells the model the time, "if (clock != null) picture = ...", and asks "clock != null" to draw again.
+    fun Method.asksFirst(): FieldReference? {
+        val code = iconCode()
+        val field = code.firstOrNull()?.takeIf { it.opcode == Opcode.IGET_OBJECT }?.iconField() ?: return null
+        return field.takeIf {
+            field.definingClass == definingClass && code[1].opcode == Opcode.IF_EQZ && code[1].iconRegisters() == code[0].iconRegisters().take(1)
+        }
+    }
+    val made = loader.read.iconCode().filter { it.opcode == Opcode.NEW_INSTANCE }
+        .map { ((it as ReferenceInstruction).reference as TypeReference).type }.distinct().mapNotNull { classDefByOrNull(it) }
+    val clocks = made.flatMap { type ->
+        val again = type.methods.filter { it.returnType == "Z" && it.parameterTypes.isEmpty() }.mapNotNull { it.asksFirst()?.iconKey() }
+        type.methods.filter { it.returnType == "V" && it.takes() == listOf("J") }.mapNotNull { it.asksFirst() }
+            .filter { it.iconKey() in again }.map { type to it }
+    }
+    val (model, clock) = clocks.singleOrNull() ?: noIcon("expected one model with a clock in ${loader.read}, found ${clocks.map { it.second }}")
+    val set = model.methods.singleOrNull { it.returnType == "V" && it.takes() == listOf(clock.type) } ?: noIcon("expected one method for $clock")
+
+    val types = mutableSetOf(model.type)
+    val open = ArrayDeque(listOf(model))
+    while (open.isNotEmpty()) {
+        open.removeFirst().interfaces.forEach { if (types.add(it)) classDefByOrNull(it)?.let(open::add) }
+    }
+    val calls = mutableListOf<Pair<Method, Int>>()
+    classDefForEach { classDef ->
+        classDef.methods.forEach { method ->
+            method.iconCode().forEachIndexed { index, instruction ->
+                val call = instruction.iconCall()
+                if (call != null && call.definingClass in types && call.name == set.name && call.returnType == "V" && call.takes() == set.takes()) {
+                    calls += method to index
+                }
+            }
+        }
+    }
+    val (method, index) = calls.singleOrNull() ?: noIcon("expected one call of $set, found $calls")
+    if (method.iconCode()[index].opcode != Opcode.INVOKE_INTERFACE) noIcon("unexpected call of $set in $method at $index")
+    return IconClock(model.type, method, index)
 }
 
 /** The handlers of [type] in [method], as indices in [code]. */
