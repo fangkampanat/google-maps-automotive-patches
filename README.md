@@ -1,6 +1,6 @@
 # Google Maps Automotive for MicroG-RE on BYD cars
 
-Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [MicroG-RE 7.3.0](https://github.com/MorpheApp/MicroG-RE/releases/tag/7.3.0). The patched app, **Maps**, installs alongside phone Google Maps. This repository publishes `.mpp` bundles only; bring your own original APK.
+Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [Morphe MicroG 8.0.0](https://github.com/MorpheApp/MicroG-RE/releases/tag/8.0.0). The patched app, **Maps**, installs alongside phone Google Maps. This repository publishes `.mpp` bundles only; bring your own original APK.
 
 [BYD Files](https://tryy.cc/byd), PIN: 344993
 
@@ -41,7 +41,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [MicroG-RE 
 - **Even map motion**: Maps shows its map frames at even intervals, so the map moves with fewer small jerks.
 - **Position and arrow**: The arrow is steadier while you drive, stop and go through tunnels. On Android 10, GPS keeps working while another app covers Maps during guidance. Each is a switch in one Settings row.
 - **Stuck position fix**: Maps starts from the car's GPS position, not from the place where it was last parked. If the arrow still stays far from the car while you're parked, Maps works out its position again after about 10 seconds.
-- **Google account**: Choose which Google account in MicroG-RE Maps uses.
+- **Google account**: Choose which Google account in Morphe MicroG Maps uses.
 - **Traffic delay and trip bar**, off by default (turn each part on in Settings): "(+N min)" after the travel time shows the delay from traffic, and a bar in the trip box or beside the map shows the trip. Slow stretches and long waits are orange or red on the bar and on the route line.
 - **Navigation speech**: When Google's online voice has no prompt ready, Maps uses the head unit's voice, so you still hear street names.
 - **Updates**: A daily check for a new release, on by default. It sends only the patches version. Maps from the ready-made APK in BYD Files can install the next release after you confirm.
@@ -61,15 +61,15 @@ Tested on a BYD Dolphin (DiLink 3.0, Android 10) with MicroG-RE 7.3.0.
 
 - [Morphe Desktop](https://github.com/MorpheApp/morphe-desktop) 2.2.0 or newer, with Java 21
 - The original **Google Maps (Android Automotive) 26.11.300005.E** APK (version code `1068917791`), for example from APKMirror. Other versions can't be patched.
-- An ARM64 BYD head unit with Android 10 or newer, 4 KiB memory pages and wireless ADB on. For Android 9, use the last [0.2.x release](https://github.com/fangkampanat/google-maps-automotive-patches/releases) with Maps 26.10.120003.E.
+- An ARM64 BYD head unit with Android 10 or newer, 4 KiB memory pages and wireless ADB on. For Android 9, use the last [0.2.x release](https://github.com/fangkampanat/google-maps-automotive-patches/releases) with Maps 26.10.120003.E and [MicroG-RE 7.6.0](https://github.com/MorpheApp/MicroG-RE/releases/tag/7.6.0).
 
 ## Install
 
-### 1. MicroG-RE on the head unit
+### 1. Morphe MicroG on the head unit
 
-1. Install `microg-7.3.0-icon-arm64-v8a.apk` from [MicroG-RE 7.3.0](https://github.com/MorpheApp/MicroG-RE/releases/tag/7.3.0). If another MicroG is installed, uninstall it first.
-2. Turn OFF **MicroG RE** in BYD's **Disable Autostart**.
-3. Open MicroG-RE and sign in.
+1. Install `microg-8.0.0-icon-arm64-v8a.apk` from [Morphe MicroG 8.0.0](https://github.com/MorpheApp/MicroG-RE/releases/tag/8.0.0). If you have MicroG-RE 7, don't uninstall it first.
+2. Turn OFF **Morphe MicroG** in BYD's **Disable Autostart**.
+3. Open Morphe MicroG. If you had MicroG-RE 7, it copies your account; otherwise sign in.
 4. For Send to car, turn on **Cloud messaging** and keep **Device registration** on.
 5. For voice guidance, install [Google TTS for MicroG-RE](https://github.com/fangkampanat/google-tts-microg) and download your voices.
 
@@ -89,7 +89,7 @@ Tested on a BYD Dolphin (DiLink 3.0, Android 10) with MicroG-RE 7.3.0.
 ### 3. Maps on the head unit
 
 1. Install the result and start **Maps**. Allow every permission Android asks for.
-2. When Maps shows "MicroG-RE needs a setting", tap **Do it now**, tick "Always allow" on Android's prompt and tap **Allow**. Without it, MicroG-RE stops sending your location to Maps on DiLink 3.
+2. When Maps shows "Morphe MicroG needs a setting", tap **Do it now**, tick "Always allow" on Android's prompt and tap **Allow**. Without it, Morphe MicroG stops sending your location to Maps on DiLink 3.
 3. For Send to car while Maps is closed, turn OFF **Maps** in BYD's **Disable Autostart**. BYD turns it back on after each install or update.
 
 ## Reporting problems
@@ -106,7 +106,7 @@ Reports leave out your location, e-mail, VIN and push tokens, and are deleted af
 ## Patches list
 
 <!-- PATCHES_START -->
-[v0.3.0-dev.13](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.0-dev.13) · 26 patches
+[v0.3.0-dev.14](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.0-dev.14) · 26 patches
 
 Eligible versions: 26.11.300005.E.
 
@@ -122,14 +122,14 @@ Eligible versions: 26.11.300005.E.
 | Charging networks and station details | Turns on parts of Maps that Google keeps off on some cars: choosing your charging networks (EV payment filters in Settings), the networks a station takes, and how to find the charger, with photos. Each shows only where Google has the data. |  |
 | Even map motion | Shows the map's frames at even intervals, so the map and the floating window move with fewer small jerks. A frame may come up to 0.03 s later. |  |
 | Floating Maps window | Shows the next turn, the map and the arrival time in a small window at the bottom right during guidance, when the camera, another app or Home covers Maps. Tap the window to open Maps; drag it to move it, or drag its top-left corner to resize it. On BYD it shows only in D; after P, R or N it comes back after 30 s in D. It needs "Display over other apps"; its Settings row opens that page, turns the window on or off, keeps it off Home and sets its size and opacity. |  |
-| Google Maps Automotive for MicroG-RE | Runs Google Maps for Android Automotive on Android 10 with MicroG-RE 7.3.0, named "Maps" unless the App name option says otherwise. Adds display size, language, driver side and day/night color settings, a problem report, an update check and a safe mode. The cluster map uses the main map's colors and satellite layer. | • App name |
-| Google account switch | Choose which Google account in MicroG-RE Maps uses, in a Google account row in Settings. Another app signed with your key, or adb, can switch it with the broadcast app.morphe.mapsautomotive.SWITCH_ACCOUNT or app.morphe.android.apps.maps.automotive.SWITCH_ACCOUNT sent to Maps' package. |  |
+| Google Maps Automotive for MicroG-RE | Runs Google Maps for Android Automotive on Android 10 with Morphe MicroG 8.0.0, named "Maps" unless the App name option says otherwise. Adds display size, language, driver side and day/night color settings, a problem report, an update check and a safe mode. The cluster map uses the main map's colors and satellite layer. | • App name |
+| Google account switch | Choose which Google account in Morphe MicroG Maps uses, in a Google account row in Settings. Another app signed with your key, or adb, can switch it with the broadcast app.morphe.mapsautomotive.SWITCH_ACCOUNT or app.morphe.android.apps.maps.automotive.SWITCH_ACCOUNT sent to Maps' package. |  |
 | Home and Work shortcuts | Turns the third and fourth icons under the search box into Home and Work, but keeps a charging or gas station icon there. Tap Home or Work to start the route to the place saved in your Google account. |  |
 | Location in the background | On Android 10, keeps Maps' GPS working while another app covers Maps during guidance or with Maps in a launcher's frame, with a notification. A switch in the Position and arrow row in Settings. |  |
 | Navigation speech | Lets Maps use the head unit's text-to-speech voice for spoken directions when Google's online voice has none ready, so you hear street names instead of short canned prompts. |  |
 | Position priority | Starts Maps' position and guidance threads at a higher CPU priority, so the arrow doesn't fall behind while another app keeps the head unit busy. A switch in the Position and arrow row in Settings. |  |
 | Search card starts collapsed | The home screen's search card opens collapsed to the search box; the chevron expands it. |  |
-| Send to car | Lets phone Maps send a trip to the head unit through MicroG-RE (push routes, the notification service identity and maps.app.goo.gl links). A sent trip opens on the display Maps is on, so Maps stays in a launcher's map frame. Adds a Send to car row in Settings: a status check and the car's name in phone Maps (default "Vehicle 1"). |  |
+| Send to car | Lets phone Maps send a trip to the head unit through Morphe MicroG (push routes, the notification service identity and maps.app.goo.gl links). A sent trip opens on the display Maps is on, so Maps stays in a launcher's map frame. Adds a Send to car row in Settings: a status check and the car's name in phone Maps (default "Vehicle 1"). |  |
 | Smooth arrow | Stops the arrow from jumping back while driving or stopping: it aims at where the car is now, not where a late position put it. A switch in the Position and arrow row in Settings. |  |
 | Speed limits | Shows Maps' own speed limit sign also without guidance, on every road where Google's map data has a limit. Google turns it on for this app only in some countries. |  |
 | Stuck position fix | Keeps Maps from starting at an old place: with a good GPS fix it leaves out the position it saved when the car last stopped. If the arrow still stays more than 200 m from GPS while the car is parked, Maps works out its position again. |  |
@@ -143,7 +143,7 @@ Eligible versions: 26.11.300005.E.
 
 ## Credits and license
 
-Built on [Morphe](https://github.com/MorpheApp) and [MicroG-RE](https://github.com/MorpheApp/MicroG-RE). The project is unofficial and not endorsed by Google, BYD or Morphe. Source code is licensed under [GPL-3.0](LICENSE); preserve [NOTICE](NOTICE). Build instructions: [docs/build-setup.md](docs/build-setup.md).
+Built on [Morphe](https://github.com/MorpheApp) and [Morphe MicroG](https://github.com/MorpheApp/MicroG-RE). The project is unofficial and not endorsed by Google, BYD or Morphe. Source code is licensed under [GPL-3.0](LICENSE); preserve [NOTICE](NOTICE). Build instructions: [docs/build-setup.md](docs/build-setup.md).
 
 Many features came from BYD owners' pull requests (Seal, Atto 3 and Yuan Up).
 

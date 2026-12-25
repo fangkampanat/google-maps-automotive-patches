@@ -65,9 +65,11 @@ internal const val ORIGINAL_PACKAGE_NAME = "com.google.android.apps.maps"
 private const val SPOOFED_CERT_SHA1 = "38918a453d07199354f8b19af05ec6562ced5788"
 private const val AAOS_CERT_SHA256 = "1975b2f17177bc89a5dff31f9e64a6cae281a53dc1d1d59b1d147fe1c82afa00"
 private const val AAOS_CERT_SHA256_ANDROID_13_PLUS = "d22cc500299fb22873a01a010de1c82fbe4d061119b94814dd301dab50cb7678"
-private const val GMS_CORE_PACKAGE_NAME = "app.revanced.android.gms"
-internal const val GMS_CORE_VENDOR_GROUP = "app.revanced"
-internal const val C2DM_PACKAGE_NAME = "app.revanced.android.c2dm"
+// Morphe MicroG 8.0 and later (MicroG.PACKAGE in the extension). MicroG-RE 7 and older had app.revanced names.
+private const val GMS_CORE_PACKAGE_NAME = "app.morphe.android.gms"
+internal const val GMS_CORE_VENDOR_GROUP = "app.morphe"
+internal const val C2DM_PACKAGE_NAME = "app.morphe.android.c2dm"
+private const val OLD_GMS_CORE_PACKAGE_NAME = "app.revanced.android.gms"
 internal const val MAIN_CLASS = "Lcom/google/android/maps/MapsActivity;"
 private const val MAIN_ACTIVITY_NAME = "com.google.android.maps.MapsActivity"
 private const val APPLICATION_NAME = "com.google.android.apps.gmm.car.embedded.app.EmbeddedGoogleMapsApplication"
@@ -87,7 +89,7 @@ internal const val REPORT_CLASS = "Lapp/morphe/extension/mapsautomotive/patches/
 internal const val SAFE_MODE_CLASS = "Lapp/morphe/extension/mapsautomotive/patches/SafeMode;"
 // The "Updates" row: whether a newer release is out (0.1.6).
 private const val UPDATE_CHECK_CLASS = "Lapp/morphe/extension/mapsautomotive/patches/UpdateCheck;"
-// The "MicroG-RE reminder" row: turns the battery whitelist reminder at start on or off.
+// The "Morphe MicroG reminder" row: turns the battery whitelist reminder at start on or off.
 private const val MICROG_REMINDERS_CLASS = "Lapp/morphe/extension/mapsautomotive/patches/MicroGReminders;"
 // The report screen: its own process, where Maps' start is skipped, and a launcher entry.
 // The names and the process suffix must match ReportActivity and SafeMode in the extension.
@@ -164,7 +166,7 @@ internal object IncludedFeatures {
 @Suppress("unused")
 val automotiveMicroGPatch = bytecodePatch(
     name = "Google Maps Automotive for MicroG-RE",
-    description = "Runs Google Maps for Android Automotive on Android 10 with MicroG-RE 7.3.0, named " +
+    description = "Runs Google Maps for Android Automotive on Android 10 with Morphe MicroG 8.0.0, named " +
         "\"$DEFAULT_APP_NAME\" unless the App name option says otherwise. Adds display size, language, driver side and day/night color settings, " +
         "a problem report, an update check and a safe mode. The cluster map uses the main map's colors and satellite layer.",
     default = true,
@@ -568,11 +570,12 @@ private val manifestRouteReplacements = mapOf(
 private fun String.rewriteManifestRoute() =
     manifestRouteReplacements[this] ?: this
 
-// MicroG-RE, and the two apps of the report's setup list (ReportBuilder.OTHER_PACKAGES) that Maps does
-// not declare itself, so that Android 11+ shows them to this app: phone Patched Maps and the prior-art
-// AAOS build.
+// Morphe MicroG, and the apps of the report's setup list (ReportBuilder.OTHER_PACKAGES) that Maps does not
+// declare itself, so that Android 11+ shows them to this app: MicroG-RE 7 (also for the "needs the new MicroG"
+// dialog), phone Patched Maps and the prior-art AAOS build.
 private val queryPackages = listOf(
     GMS_CORE_PACKAGE_NAME,
+    OLD_GMS_CORE_PACKAGE_NAME,
     "app.morphe.android.apps.maps",
     "com.google.android.apps.maps.automotive",
 )
@@ -617,6 +620,10 @@ private fun ensureInstallPermission(document: Document, manifest: Element) {
     logger.info("Declared $INSTALL_PERMISSION for the in-app update")
 }
 
+// Which MicroG a patched app uses. The name is the same for every MicroG: Morphe MicroG 8.0 reads it to tell which
+// apps still need MicroG-RE 7 before it offers to uninstall that one.
+private const val USED_GMS_CORE_METADATA = "app.revanced.MICROG_PACKAGE_NAME"
+
 private fun ensureSpoofMetadata(document: Document) {
     val application = document.getElementsByTagName("application").item(0) as Element
 
@@ -632,7 +639,7 @@ private fun ensureSpoofMetadata(document: Document) {
     )
     application.setMetadata(
         document,
-        "$GMS_CORE_VENDOR_GROUP.MICROG_PACKAGE_NAME",
+        USED_GMS_CORE_METADATA,
         GMS_CORE_PACKAGE_NAME,
     )
     application.setMetadata(
@@ -689,12 +696,12 @@ private val exactGmsRouteReplacements = mapOf(
 private fun transformString(value: String): String? {
     val transformed = exactStringReplacements[value]
         ?: exactGmsRouteReplacements[value]
-        ?: value.toRevancedContentUriRoute()
+        ?: value.toMicroGContentUriRoute()
 
     return transformed.takeIf { it != value }
 }
 
-private fun String.toRevancedContentUriRoute(): String = when {
+private fun String.toMicroGContentUriRoute(): String = when {
     startsWith("content://com.google.android.gms.phenotype") ->
         replace("content://com.google.android.gms.phenotype", "content://$GMS_CORE_PACKAGE_NAME.phenotype")
 

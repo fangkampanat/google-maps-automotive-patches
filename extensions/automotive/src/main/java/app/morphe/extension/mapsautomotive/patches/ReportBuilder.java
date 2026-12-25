@@ -52,7 +52,7 @@ import app.morphe.extension.shared.Utils;
  * Maps' push token store and Android's power and network services.
  */
 final class ReportBuilder {
-    static final int SCHEMA = 1, CONSENT_TEXT_VERSION = 10, MAX_COMMENT_CHARS = 2000;
+    static final int SCHEMA = 1, CONSENT_TEXT_VERSION = 11, MAX_COMMENT_CHARS = 2000;
     /** The main process's last battery and window state is saved at most this often, unless asked for at once. */
     private static final long SNAPSHOT_EVERY_MS = 60 * 1000;
     private static long snapshotAt;
@@ -68,16 +68,15 @@ final class ReportBuilder {
     /** Room kept for the comment (2,000 characters, about 6 KB in Thai) and the consent. */
     private static final int COMMENT_RESERVE_BYTES = 8 * 1024;
     private static final long LOG_WINDOW_MS = 3 * ReportStore.DAY_MS;
-    private static final String PROVIDER_PACKAGE = "app.revanced.android.gms";
     /**
-     * Apps that may get in the way: stock Maps, phone Patched Maps, the prior-art AAOS build and Google
-     * Play services. Android 11+ hides them unless declared: Maps' manifest declares stock Maps and Play
-     * services, the patch adds the other two (from 0.1.3), so null means not installed.
+     * Apps that may get in the way: stock Maps, phone Patched Maps, the prior-art AAOS build, MicroG-RE 7 and
+     * Google Play services. Android 11+ hides them unless declared: Maps' manifest declares stock Maps and Play
+     * services, the patch adds the others, so null means not installed.
      * Google Play services' name is joined at run time: the patch rewrites that exact string everywhere
      * in the APK to MicroG-RE's package (a literal would report MicroG-RE under this name).
      */
     private static final String[] OTHER_PACKAGES = {"com.google.android.apps.maps", "app.morphe.android.apps.maps",
-            "com.google.android.apps.maps.automotive", String.join(".", "com", "google", "android", "gms")};
+            "com.google.android.apps.maps.automotive", MicroG.OLD_PACKAGE, String.join(".", "com", "google", "android", "gms")};
 
     private ReportBuilder() {
     }
@@ -281,13 +280,13 @@ final class ReportBuilder {
     }
 
     private static JSONObject provider(Context context) throws JSONException {
-        PackageInfo info = packageInfo(context, PROVIDER_PACKAGE);
-        JSONObject provider = new JSONObject().put("package", PROVIDER_PACKAGE).put("installed", info != null);
+        PackageInfo info = packageInfo(context, MicroG.PACKAGE);
+        JSONObject provider = new JSONObject().put("package", MicroG.PACKAGE).put("installed", info != null);
         if (info != null) {
             provider.put("version_name", orNull(info.versionName))
                     .put("version_code", info.getLongVersionCode())
                     .put("signer_sha256_16", orNull(CrashLogPatch.getSignatureHash(info.signatures)))
-                    .put("battery_optimization_exempt", ReportDiagnostics.batteryOptimizationExempt(context, PROVIDER_PACKAGE))
+                    .put("battery_optimization_exempt", ReportDiagnostics.batteryOptimizationExempt(context, MicroG.PACKAGE))
                     .put("whitelist_from_car", CarAdb.report(context))
                     .put("whitelist_reminder", MicroGReminders.report(context))
                     .put("microg_notice", microgNotice(context));

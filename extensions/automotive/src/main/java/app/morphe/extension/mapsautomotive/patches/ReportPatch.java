@@ -598,13 +598,18 @@ public final class ReportPatch {
         }
     }
 
+    /** From a dialog with a QR code of the same link. */
     static void openLink(Activity host, Intent view, boolean thai) {
+        openLink(host, view, thai ? "เปิดเบราว์เซอร์ไม่ได้ ใช้ QR code แทน" : "No browser opened it. Scan the QR code instead.");
+    }
+
+    /** [failed]: what to say when nothing opens the link. */
+    static void openLink(Activity host, Intent view, String failed) {
         try {
             host.startActivity(view);
         } catch (RuntimeException error) {
             ReportLog.w(TAG, "link not opened", error);
-            Toast.makeText(host, thai ? "เปิดเบราว์เซอร์ไม่ได้ ใช้ QR code แทน" : "No browser opened it. Scan the QR code instead.",
-                    Toast.LENGTH_LONG).show();
+            Toast.makeText(host, failed, Toast.LENGTH_LONG).show();
         }
     }
 
@@ -803,7 +808,7 @@ public final class ReportPatch {
             case SafeMode.BATTERY_ICON: return thai ? "แบตเมื่อไปถึงแสดงด้วยไอคอนของ Maps และไม่มีความเร็วบนแผนที่" : "the battery on arrival shows Maps' icon and the map shows no speed";
             case SafeMode.CHARGING_DETAILS: return thai ? "ตู้ชาร์จแสดงเท่าที่ Google เปิดให้รถคันนี้" : "charging stations show only what Google turns on for this car";
             case SafeMode.SEND_TO_CAR: return thai ? "รับทริปจากมือถือไม่ได้ และมือถือเห็นชื่อรถของ Maps" : "trips from the phone do not arrive, and phone Maps shows Maps' car name";
-            case SafeMode.MAPS_ACCOUNT: return thai ? "Maps ใช้บัญชีแรกใน MicroG-RE" : "Maps uses the first account in MicroG-RE";
+            case SafeMode.MAPS_ACCOUNT: return thai ? "Maps ใช้บัญชีแรกใน Morphe MicroG" : "Maps uses the first account in Morphe MicroG";
             case SafeMode.LOCATION_LOCKOUT_DELAY: return thai ? "หน้าจอตำแหน่งปิดกะพริบเมื่อ GPS หลุด" : "the location lockout flashes when GPS drops";
             case SafeMode.GPS_INTERVAL: return thai ? "Maps ขอ GPS ทุก 100 ms" : "Maps asks for GPS every 100 ms";
             case SafeMode.MOTION_SENSORS: return thai ? "Maps ไม่ใช้เซนเซอร์การเคลื่อนที่ของรถ" : "Maps uses none of the car's motion sensors";
@@ -1088,7 +1093,7 @@ public final class ReportPatch {
     }
 
     /**
-     * The consent text, version 10: version 9 plus the features Google turns on or off in Maps. Version 9: version 8 plus the setup state for Send to car (battery optimization of the app
+     * The consent text, version 11: version 10 plus the older MicroG-RE among the other apps. Version 10: version 9 plus the features Google turns on or off in Maps. Version 9: version 8 plus the setup state for Send to car (battery optimization of the app
      * and MicroG-RE, the push token count and the newest one's age, the network type and whether it reaches the
      * internet, the boot and sleep time). Version 8: version 7
      * (headlight state) plus the BYD battery's drive summaries and Maps'
@@ -1105,8 +1110,8 @@ public final class ReportPatch {
                 + " SDK ของรถ, system library) รหัสรุ่นและเวอร์ชันซอฟต์แวร์ของรถ BYD สถานะ BYD battery พร้อมสรุปการขับ (เวลา ระยะทาง ความเร็ว พลังงาน อุณหภูมิ ทางขึ้นลง)"
                 + " ค่าแบตเมื่อถึงที่ Maps ทำนายระหว่างนำทาง (พร้อมระยะทางและเวลาที่เหลือ) สถานะแอร์ กระแส แรงดันและกำลังไฟของแบต และสัดส่วนพลังงานของทริปจากรถ"
                 + " ไฟหน้า และหน้าจอ"
-                + " การตั้งค่าฟีเจอร์เสริม ฟีเจอร์ของ Maps ที่ Google เปิดหรือปิดไว้ แอปที่อาจรบกวน (Google Maps, Google Play services)"
-                + " การยกเว้นการประหยัดแบตของแอปและ MicroG-RE จำนวน push token ของแอปและอายุของอันล่าสุด (ไม่ส่งตัว token)"
+                + " การตั้งค่าฟีเจอร์เสริม ฟีเจอร์ของ Maps ที่ Google เปิดหรือปิดไว้ แอปที่อาจรบกวน (Google Maps, Google Play services, MicroG-RE ตัวเก่า)"
+                + " การยกเว้นการประหยัดแบตของแอปและ Morphe MicroG จำนวน push token ของแอปและอายุของอันล่าสุด (ไม่ส่งตัว token)"
                 + " ประเภทเครือข่ายและการเข้าถึงอินเทอร์เน็ต (ไม่มีชื่อ Wi-Fi หรือ IP) เวลาบูตและเวลาที่เครื่องหลับ บันทึกการทำงานของแอป"
                 + " ย้อนหลังไม่เกิน 3 วัน บรรทัดคำเตือนและข้อผิดพลาดใน log ระบบของ process หลักของแอป (รวมของโค้ด Maps"
                 + " ของ Google แม้ไม่ crash) ไฟล์ crash (ถ้ามี) พร้อมบรรทัดแบบเดียวกันของ process ที่ crash เหตุที่ process ของแอป"
@@ -1121,7 +1126,7 @@ public final class ReportPatch {
                 + " with drive summaries (times, distance, speeds, energy, temperatures, climb), Maps' battery-on-arrival forecasts"
                 + " (with the distance and time left), A/C state, battery current, voltage and power, and the car's split of the trip energy,"
                 + " headlight and window state, the extra features' settings, which Maps features Google turned on or off, other apps that may interfere (Google Maps, Google Play"
-                + " services), whether the app and MicroG-RE are exempt from battery optimization, how many push tokens the app"
+                + " services, the older MicroG-RE), whether the app and Morphe MicroG are exempt from battery optimization, how many push tokens the app"
                 + " holds and how old the newest is (not the tokens), the network type and whether it reaches the internet (no"
                 + " Wi-Fi name or IP address), when the head unit booted and how long it slept, the app's own logs from the last 3 days at most, the warning and error lines the app's main"
                 + " process wrote to the system log (Google's Maps code included, even without a crash), crash files (if"

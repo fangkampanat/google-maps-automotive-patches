@@ -165,7 +165,8 @@ public final class SafeMode {
 
     /**
      * Injection point: start of the Application's attachBaseContext, before BYD battery and the UI
-     * density, in every process. Installs the crash handler and reads the state.
+     * density, in every process. Installs the crash handler and reads the state; in the main process it also drops what
+     * Maps keeps from a MicroG that is gone, before Maps reads it.
      */
     public static void attachBaseContext(Context base) {
         try {
@@ -174,6 +175,7 @@ public final class SafeMode {
             ReportLog.w(TAG, "crash handler not installed early", error);
         }
         load(base);
+        if (isMainProcess(base)) MicroG.dropOldState(base);
     }
 
     /** Injection point: whether this is the report screen's process, where Maps' own start is skipped. */

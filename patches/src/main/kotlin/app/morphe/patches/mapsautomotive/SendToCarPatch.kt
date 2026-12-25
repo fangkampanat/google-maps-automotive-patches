@@ -70,7 +70,7 @@ private const val DYNAMIC_LINK_REGISTRAR = "Lcom/google/firebase/dynamiclinks/in
 private const val SHORT_LINK_PATTERN = "^https?://maps\\.app\\.goo\\.gl/.+"
 private val sendToCarLogger = Logger.getLogger("app.morphe.patches.mapsautomotive.SendToCarPatch")
 
-// MicroG-RE 7.2.2 serves and sends push (GCM/FCM/IID) only under its own names, so Maps' token
+// MicroG-RE serves and sends push (GCM/FCM/IID) only under its own names, so Maps' token
 // requests, the registration reply and the delivered messages need them too. Without them Chime never
 // registers the car.
 private const val PUSH_RECEIVE_ACTION = "com.google.android.c2dm.intent.RECEIVE"
@@ -104,7 +104,7 @@ private val pushReceiverPatch = resourcePatch {
 @Suppress("unused")
 val sendToCarPatch = bytecodePatch(
     name = "Send to car",
-    description = "Lets phone Maps send a trip to the head unit through MicroG-RE (push routes, the notification " +
+    description = "Lets phone Maps send a trip to the head unit through Morphe MicroG (push routes, the notification " +
         "service identity and maps.app.goo.gl links). A sent trip opens on the display Maps is on, so Maps stays in " +
         "a launcher's map frame. Adds a Send to car row in Settings: a status check and the car's name in phone Maps " +
         "(default \"Vehicle 1\").",

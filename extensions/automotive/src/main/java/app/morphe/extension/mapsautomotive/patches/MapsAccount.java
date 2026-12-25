@@ -315,7 +315,7 @@ public final class MapsAccount {
             // Switched to another account, then back to "the first account" without a live switch.
             return thai ? "บัญชีแรก เมื่อเปิด Maps ครั้งถัดไป" : "The first account from the next start";
         }
-        return thai ? "บัญชีแรกใน MicroG-RE" : "The first account in MicroG-RE";
+        return thai ? "บัญชีแรกใน Morphe MicroG" : "The first account in Morphe MicroG";
     }
 
     /** Injection point: the row's click action. */
@@ -335,8 +335,8 @@ public final class MapsAccount {
         if (!on()) {
             new M3.Builder(host)
                     .setTitle(getSettingsTitle(host))
-                    .setMessage(thai ? "ปิดอยู่ใน " + ReportPatch.reportPlace(host, true) + " Maps ใช้บัญชีแรกใน MicroG-RE"
-                            : "Switched off in " + ReportPatch.reportPlace(host, false) + ". Maps uses the first account in MicroG-RE.")
+                    .setMessage(thai ? "ปิดอยู่ใน " + ReportPatch.reportPlace(host, true) + " Maps ใช้บัญชีแรกใน Morphe MicroG"
+                            : "Switched off in " + ReportPatch.reportPlace(host, false) + ". Maps uses the first account in Morphe MicroG.")
                     .setPositiveButton(thai ? "ตกลง" : "OK", null)
                     .show();
             return;
@@ -353,10 +353,10 @@ public final class MapsAccount {
         }
         M3.Builder builder = new M3.Builder(host).setTitle(getSettingsTitle(host));
         if (accounts.isEmpty()) {
-            builder.setMessage(thai ? "ไม่พบบัญชี Google ใน MicroG-RE" : "No Google account found in MicroG-RE.");
+            builder.setMessage(thai ? "ไม่พบบัญชี Google ใน Morphe MicroG" : "No Google account found in Morphe MicroG.");
         } else if (accounts.size() < 2) {
-            builder.setMessage(thai ? "MicroG-RE มีบัญชีเดียว เพิ่มบัญชีใน MicroG-RE ก่อน แล้วเลือกที่นี่"
-                    : "MicroG-RE has one account. Add another in MicroG-RE, then choose it here.");
+            builder.setMessage(thai ? "Morphe MicroG มีบัญชีเดียว เพิ่มบัญชีในนั้นก่อน แล้วเลือกที่นี่"
+                    : "Morphe MicroG has one account. Add another there, then choose it here.");
         }
         int current = checked;
         builder.setSingleChoiceItems(labels.toArray(new String[0]), checked, (dialog, which) -> {
@@ -442,7 +442,7 @@ public final class MapsAccount {
             return thai ? "Maps: จะใช้บัญชี Google แรกเมื่อเปิด Maps ครั้งหน้า" : "Maps: the first Google account applies at the next start";
         }
         if (result.startsWith("saved; not in MicroG-RE")) {
-            return thai ? "Maps: ไม่มีบัญชี Google นี้ใน MicroG-RE" : "Maps: that Google account is not in MicroG-RE";
+            return thai ? "Maps: ไม่มีบัญชี Google นี้ใน Morphe MicroG" : "Maps: that Google account is not in Morphe MicroG";
         }
         if (result.startsWith("saved; switch failed") || result.startsWith("saved; sign-in method not found")) {
             return thai ? "Maps: สลับบัญชีไม่สำเร็จ จะใช้เมื่อเปิด Maps ครั้งหน้า" : "Maps: Google account switch failed, applies at the next start";

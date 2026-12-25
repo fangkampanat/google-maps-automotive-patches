@@ -50,7 +50,7 @@ private val accountSwitchManifestPatch = resourcePatch {
 @Suppress("unused")
 val accountSwitchPatch = bytecodePatch(
     name = "Google account switch",
-    description = "Choose which Google account in MicroG-RE Maps uses, in a Google account row in Settings. Another app " +
+    description = "Choose which Google account in Morphe MicroG Maps uses, in a Google account row in Settings. Another app " +
         "signed with your key, or adb, can switch it with the broadcast $ACTION or $PACKAGE_ACTION sent to Maps' package.",
     default = true,
 ) {
