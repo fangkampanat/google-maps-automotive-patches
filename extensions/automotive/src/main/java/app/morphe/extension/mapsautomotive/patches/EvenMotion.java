@@ -20,7 +20,7 @@ import app.morphe.extension.shared.Utils;
  * <p>
  * Maps asks for a map frame at every second screen refresh (30 a second at 60 Hz), and the screen shows each one as soon as
  * it is drawn. A frame that takes a little longer than the one before misses a refresh, so frames that are drawn evenly
- * stay on the screen for one, two or three refreshes: on a Dolphin (Maps 26.10, traces of 2026-12-22) 15-33 % of the
+ * stay on the screen for one, two or three refreshes: on a Dolphin (Maps 26.10) 15-33 % of the
  * map's frames came up unevenly, and 45-49 % of the floating window's.
  * <p>
  * Here every frame gets the time it is due on the screen: as many refreshes after its own start as there are between two

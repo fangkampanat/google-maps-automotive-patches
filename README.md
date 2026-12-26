@@ -4,7 +4,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [Morphe Mic
 
 [BYD Files](https://tryy.cc/byd), PIN: 344993
 
-![The patched Maps on a BYD Dolphin during guidance: the car's speed (0 km/h) and battery (15%) at the top left, and the arrival in 44 min (41 km, 16:51) with 4% battery](docs/byd-24017.webp)
+![The patched Maps on a BYD Dolphin during guidance: a 3D Dolphin instead of the arrow, the car's speed (38 km/h) and battery (46%) at the bottom left, and the arrival in 13 min (6.8 km, 14:32) with 46% battery](docs/byd-141940.webp)
 
 ## Features
 
@@ -18,7 +18,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [Morphe Mic
 - **Speed limits**: Maps' speed limit sign also shows without guidance, where Google's map data has a limit (few on Thai roads so far).
 - **Home and Work** replace the third and fourth icons under the search box. Tap one to start the route to the place saved in your Google account.
 - **Search card starts collapsed**, off by default (choose it in Morphe Desktop): The search card opens with only the search box.
-- **Vehicle icon**: A 3D car on the map instead of the arrow: Google's car, SUV or truck, or a BYD Dolphin. The one you choose is downloaded once (up to 0.3 MB), from Google or, for the Dolphin, from this project's server. The arrow is the default.
+- **Vehicle icon**: A 3D car on the map instead of the arrow: a BYD Dolphin, Atto 3, Seal or Sealion 7, or Google's car, SUV or truck. The one you choose is downloaded once (up to 0.3 MB): BYD cars from this project's server, the others from Google. The arrow is the default.
 - **Floating window**: During guidance, when the camera, another app or Home covers Maps, a small window shows the next turn, the map and the arrival time. On BYD it shows only in D, and after P, R or N only once the car has been in D for 30 seconds, so it never covers the rear camera. After you start guidance, keep Maps open for about 10 seconds, or about 30 while driving, so the window can get ready. It needs "Display over other apps", which the Floating window row in Maps' Settings opens. If the window doesn't show on Android 12 or newer, turn on "Use picture-in-picture" in that row.
 - **Cluster map**: If Maps also draws a map on the instrument cluster, it uses the main map's colors and layers.
 
@@ -41,7 +41,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [Morphe Mic
 - **Even map motion**: Maps shows its map frames at even intervals, so the map moves with fewer small jerks.
 - **Position and arrow**: The arrow is steadier while you drive, stop and go through tunnels. On Android 10, GPS keeps working while another app covers Maps during guidance. Each is a switch in one Settings row.
 - **Stuck position fix**: Maps starts from the car's GPS position, not from the place where it was last parked. If the arrow still stays far from the car while you're parked, Maps works out its position again after about 10 seconds.
-- **Google account**: Choose which Google account in Morphe MicroG Maps uses.
+- **Google account**: Choose which Morphe MicroG account Maps uses.
 - **Traffic delay and trip bar**, off by default (turn each part on in Settings): "(+N min)" after the travel time shows the delay from traffic, and a bar in the trip box or beside the map shows the trip. Slow stretches and long waits are orange or red on the bar and on the route line.
 - **Navigation speech**: When Google's online voice has no prompt ready, Maps uses the head unit's voice, so you still hear street names.
 - **Updates**: A daily check for a new release, on by default. It sends only the patches version. Maps from the ready-made APK in BYD Files can install the next release after you confirm.
@@ -51,7 +51,7 @@ Most features have a row in Maps' Settings. All patches except Search card start
 
 ## Tested
 
-Tested on a BYD Dolphin (DiLink 3.0, Android 10) with MicroG-RE 7.3.0.
+Tested on a BYD Dolphin (DiLink 3.0, Android 10) with Morphe MicroG 8.0.0.
 
 - Other BYD models, DiLink 5 and Android 11 or newer are untested.
 - BYD battery starts on for every BYD on DiLink 3 that has BYD's energy tables. If the car's own data is too far from its table, or the car refuses the battery readings, it starts off and the dialog says why. On DiLink 5 it starts off.
@@ -106,7 +106,7 @@ Reports leave out your location, e-mail, VIN and push tokens, and are deleted af
 ## Patches list
 
 <!-- PATCHES_START -->
-[v0.3.0-dev.14](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.0-dev.14) · 26 patches
+[v0.3.0](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.0) · 26 patches
 
 Eligible versions: 26.11.300005.E.
 
@@ -123,7 +123,7 @@ Eligible versions: 26.11.300005.E.
 | Even map motion | Shows the map's frames at even intervals, so the map and the floating window move with fewer small jerks. A frame may come up to 0.03 s later. |  |
 | Floating Maps window | Shows the next turn, the map and the arrival time in a small window at the bottom right during guidance, when the camera, another app or Home covers Maps. Tap the window to open Maps; drag it to move it, or drag its top-left corner to resize it. On BYD it shows only in D; after P, R or N it comes back after 30 s in D. It needs "Display over other apps"; its Settings row opens that page, turns the window on or off, keeps it off Home and sets its size and opacity. |  |
 | Google Maps Automotive for MicroG-RE | Runs Google Maps for Android Automotive on Android 10 with Morphe MicroG 8.0.0, named "Maps" unless the App name option says otherwise. Adds display size, language, driver side and day/night color settings, a problem report, an update check and a safe mode. The cluster map uses the main map's colors and satellite layer. | • App name |
-| Google account switch | Choose which Google account in Morphe MicroG Maps uses, in a Google account row in Settings. Another app signed with your key, or adb, can switch it with the broadcast app.morphe.mapsautomotive.SWITCH_ACCOUNT or app.morphe.android.apps.maps.automotive.SWITCH_ACCOUNT sent to Maps' package. |  |
+| Google account switch | Choose which Morphe MicroG account Maps uses, in a Google account row in Settings. Another app signed with your key, or adb, can switch it with the broadcast app.morphe.mapsautomotive.SWITCH_ACCOUNT or app.morphe.android.apps.maps.automotive.SWITCH_ACCOUNT sent to Maps' package. |  |
 | Home and Work shortcuts | Turns the third and fourth icons under the search box into Home and Work, but keeps a charging or gas station icon there. Tap Home or Work to start the route to the place saved in your Google account. |  |
 | Location in the background | On Android 10, keeps Maps' GPS working while another app covers Maps during guidance or with Maps in a launcher's frame, with a notification. A switch in the Position and arrow row in Settings. |  |
 | Navigation speech | Lets Maps use the head unit's text-to-speech voice for spoken directions when Google's online voice has none ready, so you hear street names instead of short canned prompts. |  |
@@ -136,7 +136,7 @@ Eligible versions: 26.11.300005.E.
 | Traffic delay and trip bar | While navigating, shows "(+N min)" after the travel time when traffic adds to it, and a trip progress bar in the trip box or beside the map. Slow stretches and long waits are orange or red on the bar and on the route line. Off by default: turn each part on in the Traffic delay and trip bar row in Settings. Tested on a Dolphin and a Seal. |  |
 | Tunnel arrow | In tunnels, keeps the arrow normal (no grey arrow, no "Searching for GPS") for up to 3 minutes while Maps gets the car's speed from BYD motion sensors. A switch in the Position and arrow row in Settings. |  |
 | Tunnel rhythm | Without GPS (tunnels), Maps places the arrow about every second instead of every 1.5-2 s. A switch in the Position and arrow row in Settings. |  |
-| Vehicle icon | Adds a Vehicle icon row to Settings: Google's 3D car, SUV or truck, or a BYD Dolphin, on the map instead of the arrow. The arrow stays until you choose one, and whenever Maps can't show the icon. |  |
+| Vehicle icon | Adds a Vehicle icon row to Settings: a BYD car, or Google's 3D car, SUV or truck, on the map instead of the arrow. The arrow stays until you choose one, and whenever Maps can't show the icon. |  |
 | Zoom buttons | Hides the + and - buttons beside the map and moves the arrival time card to the edge, so more of the map shows. The Zoom buttons row in Settings brings the buttons back or leaves the card where it was. |  |
 
 <!-- PATCHES_END -->

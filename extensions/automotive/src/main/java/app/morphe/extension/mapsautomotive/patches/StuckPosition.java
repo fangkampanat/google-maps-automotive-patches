@@ -12,7 +12,7 @@ import app.morphe.extension.shared.Utils;
 /**
  * Stuck position fix (patch "Stuck position fix", switch "stuck_position", which the problem report screen turns off).
  * <p>
- * Seen on a Dolphin (0.3.0-dev.3, parked): Maps' arrow stayed 4.2 km from the car for minutes while the GPS fixes it
+ * Seen on a Dolphin (parked): Maps' arrow stayed 4.2 km from the car for minutes while the GPS fixes it
  * received were good to 4 m, and Maps routed from there. It was right again after Maps was reopened. Maps' position engine
  * (its native location integrator) starts with the last fix and then takes back the road position Maps saved when the car
  * last stood still, with no look at how old or how far away that is; standing still, GPS did not pull it back. Where the

@@ -71,7 +71,7 @@ final class VehicleModels {
     static final int SIZE_DP = 60, OWN_SIZE_DP = 66;
     /**
      * Stands the models on their wheels with the front in the driving direction. Maps takes the points as the files hold
-     * them, front +X and top +Z (seen on the Dolphin with 0.3.0-dev.8); "Z_UP" makes the top Maps' own Y first.
+     * them, front +X and top +Z (seen on the Dolphin); "Z_UP" makes the top Maps' own Y first.
      */
     static final String BASIS = "Z_UP", DIRECTION = "rotX 90 rotY -90 rotZ 0";
     private static final byte[] MODEL_START = "Kaydara FBX Binary".getBytes(StandardCharsets.US_ASCII);

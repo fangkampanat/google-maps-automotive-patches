@@ -69,7 +69,7 @@ private val vehicleIconLogger = Logger.getLogger("app.morphe.patches.mapsautomot
 @Suppress("unused")
 val vehicleIconPatch = bytecodePatch(
     name = "Vehicle icon",
-    description = "Adds a Vehicle icon row to Settings: Google's 3D car, SUV or truck, or a BYD Dolphin, on the map instead of the arrow. " +
+    description = "Adds a Vehicle icon row to Settings: a BYD car, or Google's 3D car, SUV or truck, on the map instead of the arrow. " +
         "The arrow stays until you choose one, and whenever Maps can't show the icon.",
     default = true,
 ) {
