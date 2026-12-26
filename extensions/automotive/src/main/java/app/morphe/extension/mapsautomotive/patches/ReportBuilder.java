@@ -52,7 +52,7 @@ import app.morphe.extension.shared.Utils;
  * Maps' push token store and Android's power and network services.
  */
 final class ReportBuilder {
-    static final int SCHEMA = 1, CONSENT_TEXT_VERSION = 11, MAX_COMMENT_CHARS = 2000;
+    static final int SCHEMA = 1, CONSENT_TEXT_VERSION = 12, MAX_COMMENT_CHARS = 2000;
     /** The main process's last battery and window state is saved at most this often, unless asked for at once. */
     private static final long SNAPSHOT_EVERY_MS = 60 * 1000;
     private static long snapshotAt;
@@ -492,6 +492,7 @@ final class ReportBuilder {
                 .put("pipeline_priority", SafeMode.included(SafeMode.PIPELINE_PRIORITY) ? PipelinePriority.report(context) : JSONObject.NULL)
                 .put("location_keeper", SafeMode.included(SafeMode.LOCATION_KEEPER) ? LocationKeeper.report(context) : JSONObject.NULL)
                 .put("maps_account", SafeMode.included(SafeMode.MAPS_ACCOUNT) ? MapsAccount.report(context) : JSONObject.NULL)
+                .put("send_to_car", SafeMode.included(SafeMode.SEND_TO_CAR) ? SendToCarStart.report(context) : JSONObject.NULL)
                 .put("window", window);
     }
 
