@@ -1,6 +1,6 @@
 # Google Maps Automotive for MicroG on BYD cars
 
-Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [Morphe MicroG 8.0.0](https://github.com/MorpheApp/MicroG-RE/releases/tag/8.0.0). The patched app, **Maps**, installs alongside phone Google Maps. This repository publishes `.mpp` bundles only; bring your own original APK.
+Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [Morphe MicroG 8.0.1](https://github.com/MorpheApp/MicroG-RE/releases/tag/8.0.1). The patched app, **Maps**, installs alongside phone Google Maps. This repository publishes `.mpp` bundles only; bring your own original APK.
 
 [BYD Files](https://tryy.cc/byd), PIN: 344993
 
@@ -68,7 +68,7 @@ Tested on a BYD Dolphin (DiLink 3.0, Android 10) with Morphe MicroG 8.0.0.
 
 ### 1. Morphe MicroG on the head unit
 
-1. Install `microg-8.0.0-icon-arm64-v8a.apk` from [Morphe MicroG 8.0.0](https://github.com/MorpheApp/MicroG-RE/releases/tag/8.0.0). If you have MicroG-RE 7, don't uninstall it first.
+1. Install `microg-8.0.1-icon-arm64-v8a.apk` from [Morphe MicroG 8.0.1](https://github.com/MorpheApp/MicroG-RE/releases/tag/8.0.1). If you have MicroG-RE 7, don't uninstall it first.
 2. Turn OFF **Morphe MicroG** in BYD's **Disable Autostart**.
 3. Open Morphe MicroG. If you had MicroG-RE 7, it copies your account; otherwise sign in.
 4. For Send to car, turn on **Cloud messaging** and keep **Device registration** on.
@@ -107,7 +107,7 @@ Reports leave out your location, e-mail, VIN and push tokens, and are deleted af
 ## Patches list
 
 <!-- PATCHES_START -->
-[v0.3.1-dev.3](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.1-dev.3) · 26 patches
+[v0.3.1-dev.4](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.1-dev.4) · 26 patches
 
 Eligible versions: 26.11.300005.E.
 
@@ -123,7 +123,7 @@ Eligible versions: 26.11.300005.E.
 | Charging networks and station details | Turns on parts of Maps that Google keeps off on some cars: choosing your charging networks (EV payment filters in Settings), the networks a station takes, and how to find the charger, with photos. Each shows only where Google has the data. |  |
 | Even map motion | Shows the map's frames at even intervals, so the map and the floating window move with fewer small jerks. A frame may come up to 0.03 s later. |  |
 | Floating Maps window | Shows the next turn, the map and the arrival time in a small window at the bottom right during guidance, when the camera, another app or Home covers Maps. Tap the window to open Maps; drag it to move it, or drag its top-left corner to resize it. On BYD it shows only in D; after P, R or N it comes back after 30 s in D. It needs "Display over other apps"; its Settings row opens that page, turns the window on or off, keeps it off Home and sets its size and opacity. |  |
-| Google Maps Automotive for MicroG | Runs Google Maps for Android Automotive on Android 10 with Morphe MicroG 8.0.0, named "Maps" unless the App name option says otherwise. Adds display size, language, driver side and day/night color settings, a problem report, an update check and a safe mode. The cluster map uses the main map's colors and satellite layer. | • App name |
+| Google Maps Automotive for MicroG | Runs Google Maps for Android Automotive on Android 10 with Morphe MicroG 8.0.1, named "Maps" unless the App name option says otherwise. Adds display size, language, driver side and day/night color settings, a problem report, an update check and a safe mode. The cluster map uses the main map's colors and satellite layer. | • App name |
 | Google account switch | Choose which Morphe MicroG account Maps uses, in a Google account row in Settings. Another app signed with your key, or adb, can switch it with the broadcast app.morphe.mapsautomotive.SWITCH_ACCOUNT or app.morphe.android.apps.maps.automotive.SWITCH_ACCOUNT sent to Maps' package. |  |
 | Home and Work shortcuts | Turns the third and fourth icons under the search box into Home and Work, but keeps a charging or gas station icon there. Tap Home or Work to start the route to the place saved in your Google account. |  |
 | Location in the background | On Android 10, keeps Maps' GPS working while another app covers Maps during guidance or with Maps in a launcher's frame, with a notification. A switch in the Position and arrow row in Settings. |  |

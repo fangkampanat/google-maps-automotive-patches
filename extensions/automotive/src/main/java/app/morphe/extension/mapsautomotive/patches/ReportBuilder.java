@@ -467,6 +467,7 @@ final class ReportBuilder {
                 .put("driver_side", DriverSide.report(context))
                 .put("color_scheme", ColorScheme.report(context))
                 .put("google_flags", GoogleFlags.report())
+                .put("map_renderer", MapRenderer.report())
                 .put("buildings_3d", SafeMode.included(SafeMode.BUILDINGS_3D) ? Buildings3d.report() : JSONObject.NULL)
                 .put("speed_limits", SafeMode.included(SafeMode.SPEED_LIMITS) ? SpeedLimits.report() : JSONObject.NULL)
                 .put("oem_settings", SpeedLimits.oemSettings(context))

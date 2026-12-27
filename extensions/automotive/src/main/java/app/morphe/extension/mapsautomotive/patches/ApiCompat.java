@@ -74,6 +74,7 @@ public final class ApiCompat {
 
     private static volatile Boolean carApi;
     private static final Set<String> loggedCarCallers = new HashSet<>();
+    private static volatile boolean carPowerLogged;
 
     private ApiCompat() {
     }
@@ -181,6 +182,20 @@ public final class ApiCompat {
             if (loggedCarCallers.size() >= 50 || !loggedCarCallers.add(caller)) return;
         }
         ReportLog.w(TAG, NO_CAR_API + ": Car.createCar returns null for " + caller);
+    }
+
+    /**
+     * Whether Maps may ask android.car for the car's power manager: from Android 12, as Maps 26.10 checked itself. Before,
+     * the car keeps it for its own apps, and asking throws SecurityException. The patch sends Maps' calls through a
+     * generated ApiCompat.getCarPowerManager, which asks this first and otherwise returns null. Logged once.
+     */
+    public static boolean canAskCarPower() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return true;
+        if (!carPowerLogged) {
+            carPowerLogged = true;
+            ReportLog.i(TAG, "Maps runs without the car's power manager, which is for Android 12 and later");
+        }
+        return false;
     }
 
     // Android Automotive runs apps in a user of their own; DiLink runs them as user 0.
