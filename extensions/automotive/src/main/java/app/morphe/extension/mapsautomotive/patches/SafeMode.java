@@ -195,7 +195,7 @@ public final class SafeMode {
     /** The patches in this APK, by their names in the bundle (the report's app.patches). */
     static List<String> patchNames() {
         List<String> names = new ArrayList<>();
-        names.add("Google Maps Automotive for MicroG-RE");
+        names.add("Google Maps Automotive for MicroG");
         if (included(BUILDINGS_3D)) names.add("3D buildings");
         if (included(SPEED_LIMITS)) names.add("Speed limits");
         if (included(HOME_WORK)) names.add("Home and Work shortcuts");
