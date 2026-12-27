@@ -1,4 +1,4 @@
-# Google Maps Automotive for MicroG-RE on BYD cars
+# Google Maps Automotive for MicroG on BYD cars
 
 Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [Morphe MicroG 8.0.0](https://github.com/MorpheApp/MicroG-RE/releases/tag/8.0.0). The patched app, **Maps**, installs alongside phone Google Maps. This repository publishes `.mpp` bundles only; bring your own original APK.
 
@@ -71,7 +71,7 @@ Tested on a BYD Dolphin (DiLink 3.0, Android 10) with Morphe MicroG 8.0.0.
 2. Turn OFF **Morphe MicroG** in BYD's **Disable Autostart**.
 3. Open Morphe MicroG. If you had MicroG-RE 7, it copies your account; otherwise sign in.
 4. For Send to car, turn on **Cloud messaging** and keep **Device registration** on.
-5. For voice guidance, install [Google TTS for MicroG-RE](https://github.com/fangkampanat/google-tts-microg) and download your voices.
+5. For voice guidance, install [Google TTS for MicroG](https://github.com/fangkampanat/google-tts-microg) and download your voices.
 
 ### 2. Patch in Morphe Desktop
 
