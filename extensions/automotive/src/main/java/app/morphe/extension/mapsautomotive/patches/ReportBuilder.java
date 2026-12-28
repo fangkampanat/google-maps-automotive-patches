@@ -481,6 +481,7 @@ final class ReportBuilder {
                 .put("charging_details", SafeMode.included(SafeMode.CHARGING_DETAILS) ? ChargingDetails.report() : JSONObject.NULL)
                 .put("navigation_speech", SafeMode.included(SafeMode.NAVIGATION_SPEECH) ? NavigationSpeech.report() : JSONObject.NULL)
                 .put("floating_maps", SafeMode.included(SafeMode.FLOATING_MAPS) ? FloatingMaps.report(context) : JSONObject.NULL)
+                .put("hud_cluster", SafeMode.included(SafeMode.HUD_CLUSTER) ? HudCluster.report(context) : JSONObject.NULL)
                 .put("gps_interval", SafeMode.included(SafeMode.GPS_INTERVAL) ? GpsInterval.report() : JSONObject.NULL)
                 .put("motion_sensors", SafeMode.included(SafeMode.MOTION_SENSORS) ? MotionSensors.report() : JSONObject.NULL)
                 .put("wheel_speed", SafeMode.included(SafeMode.WHEEL_SPEED) ? WheelSpeed.report() : JSONObject.NULL)

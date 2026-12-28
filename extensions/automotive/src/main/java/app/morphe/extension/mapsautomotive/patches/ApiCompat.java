@@ -389,6 +389,9 @@ public final class ApiCompat {
      * The origin is 0,0; the window's position is not public before API 30.
      */
     public static Rect getCurrentWindowBounds(WindowManager windowManager) {
+        // The screen on the instrument cluster: Android does not know its window.
+        Rect hosted = ClusterMap.bounds(windowManager);
+        if (hosted != null) return hosted;
         if (atLeastR()) return windowManager.getCurrentWindowMetrics().getBounds();
         Display display = windowManager.getDefaultDisplay();
         Point real = new Point();

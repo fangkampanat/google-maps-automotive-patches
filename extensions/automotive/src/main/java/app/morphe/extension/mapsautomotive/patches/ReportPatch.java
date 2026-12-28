@@ -103,7 +103,13 @@ public final class ReportPatch {
         try {
             if (!context.getPackageName().equals(Application.getProcessName())) return;
             if (configured()) ReportUploader.start(context);
-            Utils.runOnBackgroundThread(() -> NativeCrashes.check(context, true));
+            Utils.runOnBackgroundThread(() -> {
+                try {
+                    NativeCrashes.check(context, true);
+                } finally {
+                    HudCluster.onCrashesChecked(context);
+                }
+            });
             Utils.runOnBackgroundThread(() -> ReportDiagnostics.logStart(context));
             SendToCarStatus.refreshAfterStart(context);
             SendToCarPush.install(context);
@@ -761,6 +767,7 @@ public final class ReportPatch {
             case SafeMode.VEHICLE_ICON: return thai ? "ไอคอนรถ" : "Vehicle icon";
             case SafeMode.TRAFFIC_DELAY: return thai ? "เวลาที่รถติดเพิ่มและแถบการเดินทาง" : "Traffic delay and trip bar";
             case SafeMode.FLOATING_MAPS: return thai ? "หน้าต่างลอย" : "Floating window";
+            case SafeMode.HUD_CLUSTER: return thai ? "HUD และหน้าปัดรถ" : "HUD and instrument cluster";
             case SafeMode.BYD_BATTERY: return thai ? "แบตเตอรี่ BYD" : "BYD battery";
             case SafeMode.DC_CHARGING: return thai ? "เวลาชาร์จ DC ตามรถ" : "DC charging times for this car";
             case SafeMode.ARRIVAL_BAND: return thai ? "เลขแบตตอนถึงไม่แกว่ง" : "Steady battery on arrival";
@@ -802,6 +809,7 @@ public final class ReportPatch {
             case SafeMode.VEHICLE_ICON: return thai ? "แผนที่ใช้ลูกศรเสมอ" : "the map always shows the arrow";
             case SafeMode.TRAFFIC_DELAY: return thai ? "ไม่มี (+N นาที) หลังเวลาเดินทาง แถบการเดินทาง และสีจุดรอบนเส้นนำทาง" : "no (+N min) after the travel time, trip bar or waits on the route line";
             case SafeMode.FLOATING_MAPS: return thai ? "ไม่มีหน้าต่าง Maps เมื่อแอปอื่นบัง" : "no Maps window when another app covers Maps";
+            case SafeMode.HUD_CLUSTER: return thai ? "HUD และหน้าปัดรถไม่แสดงการนำทางของ Maps" : "no Maps guidance on the HUD and the instrument cluster";
             case SafeMode.BYD_BATTERY: return thai ? "ไม่ส่งแบตเตอรี่ให้ Maps ไม่มีหน้าจอ EV" : "no battery for Maps, no EV screens";
             case SafeMode.DC_CHARGING: return thai ? "Maps คิดเวลาชาร์จแบบเดิม ไม่เรียนรู้การชาร์จ DC" : "Maps times charging stops as before, no DC charge is learned";
             case SafeMode.ARRIVAL_BAND: return thai ? "เลขแบตตอนถึงขยับตาม Maps ทุกครั้งเหมือนเดิม" : "the battery on arrival moves with every Maps estimate, as before";
