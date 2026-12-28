@@ -2046,7 +2046,7 @@ public final class BydBatteryPatch {
             SharedPreferences preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
             // Maps' other processes only read: one writing its older copy of the file could undo the main process's keys.
             if (context.getPackageName().equals(Application.getProcessName())) withdrawRoadUnitsVerdict(context, preferences);
-            // Up to 0.3.1-dev.1 a hybrid's battery size was kept here (BydHybrid.stored).
+            // Up to 0.3.0 a hybrid's battery size was kept here (BydHybrid.stored).
             value = preferences.getBoolean(KEY_MISMATCH, false) && !BydHybrid.bySize(preferences.getString(KEY_MISMATCH_TEXT, ""));
         } catch (RuntimeException error) {
             value = false;

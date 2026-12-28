@@ -28,7 +28,7 @@ final class BydHybrid {
     private static final String TAG = "MorpheBydBattery";
     /** What showed the hybrid, in BYD battery's own file; missing or empty for none. */
     private static final String KEY = "hybrid", BY_TYPE = "energy_type", BY_FUEL = "fuel_level", BY_SIZE = "battery_kwh";
-    /** BYD battery's verdict on the car's data: up to 0.3.1-dev.1 it also held a hybrid's battery size. */
+    /** BYD battery's verdict on the car's data: up to 0.3.0 it also held a hybrid's battery size. */
     private static final String KEY_MISMATCH = "model_mismatch", KEY_MISMATCH_TEXT = "model_mismatch_text";
     private static final String DEVICE_CLASS = "android.hardware.bydauto.bodywork.BYDAutoBodyworkDevice";
     private static final String[] ALLOWED = {"android.permission.BYDAUTO_BODYWORK_GET", "android.permission.BYDAUTO_BODYWORK_COMMON"};
