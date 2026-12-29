@@ -2412,7 +2412,7 @@ public final class FloatingMaps {
                             + " Arrástrala para moverla.")
                     : language.choose("Tap the window to open Maps. Drag it to move it, drag its top-left corner to resize it, and"
                             + " tap X to hide it until you are back in Maps.",
-                    "แตะหน้าต่างเพื่อเปิด Maps ลากเพื่อย้าย ลากมุมซ้ายบนเพื่อปรับขนาด และกด X เพื่อซ่อนจนกว่าจะกลับมา Maps",
+                    "แตะหน้าต่างเพื่อเปิด Maps ลากเพื่อย้าย ลากมุมซ้ายบนเพื่อปรับขนาด และกด X เพื่อซ่อนจนกว่าจะกลับมาที่ Maps",
                     "Toca la ventana para abrir Maps. Arrástrala para moverla, arrastra su esquina superior izquierda para"
                             + " cambiar el tamaño y toca X para ocultarla hasta volver a Maps."));
             paintSegments(ratioChips, pipRatioChoice(host));

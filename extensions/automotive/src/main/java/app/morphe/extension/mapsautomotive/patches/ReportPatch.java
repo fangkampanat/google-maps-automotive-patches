@@ -593,7 +593,7 @@ public final class ReportPatch {
             scan = "Scan it with your phone to open a new GitHub issue" + (idFilled || versionsFilled ? " with " + (idFilled ? "the report ID" : "")
                     + (both ? " and " : "") + (versionsFilled ? "the versions" : "") + " filled in" : "");
         }
-        StringBuilder text = new StringBuilder(scan + ".");
+        StringBuilder text = new StringBuilder(language.isThai() ? scan : scan + ".");
         if (reportId == null && configured()) {
             text.append(language.choose(" Send a report first if you can. A sent report's QR code fills in its ID too.",
                     " ส่งรายงานก่อนถ้าทำได้ QR ของรายงานที่ส่งแล้วจะกรอกรหัสให้ด้วย",
@@ -1104,7 +1104,7 @@ public final class ReportPatch {
         int count = lines == null ? 0 : lines.length(), dropped = logs == null ? 0 : logs.optInt("dropped");
         TextView logRow = views.action(language.choose(
                 count + " log lines" + (dropped > 0 ? " (" + dropped + " older left out)" : "") + " · view",
-                "บันทึก " + count + " บรรทัด" + (dropped > 0 ? " (ตัดที่เก่าออก " + dropped + ")" : "") + " · ดู",
+                "บันทึก " + count + " บรรทัด" + (dropped > 0 ? " (ตัดที่เก่ากว่าออก " + dropped + ")" : "") + " · ดู",
                 (count == 1 ? "1 línea de registro" : count + " líneas de registro")
                         + (dropped > 0 ? " (se omitieron " + dropped + (dropped == 1 ? " más antigua" : " más antiguas") + ")" : "")
                         + " · ver"));
@@ -1324,17 +1324,17 @@ public final class ReportPatch {
                 + " ไม่บันทึก IP ไว้กับรายงาน\n"
                 + "ลบรายงานได้ทุกเมื่อที่ " + reportPlace(context, language) + " หรือแจ้งรหัสรายงานที่ GitHub Issues ของโปรเจกต์\n"
                 + "กด \"ส่ง\" เพื่อยินยอม",
-                "Se envía: versiones de la app y del parche, versión del dispositivo y de Android, tamaño de página de"
+                "Se envía: versiones de la app y del parche, modelo del dispositivo y versión de Android, tamaño de página de"
                 + " memoria, la plataforma del coche (Android Automotive, SDK del coche, bibliotecas del sistema), id del"
                 + " modelo BYD y versión del software de la unidad, la batería BYD con resúmenes de conducción (tiempos,"
                 + " distancia, velocidades, energía, temperaturas, subida), las previsiones de batería al llegar de Maps"
                 + " (con la distancia y el tiempo restantes), estado del A/C, corriente, voltaje y potencia de la batería,"
                 + " y el reparto del consumo del viaje en el coche, el nivel de combustible y la autonomía, el tipo de"
-                + " energía del coche (eléctrico, híbrido o combustible), el estado de las luces y la ventana, el volumen de"
+                + " energía del coche (eléctrico, híbrido o combustible), el estado de los faros y de la ventana de la app, el volumen de"
                 + " navegación y multimedia del coche, los ajustes"
                 + " de las funciones extra, qué funciones de Maps activó o desactivó Google, otras apps que puedan"
                 + " interferir (Google Maps, Google Play services, el MicroG-RE anterior), qué apps de música están"
-                + " abiertas o sonaron por última vez y si están reproduciendo (sin nombres de canciones), si la app y Morphe MicroG están"
+                + " abiertas o cuál fue la última que sonó, y si están reproduciendo (sin nombres de canciones), si la app y Morphe MicroG están"
                 + " exentos de la optimización de batería, cuántos tokens de push guarda la app y cuánto tiempo tiene el"
                 + " más nuevo (no los tokens), el tipo de red y si llega a internet (sin nombre de Wi-Fi ni dirección IP),"
                 + " cuándo arrancó la unidad y cuánto durmió, los registros de la app de los últimos 3 días como máximo,"
@@ -1343,9 +1343,9 @@ public final class ReportPatch {
                 + " las mismas líneas del proceso bloqueado, por qué se cerraron por última vez los procesos de la app"
                 + " (Android 11 y versiones posteriores), y tu comentario.\n"
                 + "Las ubicaciones, coordenadas, enlaces de mapas, direcciones de correo, VIN, direcciones IP y números de"
-                + " ID largos se eliminaron en este dispositivo antes de la vista previa anterior.\n"
-                + "Se usan solo para corregir esta app. Se guardan en Cloudflare (posiblemente fuera de Tailandia) 14 días"
-                + " y luego se borran automáticamente. Tu dirección IP no se guarda con el informe.\n"
+                + " ID largos se eliminaron en este dispositivo antes de mostrar la vista previa de arriba.\n"
+                + "El informe se usa solo para corregir esta app. Se guarda en Cloudflare (posiblemente fuera de Tailandia) 14 días"
+                + " y luego se borra automáticamente. Tu dirección IP no se guarda con el informe.\n"
                 + "Puedes borrarlo en cualquier momento en " + reportPlace(context, language) + ", o enviar el ID del"
                 + " informe en los GitHub Issues del proyecto.\n"
                 + "Toca \"Enviar\" para aceptar."));

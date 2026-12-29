@@ -650,7 +650,7 @@ public final class CarAdb {
             String reason;
             switch (attempt.result) {
                 case "canceled":
-                    reason = language.choose("You canceled it.", "คุณยกเลิกแล้ว", "Lo cancelaste.");
+                    reason = language.choose("You canceled it.", "คุณยกเลิกแล้ว", "Lo has cancelado.");
                     break;
                 case "no_answer":
                     reason = language.choose(
@@ -662,7 +662,7 @@ public final class CarAdb {
                             + " desconéctalo o marca \"Permitir siempre desde este ordenador\" y vuelve a intentarlo.");
                     break;
                 case "connection":
-                    reason = language.choose("The car's ADB did not answer.", "ADB ของรถไม่ตอบ", "El ADB del coche no respondió.");
+                    reason = language.choose("The car's ADB did not answer.", "ADB ของรถไม่ตอบ", "El ADB del coche no ha respondido.");
                     break;
                 default:
                     reason = language.choose("The command did not work.", "คำสั่งไม่สำเร็จ", "El comando no funcionó.");

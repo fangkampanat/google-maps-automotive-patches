@@ -5,6 +5,7 @@ import android.app.ActivityManager;
 import android.app.Application;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
@@ -12,6 +13,7 @@ import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -21,6 +23,7 @@ import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -36,13 +39,14 @@ import app.morphe.extension.shared.Utils;
 
 /**
  * The song that plays, on the map (patch "Music card", switch "music_card"): its cover, name and artist with previous,
- * play or pause, and next, as one low card at the bottom corner away from Maps' cards, above the speed and battery pill.
+ * play or pause, and next, as one low card at the top or bottom corner away from Maps' cards, beside the edge or the speed
+ * and battery pill there. Both change sides with Maps' cards.
  * Off until the owner turns it on in Settings.
  * <p>
  * Only on MapsActivity on the car's main display while Maps is full screen: beside Maps in split screen the music app
  * shows its own. A tap on the cover folds the card to the cover and back, a tap on the name opens the music app. While no
- * app has a song open the card offers the one that played last, with a play button that starts it ({@link MusicPlayer}).
- * Without Android's access, which an update of the car or of Maps may drop, the card asks for it.
+ * app has a song open the card offers the one that played last, with a play button that starts it ({@link MusicPlayer});
+ * before the first song it says to play one. Without Android's access, which an update of the car or of Maps may drop, the card asks for it.
  * <p>
  * Android's notification access is needed to see what plays. Head units have no screen to give it to one app, so
  * Settings offers to do it through the car's own ADB ({@link CarAdb}), as for MicroG-RE's battery whitelist, or shows the
@@ -55,17 +59,22 @@ import app.morphe.extension.shared.Utils;
 public final class MusicCard {
     static final String TAG = "MorpheMusicCard";
     static final String PREFERENCES = "morphe_music_card";
-    private static final String KEY_ON = "on", KEY_FOLDED = "folded";
+    private static final String KEY_ON = "on", KEY_FOLDED = "folded", KEY_TOP = "top", KEY_TWO_ROWS = "two_rows";
     private static final String MAPS_ACTIVITY = "com.google.android.maps.MapsActivity";
     private static final long TICK_MS = 1000, BACK_MS = 2000;
+    /** A card that comes finds its place before it is seen: the pill comes up to 0.25 s after it (on the Dolphin). */
+    private static final long SETTLE_MS = 350, FADE_MS = 200;
     /** The smallest share of the display Maps has while it is full screen (the system's bars take the rest). */
     private static final float FULL_WIDTH = .9f, FULL_HEIGHT = .6f;
     /** The card's largest share of the map's width: a long name is cut short. */
     private static final float MAX_WIDTH = .45f;
-    private static final int PICTURE_DP = 64, BUTTON_DP = 56, PAD_DP = 4, TEXT_DP = 184, MIN_TEXT_DP = 88;
+    /** A button is about 15 mm wide on the Dolphin, to be hit while driving; 11 mm was too small (0.3.2-dev.2). */
+    private static final int PICTURE_DP = 80, BUTTON_DP = 76, DISC_DP = 70, ICON_DP = 44, PAD_DP = 8, CORNER_DP = 20;
+    /** The text's width beside three buttons and beside fewer, its least, and the space after it that takes no touch. */
+    private static final int TEXT_DP = 212, WIDE_TEXT_DP = 256, MIN_TEXT_DP = 120, GAP_DP = 8;
     /** The cover's corner radius as a share of its size. */
-    static final float PICTURE_RADIUS = 12f / PICTURE_DP;
-    private static final Runnable TICK = MusicCard::tick;
+    static final float PICTURE_RADIUS = 14f / PICTURE_DP;
+    private static final Runnable TICK = MusicCard::tick, APPEAR = MusicCard::appear;
 
     // Main thread.
     private static boolean installed, ticking;
@@ -77,7 +86,7 @@ public final class MusicCard {
     // For the report.
     private static volatile String hidden = "not started", layer, position, cameBack;
     private static volatile boolean shownNow;
-    private static volatile int shows, opened;
+    private static volatile int shows, opened, rows;
     private static volatile CarAdb.Attempt asked;
 
     private MusicCard() {
@@ -109,6 +118,22 @@ public final class MusicCard {
 
     private static boolean folded(Context context) {
         return preferences(context).getBoolean(KEY_FOLDED, false);
+    }
+
+    /** The top corner (the default) or the bottom one. */
+    private static boolean atTop(Context context) {
+        return preferences(context).getBoolean(KEY_TOP, true);
+    }
+
+    /** The buttons below the name (the default), a narrower card, or beside it. */
+    private static boolean twoRows(Context context) {
+        return preferences(context).getBoolean(KEY_TWO_ROWS, true);
+    }
+
+    /** Whether one row fits on a map [width] px wide; else the card has two, whatever was chosen. */
+    private static boolean oneRowFits(Context context, int width) {
+        return Math.round(width * MAX_WIDTH) >= M3.px(context, PICTURE_DP) + 2 * M3.px(context, PAD_DP) + 3 * M3.px(context, BUTTON_DP)
+                + M3.px(context, MIN_TEXT_DP);
     }
 
     private static SharedPreferences preferences(Context context) {
@@ -186,7 +211,7 @@ public final class MusicCard {
     /** Why the card is hidden now, or null to show it. */
     private static String hideReason(Activity activity, MusicPlayer.Shown music) {
         if (!SafeMode.on(activity, SafeMode.MUSIC_CARD)) return "safe mode";
-        if (music == null) return "no music app yet";
+        if (music == null) return "songs not read yet";
         Display display = activity.getWindowManager().getDefaultDisplay();
         if (display == null || display.getDisplayId() != Display.DEFAULT_DISPLAY) return "other display";
         if (activity.isInPictureInPictureMode()) return "picture in picture";
@@ -221,13 +246,17 @@ public final class MusicCard {
                 return;
             }
             layer = now;
-            view.set(music, folded(activity), MapChip.night(activity), UiDensityPatch.isThai(activity));
+            view.set(music, folded(activity), MapChip.night(activity), UiDensityPatch.language(activity));
             boolean moved = place(activity, view);
+            rows = view.rows();
             boolean came = view.getVisibility() != View.VISIBLE;
             if (came) {
+                view.setAlpha(0);
                 view.setVisibility(View.VISIBLE);
                 // Again after its layout: the system bars are known only then.
                 view.post(MusicCard::pillMoved);
+                main.removeCallbacks(APPEAR);
+                main.postDelayed(APPEAR, SETTLE_MS);
             }
             if (moved || came) view.post(TripProgressBar::pillMoved);
             hidden = null;
@@ -242,9 +271,19 @@ public final class MusicCard {
         }
     }
 
+    // Main thread: the card is in its place now.
+    private static void appear() {
+        Card view = card.get();
+        if (view == null || !shownNow) return;
+        show();
+        if (shownNow) view.animate().alpha(1).setDuration(FADE_MS);
+    }
+
     private static void hide(String reason) {
+        main.removeCallbacks(APPEAR);
         Card view = card.get();
         if (view != null && view.getVisibility() != View.GONE) {
+            view.animate().cancel();
             view.setVisibility(View.GONE);
             view.post(TripProgressBar::pillMoved);
         }
@@ -253,22 +292,32 @@ public final class MusicCard {
         hidden = reason;
     }
 
-    // The bottom corner of the speed and battery pill: above it while it is there, else by its rules. Whether it moved.
+    // The chosen corner on the speed and battery pill's side: clear of the pill while it is there too, else by its rules.
+    // Whether it moved.
     private static boolean place(Activity activity, Card view) {
-        boolean right = MapChip.onRight();
+        boolean right = MapChip.onRight(), top = atTop(activity);
         View parent = (View) view.getParent();
-        view.limit(Math.round(parent.getWidth() * MAX_WIDTH));
-        MapChip.Corner corner = MapChip.corner(activity, view, right, view.width());
-        int edge = corner.edge;
-        String rule = corner.rule;
+        view.limit(Math.round(parent.getWidth() * MAX_WIDTH), twoRows(activity));
+        int[] where = new int[2];
+        parent.getLocationInWindow(where);
+        int margin = M3.px(activity, 16), edge = margin;
+        String rule = "top";
+        if (top) {
+            WindowInsets insets = view.getRootWindowInsets();
+            if (insets != null) edge += Math.max(0, insets.getSystemWindowInsetTop() - where[1]);
+        } else {
+            MapChip.Corner corner = MapChip.corner(activity, view, right, view.width());
+            edge = corner.edge;
+            rule = corner.rule;
+        }
         int[] pill = MapChip.inWindow(parent);
         if (pill != null) {
-            int[] where = new int[2];
-            parent.getLocationInWindow(where);
-            int top = pill[0] - where[1], bottom = pill[1] - where[1], above = parent.getHeight() - top + M3.px(activity, 8);
-            if (top + bottom > parent.getHeight() && above > edge) {
-                edge = above;
-                rule = "above_pill";
+            int pillTop = pill[0] - where[1], pillBottom = pill[1] - where[1];
+            boolean pillAtTop = pillTop + pillBottom <= parent.getHeight();
+            int past = (top ? pillBottom : parent.getHeight() - pillTop) + M3.px(activity, 8);
+            if (pillAtTop == top && past > edge) {
+                edge = past;
+                rule = top ? "below_pill" : "above_pill";
             }
         }
         String now = (right ? "right " : "left ") + rule;
@@ -277,10 +326,12 @@ public final class MusicCard {
             if (shownNow) ReportLog.i(TAG, "card at the " + now);
         }
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) view.getLayoutParams();
-        int gravity = Gravity.BOTTOM | (right ? Gravity.RIGHT : Gravity.LEFT), margin = M3.px(activity, 16);
-        if (params.gravity == gravity && params.bottomMargin == edge && params.leftMargin == margin && params.rightMargin == margin) return false;
+        int gravity = (top ? Gravity.TOP : Gravity.BOTTOM) | (right ? Gravity.RIGHT : Gravity.LEFT);
+        int above = top ? edge : margin, below = top ? margin : edge;
+        if (params.gravity == gravity && params.topMargin == above && params.bottomMargin == below
+                && params.leftMargin == margin && params.rightMargin == margin) return false;
         params.gravity = gravity;
-        params.setMargins(margin, margin, margin, edge);
+        params.setMargins(margin, above, margin, below);
         view.setLayoutParams(params);
         return true;
     }
@@ -324,48 +375,55 @@ public final class MusicCard {
     // ---- The card ----
 
     /**
-     * One row, 72 dp high in the pill's colors: the cover, the song's name over its artist, and three buttons of 56 dp.
-     * Folded, the cover alone. Without an open song: the app's icon and name, and a play button.
+     * In the pill's colors, 96 dp high: the cover, the song's name over its artist, and three buttons, play or pause on a
+     * disc. The buttons go below by the owner's choice, or where the map has no room for one row. Folded, the cover alone. Without an open
+     * song: the app's icon and name, and a play button; before the first song and without the access, only what to do.
      */
     private static final class Card extends LinearLayout {
         private final Activity activity;
-        private final GradientDrawable box = new GradientDrawable();
+        private final GradientDrawable box = new GradientDrawable(), tile = new GradientDrawable();
         private final ImageView picture;
-        private final LinearLayout texts;
+        private final LinearLayout texts, buttons;
         private final TextView title, artist;
         private final Button previous, play, next;
         private MusicPlayer.Shown shown;
-        private boolean folded, night, thai, drawn;
-        private int textWidth;
+        private AppLanguage.Language language;
+        private boolean folded, night, drawn;
+        private int most = Integer.MAX_VALUE, textWidth;
+        /** Two rows are chosen; [stacked]: the buttons are below the text now. */
+        private boolean twoRows, stacked;
 
         Card(Activity activity) {
             super(activity);
             this.activity = activity;
-            setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
             int pad = px(PAD_DP);
             setPadding(pad, pad, pad, pad);
-            box.setCornerRadius(px(16));
+            box.setCornerRadius(px(CORNER_DP));
             setBackground(box);
             // A touch beside a button does not reach the map.
             setClickable(true);
             setVisibility(GONE);
 
+            LinearLayout song = new LinearLayout(activity);
+            addView(song, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+            tile.setCornerRadius(px(PICTURE_DP) * PICTURE_RADIUS);
             picture = new ImageView(activity);
             picture.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
             picture.setOnClickListener(view -> fold());
-            addView(picture, new LayoutParams(px(PICTURE_DP), px(PICTURE_DP)));
+            song.addView(picture, new LayoutParams(px(PICTURE_DP), px(PICTURE_DP)));
 
             texts = new LinearLayout(activity);
             texts.setOrientation(VERTICAL);
             texts.setGravity(Gravity.CENTER_VERTICAL);
-            texts.setPadding(px(12), 0, px(4), 0);
+            texts.setPadding(px(14), 0, px(2), 0);
             texts.setOnClickListener(view -> open());
-            title = line(17, true);
-            artist = line(14, false);
-            textWidth = px(TEXT_DP);
-            addView(texts, new LayoutParams(textWidth, px(PICTURE_DP)));
+            title = line(20, true);
+            artist = line(16, false);
+            song.addView(texts, new LayoutParams(0, px(PICTURE_DP)));
 
+            buttons = new LinearLayout(activity);
+            addView(buttons, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
             previous = button(Icon.PREVIOUS, MusicPlayer.PREVIOUS);
             play = button(Icon.PLAY, null);
             next = button(Icon.NEXT, MusicPlayer.NEXT);
@@ -389,7 +447,7 @@ public final class MusicCard {
                 if (shown == null) return;
                 MusicPlayer.command(command != null ? command : shown.playing ? MusicPlayer.PAUSE : MusicPlayer.PLAY);
             });
-            addView(button, new LayoutParams(px(BUTTON_DP), px(PICTURE_DP)));
+            buttons.addView(button, new LayoutParams(px(BUTTON_DP), px(PICTURE_DP)));
             return button;
         }
 
@@ -409,34 +467,40 @@ public final class MusicCard {
         }
 
         /** What to show; views change only where something is new. */
-        void set(MusicPlayer.Shown now, boolean fold, boolean isNight, boolean isThai) {
-            if (drawn && now == shown && fold == folded && isNight == night && isThai == thai) return;
+        void set(MusicPlayer.Shown now, boolean fold, boolean isNight, AppLanguage.Language speaks) {
+            if (drawn && now == shown && fold == folded && isNight == night && speaks == language) return;
             boolean colors = !drawn || isNight != night;
             drawn = true;
             shown = now;
             folded = fold;
             night = isNight;
-            thai = isThai;
+            language = speaks;
             if (colors) {
                 M3.Colors scheme = night ? M3.NIGHT : M3.DAY;
                 box.setColor(night ? MapChip.Chip.NIGHT_FILL : MapChip.Chip.DAY_FILL);
                 box.setStroke(Math.max(1, px(1)), night ? MapChip.Chip.NIGHT_LINE : MapChip.Chip.DAY_LINE);
+                tile.setColor(night ? scheme.surface : scheme.container);
                 title.setTextColor(night ? MapChip.Chip.NIGHT_TEXT : MapChip.Chip.DAY_TEXT);
                 artist.setTextColor(night ? MapChip.Chip.NIGHT_UNIT : MapChip.Chip.DAY_UNIT);
                 texts.setBackground(M3.ripple(scheme, null, px(12)));
-                for (Button button : new Button[]{previous, play, next}) {
-                    button.color(night ? MapChip.Chip.NIGHT_TEXT : MapChip.Chip.DAY_TEXT);
-                    button.setBackground(M3.ripple(scheme, null, px(BUTTON_DP / 2f)));
-                }
+                int text = night ? MapChip.Chip.NIGHT_TEXT : MapChip.Chip.DAY_TEXT;
+                previous.color(text, 0, scheme);
+                play.color(scheme.onSecondaryContainer, scheme.secondaryContainer, scheme);
+                next.color(text, 0, scheme);
             }
-            boolean asks = now == MusicPlayer.Shown.NO_ACCESS;
-            String name = asks ? getSettingsTitle(activity) : now.title;
+            boolean asks = now == MusicPlayer.Shown.NO_ACCESS, waits = now == MusicPlayer.Shown.WAITING;
+            String name = asks || waits ? getSettingsTitle(activity) : now.title;
             if (now.picture != null) picture.setImageBitmap(now.picture);
-            else picture.setImageDrawable(new Icon(Icon.NOTE, px(32), night ? MapChip.Chip.NIGHT_UNIT : MapChip.Chip.DAY_UNIT));
+            else picture.setImageDrawable(new Icon(Icon.NOTE, px(ICON_DP), night ? MapChip.Chip.NIGHT_UNIT : MapChip.Chip.DAY_UNIT));
+            picture.setBackground(now.cover ? null : tile);
             title.setText(name);
-            String second = asks ? (thai ? "แตะเพื่อให้สิทธิ์อีกครั้ง" : "Tap to allow it again")
-                    : now.song ? now.artist : now.starting ? (thai ? "กำลังเปิดเพลง…" : "Starting…")
-                    : (thai ? "แตะปุ่มเล่นเพื่อฟังต่อ" : "Tap play to go on");
+            String second = asks ? language.choose("Tap to allow it again", "แตะเพื่อให้สิทธิ์อีกครั้ง", "Toca para volver a permitirlo")
+                    : waits ? language.choose("Play a song once to start", "เล่นเพลงหนึ่งครั้งเพื่อเริ่มใช้", "Reproduce una canción para empezar")
+                    : now.song ? now.artist : now.starting ? language.choose("Starting…", "กำลังเปิดเพลง…", "Iniciando…")
+                    : language.choose("Tap play to go on", "แตะปุ่มเล่นเพื่อฟังต่อ", "Toca reproducir para seguir");
+            // What to do is never cut short; an artist's name may be.
+            artist.setSingleLine(now.song);
+            if (!now.song) artist.setMaxLines(2);
             artist.setText(second);
             artist.setVisibility(second.isEmpty() ? GONE : VISIBLE);
             play.icon(now.playing ? Icon.PAUSE : Icon.PLAY);
@@ -444,35 +508,78 @@ public final class MusicCard {
             previous.setEnabled(now.previous);
             next.setEnabled(now.next);
             texts.setVisibility(folded ? GONE : VISIBLE);
-            play.setVisibility(folded || asks ? GONE : VISIBLE);
-            previous.setVisibility(folded || !now.song ? GONE : VISIBLE);
-            next.setVisibility(folded || !now.song ? GONE : VISIBLE);
-            picture.setContentDescription(folded ? (thai ? "ขยายการ์ดเพลง" : "Unfold the music card") : (thai ? "ย่อการ์ดเพลง" : "Fold the music card"));
-            texts.setContentDescription(asks ? name + ", " + second : name + (now.artist.isEmpty() ? "" : ", " + now.artist)
-                    + (thai ? " แตะเพื่อเปิดแอปเพลง" : ". Opens the music app"));
-            play.setContentDescription(now.playing ? (thai ? "หยุดชั่วคราว" : "Pause") : (thai ? "เล่น" : "Play"));
-            previous.setContentDescription(thai ? "เพลงก่อนหน้า" : "Previous song");
-            next.setContentDescription(thai ? "เพลงถัดไป" : "Next song");
+            // Before the first song there is no app to open.
+            texts.setClickable(!waits);
+            int count = buttons();
+            buttons.setVisibility(count == 0 ? GONE : VISIBLE);
+            previous.setVisibility(count == 3 ? VISIBLE : GONE);
+            next.setVisibility(count == 3 ? VISIBLE : GONE);
+            arrange();
+            picture.setContentDescription(folded ? language.choose("Unfold the music card", "ขยายการ์ดเพลง", "Desplegar la tarjeta de música")
+                    : language.choose("Fold the music card", "ย่อการ์ดเพลง", "Plegar la tarjeta de música"));
+            texts.setContentDescription(asks || waits ? name + ", " + second : name + (now.artist.isEmpty() ? "" : ", " + now.artist)
+                    + language.choose(". Opens the music app", " แตะเพื่อเปิดแอปเพลง", ". Abre la app de música"));
+            play.setContentDescription(now.playing ? language.choose("Pause", "หยุดชั่วคราว", "Pausar") : language.choose("Play", "เล่น", "Reproducir"));
+            previous.setContentDescription(language.choose("Previous song", "เพลงก่อนหน้า", "Canción anterior"));
+            next.setContentDescription(language.choose("Next song", "เพลงถัดไป", "Canción siguiente"));
         }
 
-        /** At most [most] px wide: the text gives way. */
-        void limit(int most) {
-            int rest = px(PICTURE_DP + 2 * PAD_DP + 3 * BUTTON_DP);
-            int width = Math.max(px(MIN_TEXT_DP), Math.min(px(TEXT_DP), most - rest));
-            if (width == textWidth) return;
+        /** How many buttons it shows. */
+        private int buttons() {
+            if (folded || shown == null || shown == MusicPlayer.Shown.NO_ACCESS || shown == MusicPlayer.Shown.WAITING) return 0;
+            return shown.song ? 3 : 1;
+        }
+
+        /** At most [now] px wide: the text gives way, then the buttons go below it; [below]: they always do. */
+        void limit(int now, boolean below) {
+            if (now == most && below == twoRows) return;
+            most = now;
+            twoRows = below;
+            arrange();
+        }
+
+        // The buttons keep their size: only the text's width and their row change.
+        private void arrange() {
+            int count = buttons(), row = count * px(BUTTON_DP), rest = most - px(PICTURE_DP) - 2 * px(PAD_DP);
+            int wide = px(count == 3 || twoRows ? TEXT_DP : WIDE_TEXT_DP);
+            boolean below = count > 0 && (twoRows || rest - row < px(MIN_TEXT_DP));
+            int width = Math.max(px(MIN_TEXT_DP), Math.min(wide, below ? rest : rest - row));
+            // Three buttons may need more than the text above them.
+            if (below) width = Math.max(width, row - px(PICTURE_DP));
+            if (width == textWidth && below == stacked) return;
             textWidth = width;
-            texts.setLayoutParams(new LayoutParams(width, px(PICTURE_DP)));
+            stacked = below;
+            setOrientation(below ? VERTICAL : HORIZONTAL);
+            LayoutParams text = (LayoutParams) texts.getLayoutParams();
+            text.width = width - px(GAP_DP);
+            text.rightMargin = px(GAP_DP);
+            texts.setLayoutParams(text);
+            buttons.setLayoutParams(new LayoutParams(below ? LayoutParams.MATCH_PARENT : LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+            for (Button button : new Button[]{previous, play, next}) {
+                button.setLayoutParams(below ? new LayoutParams(0, px(PICTURE_DP), 1) : new LayoutParams(px(BUTTON_DP), px(PICTURE_DP)));
+            }
+        }
+
+        @Override
+        protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+            super.onSizeChanged(width, height, oldWidth, oldHeight);
+            // Folded, unfolded or with other rows: the trip bar on the same side starts elsewhere.
+            if (height != oldHeight) post(TripProgressBar::pillMoved);
         }
 
         /** The width it takes with what it shows now, before its layout too. */
         int width() {
             int width = px(PICTURE_DP) + 2 * px(PAD_DP);
-            if (!folded) width += textWidth + px(BUTTON_DP) * (shown == MusicPlayer.Shown.NO_ACCESS ? 0 : shown != null && shown.song ? 3 : 1);
+            if (!folded) width += textWidth + (stacked ? 0 : buttons() * px(BUTTON_DP));
             return width;
+        }
+
+        int rows() {
+            return stacked && !folded ? 2 : 1;
         }
     }
 
-    /** A round touch target with one of the card's icons. */
+    /** One of the card's icons; its whole area takes the touch, a press shows on a disc in its middle. */
     private static final class Button extends ImageView {
         private int icon, color;
 
@@ -488,8 +595,12 @@ public final class MusicCard {
             draw();
         }
 
-        void color(int now) {
+        /** The icon's color, and its disc's; 0 for no disc. */
+        void color(int now, int disc, M3.Colors scheme) {
             color = now;
+            int size = M3.px(getContext(), DISC_DP);
+            setBackground(new RippleDrawable(ColorStateList.valueOf(M3.alpha(now, 0x33)), disc == 0 ? null : new Icon(Icon.DISC, size, disc),
+                    new Icon(Icon.DISC, size, scheme.onSurface)));
             draw();
         }
 
@@ -500,14 +611,15 @@ public final class MusicCard {
         }
 
         private void draw() {
-            setImageDrawable(new Icon(icon, M3.px(getContext(), 32), color));
+            setImageDrawable(new Icon(icon, M3.px(getContext(), ICON_DP), color));
         }
     }
 
-    /** The player's icons, drawn in a box of 24. */
+    /** The player's icons, drawn in a box of 24 in the middle of their bounds, with round corners. */
     private static final class Icon extends Drawable {
-        static final int PLAY = 0, PAUSE = 1, NEXT = 2, PREVIOUS = 3, NOTE = 4;
-        private static final float BOX = 24;
+        static final int PLAY = 0, PAUSE = 1, NEXT = 2, PREVIOUS = 3, NOTE = 4, DISC = 5;
+        /** The line around the shapes, with round joins, makes their corners. */
+        private static final float BOX = 24, LINE = 1.8f;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
         private final int size;
@@ -515,42 +627,60 @@ public final class MusicCard {
         Icon(int kind, int size, int color) {
             this.size = size;
             paint.setColor(color);
+            if (kind != DISC) {
+                paint.setStyle(Paint.Style.FILL_AND_STROKE);
+                paint.setStrokeWidth(LINE);
+                paint.setStrokeJoin(Paint.Join.ROUND);
+                paint.setStrokeCap(Paint.Cap.ROUND);
+            }
             switch (kind) {
                 case PLAY:
-                    triangle(8, 19, 5, 19);
+                    triangle(8.6f, 17.8f, 6, 18);
                     break;
                 case PAUSE:
-                    path.addRect(6.5f, 5, 10, 19, Path.Direction.CW);
-                    path.addRect(14, 5, 17.5f, 19, Path.Direction.CW);
+                    bar(6.2f, 5, 10.2f, 19);
+                    bar(13.8f, 5, 17.8f, 19);
                     break;
                 case NEXT:
-                    triangle(6, 15, 6, 18);
-                    path.addRect(16, 6, 18, 18, Path.Direction.CW);
+                    triangle(6.1f, 13.9f, 6.8f, 17.2f);
+                    bar(16.2f, 5.9f, 18.8f, 18.1f);
                     break;
                 case PREVIOUS:
-                    triangle(18, 9, 6, 18);
-                    path.addRect(6, 6, 8, 18, Path.Direction.CW);
+                    triangle(17.9f, 10.1f, 6.8f, 17.2f);
+                    bar(5.2f, 5.9f, 7.8f, 18.1f);
+                    break;
+                case NOTE:
+                    path.addCircle(9, 17, 3.2f - LINE / 2, Path.Direction.CW);
+                    path.moveTo(11.3f, 17);
+                    path.lineTo(11.3f, 5.4f);
+                    bar(10.4f, 4.5f, 17.6f, 8);
                     break;
                 default:
-                    path.addCircle(9.5f, 17, 3, Path.Direction.CW);
-                    path.addRect(11, 4, 12.5f, 17, Path.Direction.CW);
-                    path.addRect(11, 4, 17, 7, Path.Direction.CW);
+                    path.addCircle(BOX / 2, BOX / 2, BOX / 2, Path.Direction.CW);
             }
         }
 
-        // From its flat side at [from] to its point at [to], between [top] and [bottom].
+        // From its flat side at [from] to its point at [to], between [top] and [bottom]; the line comes on top.
         private void triangle(float from, float to, float top, float bottom) {
-            path.moveTo(from, top);
+            // Clockwise both ways: the other way the line would cut a gap into the fill.
+            boolean right = to > from;
+            path.moveTo(from, right ? top : bottom);
             path.lineTo(to, (top + bottom) / 2);
-            path.lineTo(from, bottom);
+            path.lineTo(from, right ? bottom : top);
             path.close();
+        }
+
+        // Its edges with the line.
+        private void bar(float left, float top, float right, float bottom) {
+            float half = LINE / 2;
+            path.addRect(left + half, top + half, right - half, bottom - half, Path.Direction.CW);
         }
 
         @Override
         public void draw(Canvas canvas) {
             canvas.save();
-            canvas.translate(getBounds().left, getBounds().top);
-            canvas.scale(getBounds().width() / BOX, getBounds().height() / BOX);
+            canvas.translate(getBounds().exactCenterX() - size / 2f, getBounds().exactCenterY() - size / 2f);
+            canvas.scale(size / BOX, size / BOX);
             canvas.drawPath(path, paint);
             canvas.restore();
         }
@@ -586,20 +716,29 @@ public final class MusicCard {
 
     /** Injection point: the row title. */
     public static String getSettingsTitle(Context context) {
-        return UiDensityPatch.isThai(context) ? "การ์ดเพลง" : "Music card";
+        return UiDensityPatch.language(context).choose("Music card", "การ์ดเพลง", "Tarjeta de música");
     }
 
     /** Injection point: the row subtitle. */
     public static String getSettingsSummary(Context context) {
-        boolean thai = UiDensityPatch.isThai(context);
-        if (!SafeMode.on(context, SafeMode.MUSIC_CARD)) return offForNow(context, thai);
-        if (!chosen(context)) return thai ? "ปิดอยู่" : "Off";
-        if (Boolean.FALSE.equals(MusicPlayer.access())) return thai ? "ต้องให้สิทธิ์อีกครั้ง" : "Needs permission again";
-        return thai ? "เพลงที่กำลังเล่นบนแผนที่" : "The song that plays, on the map";
+        AppLanguage.Language language = UiDensityPatch.language(context);
+        if (!SafeMode.on(context, SafeMode.MUSIC_CARD)) return offForNow(context, language);
+        if (!chosen(context)) return off(language);
+        if (Boolean.FALSE.equals(MusicPlayer.access())) return needsAccess(language);
+        return language.choose("The song that plays, on the map", "เพลงที่กำลังเล่นบนแผนที่", "La canción que suena, en el mapa");
     }
 
-    private static String offForNow(Context context, boolean thai) {
-        return (thai ? "ปิดชั่วคราว (เปิดคืนใน " : "Off for now (back on in ") + ReportPatch.reportPlace(context, UiDensityPatch.language(context)) + ")";
+    private static String offForNow(Context context, AppLanguage.Language language) {
+        return language.choose("Off for now (back on in ", "ปิดชั่วคราว (เปิดคืนใน ", "Desactivado por ahora (se reactiva en ")
+                + ReportPatch.reportPlace(context, language) + ")";
+    }
+
+    private static String off(AppLanguage.Language language) {
+        return language.choose("Off", "ปิดอยู่", "Desactivado");
+    }
+
+    private static String needsAccess(AppLanguage.Language language) {
+        return language.choose("Needs permission again", "ต้องให้สิทธิ์อีกครั้ง", "Necesita permiso de nuevo");
     }
 
     /** Injection point: the row's click action. */
@@ -616,17 +755,19 @@ public final class MusicCard {
         };
     }
 
-    /** The row's dialog: the switch, and what the card does. */
+    /** The row's dialog: the switch, the card's corner and rows, and what the card does. */
     private static final class Settings {
         final M3.Dialog dialog;
         private final Activity host;
-        private final boolean thai;
+        private final AppLanguage.Language language;
+        private final M3.Colors colors;
         private final M3.Switch toggle;
         private final TextView status;
+        private final LinearLayout places, styles;
 
         Settings(Activity host, View container, String[] subtitle) {
             this.host = host;
-            thai = UiDensityPatch.isThai(host);
+            language = UiDensityPatch.language(host);
             M3.Builder builder = new M3.Builder(host).setTitle(getSettingsTitle(host));
             Context themed = builder.getContext();
             M3.Colors colors = builder.colors();
@@ -639,7 +780,7 @@ public final class MusicCard {
             LinearLayout texts = new LinearLayout(themed);
             texts.setOrientation(LinearLayout.VERTICAL);
             TextView title = M3.text(themed, 18, colors.onSurface, false);
-            title.setText(thai ? "แสดงเพลงบนแผนที่" : "Show the song on the map");
+            title.setText(language.choose("Show the song on the map", "แสดงเพลงบนแผนที่", "Mostrar la canción en el mapa"));
             texts.addView(title);
             status = M3.text(themed, 14, colors.onSurfaceVariant, false);
             status.setLineSpacing(0, 1.2f);
@@ -654,22 +795,36 @@ public final class MusicCard {
                 else allow(host, this::update);
             });
 
+            this.colors = colors;
+            // Its corner, on the side away from Maps' cards, and its rows; the default first.
+            boolean right = MapChip.onRight();
+            places = choice(themed, KEY_TOP, MapChip.cornerLabel(true, right, language), MapChip.cornerLabel(false, right, language));
+            styles = choice(themed, KEY_TWO_ROWS, language.choose("Two rows", "สองแถว", "Dos filas"),
+                    language.choose("One row", "แถวเดียว", "Una fila"));
+
             TextView help = M3.text(themed, 14, colors.onSurfaceVariant, false);
             help.setLineSpacing(0, 1.2f);
             help.setPadding(M3.px(themed, 24), M3.px(themed, 8), M3.px(themed, 24), M3.px(themed, 8));
-            help.setText(thai ? "แตะรูปเพื่อย่อหรือขยายการ์ด แตะชื่อเพลงเพื่อเปิดแอปเพลง ตอนยังไม่มีเพลงเล่น เช่นหลังสตาร์ทรถ ปุ่มเล่นจะเปิดเพลงในแอปที่เล่นล่าสุด"
-                    : "Tap the picture to fold or unfold the card, and the song's name to open the music app. While nothing"
-                    + " plays, such as after starting the car, the play button starts the app that played last.");
+            help.setText(language.choose("Tap the picture to fold or unfold the card, and the song's name to open the music app. While nothing"
+                            + " plays, such as after starting the car, the play button starts the app that played last."
+                            + "\n\nThe card stays on the side away from Maps' own cards, so it changes sides with Driver side.",
+                    "แตะรูปเพื่อย่อหรือขยายการ์ด แตะชื่อเพลงเพื่อเปิดแอปเพลง ตอนยังไม่มีเพลงเล่น เช่นหลังสตาร์ทรถ ปุ่มเล่นจะเปิดเพลงในแอปที่เล่นล่าสุด"
+                            + "\n\nการ์ดอยู่ฝั่งตรงข้ามกับการ์ดของ Maps และสลับฝั่งเมื่อเปลี่ยนฝั่งพวงมาลัย",
+                    "Toca la imagen para plegar o desplegar la tarjeta, y el nombre de la canción para abrir la app de música. Si no"
+                            + " suena nada, por ejemplo al arrancar el coche, el botón de reproducir inicia la última app que sonó."
+                            + "\n\nLa tarjeta queda en el lado opuesto a las tarjetas de Maps y cambia de lado con Lado del conductor."));
 
             LinearLayout content = new LinearLayout(themed);
             content.setOrientation(LinearLayout.VERTICAL);
             content.addView(row);
+            content.addView(places);
+            content.addView(styles);
             content.addView(help);
             ScrollView scroll = new ScrollView(themed);
             scroll.addView(content);
             update();
             dialog = builder.setView(scroll)
-                    .setPositiveButton(thai ? "ปิดหน้าต่าง" : "Close", null)
+                    .setPositiveButton(language.choose("Close", "ปิดหน้าต่าง", "Cerrar"), null)
                     .setOnDismissListener(closed -> {
                         // Maps keeps its Settings screen, so the row's subtitle is changed in place.
                         String now = getSettingsSummary(host);
@@ -688,11 +843,46 @@ public final class MusicCard {
             toggle.setChecked(on);
             toggle.setEnabled(can);
             ((View) toggle.getParent()).setEnabled(can);
-            boolean right = MapChip.onRight();
-            if (!can) status.setText(offForNow(host, thai));
-            else if (on) status.setText(thai ? "มุมล่าง" + (right ? "ขวา" : "ซ้าย") + " เมื่อ Maps เต็มจอ" : "Bottom " + (right ? "right" : "left") + ", while Maps is full screen");
-            else if (chosen(host)) status.setText(thai ? "ต้องให้สิทธิ์อีกครั้ง" : "Needs permission again");
-            else status.setText(thai ? "ปิดอยู่" : "Off");
+            if (!can) status.setText(offForNow(host, language));
+            else if (on) status.setText(language.choose("While Maps is full screen", "เมื่อ Maps เต็มจอ", "Con Maps a pantalla completa"));
+            else status.setText(chosen(host) ? needsAccess(language) : off(language));
+            // The choices only while the card can show, the rows only where one row fits.
+            places.setVisibility(can && on ? View.VISIBLE : View.GONE);
+            DisplayMetrics real = new DisplayMetrics();
+            host.getWindowManager().getDefaultDisplay().getRealMetrics(real);
+            styles.setVisibility(can && on && oneRowFits(host, real.widthPixels) ? View.VISIBLE : View.GONE);
+            mark(places, atTop(host));
+            mark(styles, twoRows(host));
+        }
+
+        // Two segments for the switch [key]: [on] and [off].
+        private LinearLayout choice(Context themed, String key, String on, String off) {
+            LinearLayout row = new LinearLayout(themed);
+            row.setPadding(M3.px(themed, 24), 0, M3.px(themed, 24), M3.px(themed, 8));
+            for (int i = 0; i < 2; i++) {
+                boolean value = i == 0;
+                TextView segment = M3.text(themed, 15, colors.onSurface, false);
+                segment.setGravity(Gravity.CENTER);
+                segment.setMinHeight(M3.px(themed, 48));
+                segment.setPadding(M3.px(themed, 8), M3.px(themed, 4), M3.px(themed, 8), M3.px(themed, 4));
+                segment.setText(value ? on : off);
+                segment.setOnClickListener(view -> {
+                    if (view.isSelected()) return;
+                    preferences(host).edit().putBoolean(key, value).apply();
+                    ReportLog.i(TAG, "chosen: " + key + " " + value);
+                    changed();
+                    update();
+                });
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
+                params.setMargins(i == 0 ? 0 : -Math.max(1, M3.px(themed, 1)), M3.px(themed, 4), 0, M3.px(themed, 4));
+                row.addView(segment, params);
+            }
+            return row;
+        }
+
+        private void mark(LinearLayout row, boolean on) {
+            M3.segment((TextView) row.getChildAt(0), colors, on, true, false);
+            M3.segment((TextView) row.getChildAt(1), colors, !on, false, true);
         }
     }
 
@@ -725,35 +915,41 @@ public final class MusicCard {
     }
 
     private static void ask(Activity host, boolean carAdb, Runnable done) {
-        boolean thai = UiDensityPatch.isThai(host), on = chosen(host);
+        AppLanguage.Language language = UiDensityPatch.language(host);
+        boolean on = chosen(host);
         Context app = host.getApplicationContext();
         String command = command(host), adbCommand = "adb shell " + command;
-        String why = thai ? "Maps ต้องได้สิทธิ์ดูเพลงที่กำลังเล่นก่อน Android เรียกสิทธิ์นี้ว่า การเข้าถึงการแจ้งเตือน Maps ใช้กับการ์ดเพลงเท่านั้น และไม่อ่านการแจ้งเตือนของคุณ"
-                : "Maps first needs permission to see what plays. Android calls it notification access. Maps uses it for this card"
-                + " only and does not read your notifications.";
+        String why = language.choose("Maps first needs permission to see what plays. Android calls it notification access. Maps uses it for this card"
+                        + " only and does not read your notifications.",
+                "Maps ต้องได้สิทธิ์ดูเพลงที่กำลังเล่นก่อน Android เรียกสิทธิ์นี้ว่า การเข้าถึงการแจ้งเตือน Maps ใช้กับการ์ดเพลงเท่านั้น และไม่อ่านการแจ้งเตือนของคุณ",
+                "Maps necesita primero permiso para ver qué suena. Android lo llama acceso a las notificaciones. Maps lo usa solo"
+                        + " para esta tarjeta y no lee tus notificaciones.");
         ReportLog.i(TAG, "asking for the access, the car's ADB " + (carAdb ? "answers" : "is closed"));
         try {
             M3.Builder builder = new M3.Builder(host).setTitle(getSettingsTitle(host));
             if (carAdb) {
-                builder.setMessage(why + (thai ? "\n\nกด ทำให้เลย เมื่อ Android ถามเรื่องการแก้ไขข้อบกพร่องผ่าน USB ให้ติ๊ก อนุญาตเสมอ แล้วกด อนุญาต"
-                                : "\n\nTap Do it now. When Android asks \"Allow USB debugging?\", tick \"Always allow\" and tap Allow."))
-                        .setPositiveButton(thai ? "ทำให้เลย" : "Do it now", (dialog, which) -> CarAdb.run(host, new CarAdb.Job("music access",
+                builder.setMessage(why + language.choose("\n\nTap Do it now. When Android asks \"Allow USB debugging?\", tick \"Always allow\" and tap Allow.",
+                                "\n\nกด ทำให้เลย เมื่อ Android ถามเรื่องการแก้ไขข้อบกพร่องผ่าน USB ให้ติ๊ก อนุญาตเสมอ แล้วกด อนุญาต",
+                                "\n\nToca Hacerlo ahora. Cuando Android pregunte \"¿Permitir depuración USB?\", marca \"Permitir siempre\" y toca Permitir."))
+                        .setPositiveButton(language.choose("Do it now", "ทำให้เลย", "Hacerlo ahora"), (dialog, which) -> CarAdb.run(host, new CarAdb.Job("music access",
                                 command, adbCommand, () -> MusicPlayer.allowed(app), getSettingsTitle(host),
-                                thai ? "เรียบร้อย การ์ดเพลงเปิดแล้ว ถ้ายังไม่เห็นการ์ด ให้เปิดเพลงหนึ่งครั้ง"
-                                        : "Done. The music card is on. If you do not see it yet, play a song once.",
-                                thai ? "Maps ยังไม่ได้สิทธิ์ดูเพลง" : "Maps does not have the permission yet.",
-                                thai ? "เปิดการ์ดเพลงใน Settings เพื่อลองใหม่" : "To retry, turn the music card on in Settings"), null, attempt -> {
+                                language.choose("Done. The music card is on.", "เรียบร้อย การ์ดเพลงเปิดแล้ว", "Hecho. La tarjeta de música está activada."),
+                                language.choose("Maps does not have the permission yet.", "Maps ยังไม่ได้สิทธิ์ดูเพลง", "Maps aún no tiene el permiso."),
+                                language.choose("To retry, turn the music card on in Settings", "เปิดการ์ดเพลงใน Settings เพื่อลองใหม่",
+                                        "Para reintentar, activa la tarjeta de música en Ajustes")), null, attempt -> {
                             asked = attempt;
                             if (attempt.done) turn(host, true, done);
                             else ReportBuilder.saveSnapshot(app, true);
                         }));
-                if (!on) builder.setNegativeButton(thai ? "ไว้ทีหลัง" : "Later", null);
+                if (!on) builder.setNegativeButton(language.choose("Later", "ไว้ทีหลัง", "Más tarde"), null);
             } else {
-                builder.setMessage(why + (thai ? "\n\nสั่งครั้งเดียวผ่าน ADB แล้วเปิดสวิตช์นี้อีกครั้ง:\n" : "\n\nRun this once over ADB, then turn the switch on again:\n") + adbCommand)
-                        .setPositiveButton(thai ? "ตกลง" : "OK", null);
+                builder.setMessage(why + language.choose("\n\nRun this once over ADB, then turn the switch on again:\n",
+                                "\n\nสั่งครั้งเดียวผ่าน ADB แล้วเปิดสวิตช์นี้อีกครั้ง:\n",
+                                "\n\nEjecuta esto una vez por ADB y vuelve a activar el interruptor:\n") + adbCommand)
+                        .setPositiveButton(language.choose("OK", "ตกลง", "Aceptar"), null);
             }
             // The card was on and lost its access.
-            if (on) builder.setNegativeButton(thai ? "ปิดการ์ดเพลง" : "Turn the card off", (dialog, which) -> turn(host, false, done));
+            if (on) builder.setNegativeButton(language.choose("Turn the card off", "ปิดการ์ดเพลง", "Desactivar la tarjeta"), (dialog, which) -> turn(host, false, done));
             builder.show();
         } catch (RuntimeException error) {
             ReportLog.w(TAG, "the access was not asked for", error);
@@ -771,6 +967,8 @@ public final class MusicCard {
                 .put("hidden", reason != null ? reason : JSONObject.NULL)
                 .put("shows", shows)
                 .put("folded", folded(context))
+                .put("rows", rows)
+                .put("two_rows_chosen", twoRows(context))
                 .put("layer", how != null ? how : JSONObject.NULL)
                 .put("position", where != null ? where : JSONObject.NULL)
                 .put("app_opened", opened)

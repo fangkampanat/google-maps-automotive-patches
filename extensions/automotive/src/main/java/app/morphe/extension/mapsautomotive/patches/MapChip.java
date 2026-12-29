@@ -410,6 +410,13 @@ final class MapChip {
         return !DriverSide.RIGHT.equals(DriverSide.cardsSide());
     }
 
+    /** A corner's name in our Settings dialogs: the pill's and the music card's. */
+    static String cornerLabel(boolean top, boolean right, AppLanguage.Language language) {
+        if (language.isThai()) return (right ? "มุมขวา" : "มุมซ้าย") + (top ? "บน" : "ล่าง");
+        if (language.isSpanish()) return (top ? "Arriba a la " : "Abajo a la ") + (right ? "derecha" : "izquierda");
+        return (top ? "Top " : "Bottom ") + (right ? "right" : "left");
+    }
+
     // A corner away from Maps' cards, 16 dp in. At the top: below a status bar only when the pill's parent lies under
     // it. At the bottom: above a bar under the parent the same way, and just above Maps' logo and speed limit sign
     // when they show at this corner (again each tick: the sign comes and goes).

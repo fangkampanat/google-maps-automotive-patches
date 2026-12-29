@@ -55,6 +55,8 @@ final class MusicPlayer {
     private static final String KEY_APP = "app";
     static final String PLAY = "play", PAUSE = "pause", NEXT = "next", PREVIOUS = "previous";
     private static final long STEP_MS = 500, KEY_UP_MS = 50;
+    /** The longest an app may say "paused" between two songs, seen on the Dolphin for 1.0 s, while the card keeps its pause button. */
+    private static final long SKIP_MS = 2500;
     /** Sessions followed at once, more than any car should have. */
     private static final int MAX_SESSIONS = 8, MAX_TEXT = 200;
     private static final String[] PICTURES = {MediaMetadata.METADATA_KEY_ALBUM_ART, MediaMetadata.METADATA_KEY_ART,
@@ -72,24 +74,31 @@ final class MusicPlayer {
         final String app, title, artist;
         /** The cover, else the app's icon; null for neither. */
         final Bitmap picture;
+        /** [picture] is the song's cover. */
+        final boolean cover;
         final boolean playing, next, previous;
         /** The access is missing: the card asks for it. */
-        static final Shown NO_ACCESS = new Shown(false, false, "", "", "", null, false, false, false);
+        static final Shown NO_ACCESS = new Shown(false, false, "", "", "", null, false, false, false, false);
+        /** No app has had a song open since the card was turned on: the card says what to do. */
+        static final Shown WAITING = new Shown(false, false, "", "", "", null, false, false, false, false);
 
-        Shown(boolean song, boolean starting, String app, String title, String artist, Bitmap picture, boolean playing,
-              boolean next, boolean previous) {
+        Shown(boolean song, boolean starting, String app, String title, String artist, Bitmap picture, boolean cover,
+              boolean playing, boolean next, boolean previous) {
             this.song = song;
             this.starting = starting;
             this.app = app;
             this.title = title;
             this.artist = artist;
             this.picture = picture;
+            this.cover = cover;
             this.playing = playing;
             this.next = next;
             this.previous = previous;
         }
 
         boolean same(Shown other) {
+            // The two without an app differ only in what the card says.
+            if (this == NO_ACCESS || this == WAITING || other == NO_ACCESS || other == WAITING) return this == other;
             return other != null && song == other.song && starting == other.starting && playing == other.playing && next == other.next
                     && previous == other.previous && picture == other.picture && app.equals(other.app) && title.equals(other.title)
                     && artist.equals(other.artist);
@@ -134,6 +143,28 @@ final class MusicPlayer {
         /** Music soon after its screen came is the start's; later the owner is at home there. */
         boolean back(long now) {
             return openedAt != 0 && now - openedAt <= BACK_MS;
+        }
+    }
+
+    /**
+     * From next or previous in a song that plays to the song after it. Apps say "paused" in between, or have no song for a
+     * moment: the card goes on as if it played. Over with the new song's start, a tap on pause, or the time. Plain Java.
+     */
+    static final class Skip {
+        final String app;
+        private final long until;
+        private boolean paused;
+
+        Skip(String app, long now) {
+            this.app = app;
+            until = now + SKIP_MS;
+        }
+
+        /** Whether it still goes on, with the app's state now. */
+        boolean goesOn(long now, boolean playing) {
+            if (now >= until || playing && paused) return false;
+            if (!playing) paused = true;
+            return true;
         }
     }
 
@@ -235,6 +266,7 @@ final class MusicPlayer {
     private static Label label;
     private static Start start;
     private static String startApp;
+    private static Skip skip;
 
     /** For the card, main thread; null for nothing to show. */
     private static volatile Shown shown;
@@ -298,12 +330,20 @@ final class MusicPlayer {
         post(() -> {
             if (!open) return;
             commands++;
-            Session session = song();
+            // Between two songs the buttons stay with the app that was skipped, whatever it says of its song.
+            Session skips = skips(), session = skips != null ? skips : song();
             if (session == null) {
                 if (PLAY.equals(what)) start();
                 return;
             }
             MediaController.TransportControls controls = session.controller.getTransportControls();
+            boolean skipped = skips != null, played = plays(session.state) || skipped;
+            skip = null;
+            if (played && (NEXT.equals(what) || PREVIOUS.equals(what))) {
+                skip = new Skip(session.app, SystemClock.elapsedRealtime());
+                // A little later: this clock and the one of the delay round apart.
+                thread().postDelayed(() -> guarded(MusicPlayer::update), SKIP_MS + 50);
+            }
             switch (what) {
                 case PLAY: controls.play(); break;
                 case PAUSE: controls.pause(); break;
@@ -311,6 +351,8 @@ final class MusicPlayer {
                 default: controls.skipToPrevious();
             }
             ReportLog.i(TAG, what + " sent to " + session.app);
+            // Paused between two songs: the app may have nothing new to say, so the card shows its state now.
+            if (skipped && skip == null) update();
         });
     }
 
@@ -318,7 +360,7 @@ final class MusicPlayer {
     static void openApp(Activity activity) {
         post(() -> {
             Shown now = shown;
-            if (now == null) return;
+            if (now == null || now.app.isEmpty()) return;
             Session session = song();
             PendingIntent screen = session != null ? session.controller.getSessionActivity() : null;
             main.post(() -> {
@@ -407,6 +449,7 @@ final class MusicPlayer {
             for (Session session : sessions.values()) session.controller.unregisterCallback(session);
             sessions = new LinkedHashMap<>();
         }
+        skip = null;
         publish(null);
     }
 
@@ -480,30 +523,47 @@ final class MusicPlayer {
         return paused;
     }
 
+    // The session between two of its songs now, else null: its new song plays, the time is over, it is gone or another app
+    // plays.
+    private static Session skips() {
+        if (skip == null) return null;
+        Session own = null, plays = song();
+        for (Session one : sessions.values()) {
+            if (one.app.equals(skip.app) && (own == null || own.title().isEmpty() && !one.title().isEmpty())) own = one;
+        }
+        boolean other = plays != null && plays(plays.state) && !plays.app.equals(skip.app);
+        if (own != null && !other && skip.goesOn(SystemClock.elapsedRealtime(), plays(own.state) && !own.title().isEmpty())) return own;
+        skip = null;
+        return null;
+    }
+
     private static boolean is(Session session, int state) {
         return session != null && session.state != null && session.state.getState() == state;
     }
 
     private static void update() {
         if (!open) return;
-        Session session = song();
+        Session skips = skips(), session = skips != null ? skips : song();
+        // No song for a moment: what the card shows stays.
+        if (skips != null && (skips.title().isEmpty() || skips.state == null)) return;
         Shown now;
         if (session != null) {
-            boolean plays = plays(session.state);
+            boolean plays = plays(session.state) || skips != null;
             if (plays || lastApp() == null) remember(session.app);
             long can = session.state.getActions();
             Bitmap picture = session.picture();
-            if (picture == null) {
+            boolean cover = picture != null;
+            if (!cover) {
                 Label of = label(session.app);
                 picture = of != null ? of.icon : null;
             }
-            now = new Shown(true, false, session.app, session.title(), session.artist(), picture, plays,
+            now = new Shown(true, false, session.app, session.title(), session.artist(), picture, cover, plays,
                     can == 0 || (can & PlaybackState.ACTION_SKIP_TO_NEXT) != 0,
                     can == 0 || (can & PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0);
         } else {
             String app = lastApp();
             Label of = app != null ? label(app) : null;
-            now = of != null ? new Shown(false, start != null, app, of.name, "", of.icon, false, false, false) : null;
+            now = of != null ? new Shown(false, start != null, app, of.name, "", of.icon, false, false, false, false) : Shown.WAITING;
         }
         remember();
         publish(now);
@@ -532,7 +592,7 @@ final class MusicPlayer {
         Shown before = shown;
         if (now == null ? before == null : now.same(before)) return;
         shown = now;
-        String text = now == null ? "none" : now == Shown.NO_ACCESS ? "no access" : now.song ? now.app + (now.playing ? " plays" : " paused")
+        String text = now == null ? "none" : now == Shown.NO_ACCESS ? "no access" : now == Shown.WAITING ? "no app yet" : now.song ? now.app + (now.playing ? " plays" : " paused")
                 : now.app + (now.starting ? " starting" : " played last");
         if (!text.equals(state)) {
             state = text;
@@ -616,11 +676,11 @@ final class MusicPlayer {
         return made;
     }
 
-    /** An app's icon in the cover's place, a little smaller. */
+    /** An app's icon in the cover's place, smaller: the card puts it on a tile. */
     private static Bitmap icon(Drawable from, int size) {
         if (from == null || size <= 0) return null;
         Bitmap made = square(size);
-        int inset = size / 8;
+        int inset = size / 6;
         from.setBounds(inset, inset, size - inset, size - inset);
         from.draw(new Canvas(made));
         return made;
@@ -742,8 +802,9 @@ final class MusicPlayer {
     private static void sayGaveUp() {
         try {
             Context app = context;
-            Toast.makeText(app, UiDensityPatch.isThai(app) ? "เพลงยังไม่เล่น เปิดแอปเพลงแล้วกดเล่นเอง"
-                    : "The music did not start. Open the music app and press play there.", Toast.LENGTH_LONG).show();
+            Toast.makeText(app, UiDensityPatch.language(app).choose("The music did not start. Open the music app and press play there.",
+                    "เพลงยังไม่เล่น เปิดแอปเพลงแล้วกดเล่นเอง",
+                    "La música no ha empezado. Abre la app de música y pulsa reproducir allí."), Toast.LENGTH_LONG).show();
         } catch (Throwable error) {
             ReportLog.w(TAG, "start's result not shown", error);
         }

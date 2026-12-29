@@ -85,20 +85,21 @@ public final class VoiceVolume {
 
     /** Injection point: the row title. */
     public static String getSettingsTitle(Context context) {
-        return UiDensityPatch.isThai(context) ? "ความดังเสียงนำทาง" : "Voice volume";
+        return UiDensityPatch.language(context).choose("Voice volume", "ความดังเสียงนำทาง", "Volumen de la voz");
     }
 
     /** Injection point: the row subtitle, the level now. */
     public static String getSettingsSummary(Context context) {
-        boolean thai = UiDensityPatch.isThai(context);
+        AppLanguage.Language language = UiDensityPatch.language(context);
         if (!SafeMode.on(context, SafeMode.BYD_NAVIGATION_VOLUME)) {
-            return (thai ? "100% ชั่วคราว (เปิดคืนใน " : "100% for now (back on in ") + ReportPatch.reportPlace(context, UiDensityPatch.language(context)) + ")";
+            return language.choose("100% for now (back on in ", "100% ชั่วคราว (เปิดคืนใน ", "100% por ahora (se reactiva en ")
+                    + ReportPatch.reportPlace(context, language) + ")";
         }
-        return label(percent(context), thai);
+        return label(percent(context), language);
     }
 
-    private static String label(int percent, boolean thai) {
-        if (percent == FULL) return thai ? "100% (ปกติของ Maps)" : "100% (Maps' own level)";
+    private static String label(int percent, AppLanguage.Language language) {
+        if (percent == FULL) return language.choose("100% (Maps' own level)", "100% (ปกติของ Maps)", "100% (nivel propio de Maps)");
         return percent + "%";
     }
 
@@ -120,14 +121,15 @@ public final class VoiceVolume {
     private static final class Chooser {
         final M3.Dialog dialog;
         private final Activity host;
-        private final boolean thai, on;
+        private final AppLanguage.Language language;
+        private final boolean on;
         private final TextView value;
         private final Button quieter, louder;
         private int percent;
 
         Chooser(Activity host, View container, String[] subtitle) {
             this.host = host;
-            thai = UiDensityPatch.isThai(host);
+            language = UiDensityPatch.language(host);
             on = SafeMode.on(host, SafeMode.BYD_NAVIGATION_VOLUME);
             M3.Builder builder = new M3.Builder(host).setTitle(getSettingsTitle(host));
             Context themed = builder.getContext();
@@ -147,11 +149,15 @@ public final class VoiceVolume {
             TextView help = M3.text(themed, 14, colors.onSurfaceVariant, false);
             help.setLineSpacing(0, 1.2f);
             help.setPadding(0, M3.px(themed, 16), 0, M3.px(themed, 8));
-            help.setText(on ? (thai ? "ลดเสียงบอกทางและเสียงเตือนของ Maps ให้เบากว่าระดับเสียงที่ตั้งในรถ เสียงเพลงไม่เปลี่ยน ทุกครั้งที่กดจะมีเสียงตัวอย่าง"
-                    : "Makes Maps' spoken directions and alerts quieter than the volume set in the car. Music stays as it is."
-                    + " Each tap plays a sample.")
-                    : (thai ? "ตอนนี้ปิดอยู่ จะใช้ค่านี้เมื่อเปิดอีกครั้งใน " + ReportPatch.reportPlace(host, UiDensityPatch.language(host))
-                    : "Off now. This level is used once it is switched on again in " + ReportPatch.reportPlace(host, UiDensityPatch.language(host)) + "."));
+            String place = ReportPatch.reportPlace(host, language);
+            help.setText(on ? language.choose("Makes Maps' spoken directions and alerts quieter than the volume set in the car. Music stays as it is."
+                            + " Each tap plays a sample.",
+                    "ลดเสียงบอกทางและเสียงเตือนของ Maps ให้เบากว่าระดับเสียงที่ตั้งในรถ เสียงเพลงไม่เปลี่ยน ทุกครั้งที่กดจะมีเสียงตัวอย่าง",
+                    "Baja las indicaciones de voz y los avisos de Maps respecto al volumen del coche. La música no cambia."
+                            + " Cada toque reproduce una muestra.")
+                    : language.choose("Off now. This level is used once it is switched on again in " + place + ".",
+                    "ตอนนี้ปิดอยู่ จะใช้ค่านี้เมื่อเปิดอีกครั้งใน " + place,
+                    "Ahora está desactivado. Este nivel se usará cuando lo reactives en " + place + "."));
 
             LinearLayout content = new LinearLayout(themed);
             content.setOrientation(LinearLayout.VERTICAL);
@@ -161,7 +167,7 @@ public final class VoiceVolume {
             ScrollView scroll = new ScrollView(themed);
             scroll.addView(content);
             dialog = builder.setView(scroll)
-                    .setPositiveButton(thai ? "ปิดหน้าต่าง" : "Close", null)
+                    .setPositiveButton(language.choose("Close", "ปิดหน้าต่าง", "Cerrar"), null)
                     .setOnDismissListener(closed -> {
                         Sample.stop();
                         // Maps keeps its Settings screen, so the row's subtitle is changed in place.
@@ -184,7 +190,7 @@ public final class VoiceVolume {
             button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
             button.setMinWidth(M3.px(themed, 88));
             button.setMinHeight(M3.px(themed, 56));
-            button.setContentDescription(up ? (thai ? "ดังขึ้น" : "Louder") : (thai ? "เบาลง" : "Quieter"));
+            button.setContentDescription(up ? language.choose("Louder", "ดังขึ้น", "Más alto") : language.choose("Quieter", "เบาลง", "Más bajo"));
             button.setOnClickListener(view -> choose(percent + (up ? STEP : -STEP)));
             return button;
         }

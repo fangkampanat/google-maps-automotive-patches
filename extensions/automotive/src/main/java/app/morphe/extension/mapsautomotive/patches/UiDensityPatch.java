@@ -403,7 +403,7 @@ public final class UiDensityPatch {
                     "Maps se reiniciará para usar este tamaño. La navegación activa se detendrá.")
                     : language.choose("Display size is off now. This size is used once it is switched on again in "
                     + ReportPatch.reportPlace(activity, language) + ".",
-                    "ตอนนี้ขนาดการแสดงผลปิดอยู่ จะใช้ขนาดนี้เมื่อเปิดอีกครั้งใน " + ReportPatch.reportPlace(activity, language) + ".",
+                    "ตอนนี้ขนาดการแสดงผลปิดอยู่ จะใช้ขนาดนี้เมื่อเปิดอีกครั้งใน " + ReportPatch.reportPlace(activity, language),
                     "Tamaño de pantalla está desactivado ahora. Este tamaño se usará cuando se vuelva a activar en "
                     + ReportPatch.reportPlace(activity, language) + "."));
             after.setLineSpacing(0, 1.2f);

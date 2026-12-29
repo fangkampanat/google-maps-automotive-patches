@@ -139,14 +139,14 @@ public final class ZoomButtons {
     public static String getSettingsSummary(Context context) {
         AppLanguage.Language language = UiDensityPatch.language(context);
         if (!SafeMode.on(context, SafeMode.ZOOM_BUTTONS)) {
-            return language.choose("Shown for now (back on in ", "แสดงชั่วคราว (เปิดคืนใน ", "Mostrado por ahora (se reactiva en ")
+            return language.choose("Shown for now (back on in ", "แสดงชั่วคราว (เปิดคืนใน ", "Mostrados por ahora (se reactiva en ")
                     + ReportPatch.reportPlace(context, language) + ")";
         }
         return label(chosen(context), cardEdge(context), language);
     }
 
     private static String label(boolean shown, boolean edge, AppLanguage.Language language) {
-        if (shown) return language.choose("Shown", "แสดง", "Mostrado");
+        if (shown) return language.choose("Shown", "แสดง", "Mostrados");
         if (edge) return language.choose("Hidden, with the arrival time card at the edge",
                 "ซ่อน และเลื่อนการ์ดเวลาถึงไปชิดขอบ", "Ocultos, con la tarjeta de hora de llegada al borde");
         return language.choose("Hidden", "ซ่อน", "Ocultos");

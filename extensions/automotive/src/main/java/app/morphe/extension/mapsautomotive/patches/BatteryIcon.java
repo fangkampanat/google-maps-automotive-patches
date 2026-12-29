@@ -436,7 +436,7 @@ public final class BatteryIcon {
                 segment.setGravity(Gravity.CENTER);
                 segment.setMinHeight(px(48));
                 segment.setPadding(px(8), px(4), px(8), px(4));
-                segment.setText(cornerLabel(TOP.equals(corner), right, language));
+                segment.setText(MapChip.cornerLabel(TOP.equals(corner), right, language));
                 segment.setOnClickListener(view -> {
                     if (TOP.equals(corner) == mapAtTop(host)) return;
                     setMapPlace(host, corner);
@@ -449,12 +449,6 @@ public final class BatteryIcon {
             }
             content.addView(placeRow);
             update();
-        }
-
-        private static String cornerLabel(boolean top, boolean right, AppLanguage.Language language) {
-            if (language.isThai()) return (right ? "มุมขวา" : "มุมซ้าย") + (top ? "บน" : "ล่าง");
-            if (language.isSpanish()) return (top ? "Arriba " : "Abajo ") + (right ? "derecha" : "izquierda");
-            return (top ? "Top " : "Bottom ") + (right ? "right" : "left");
         }
 
         private void choose(String choice, String current) {
