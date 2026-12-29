@@ -11,7 +11,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [Morphe Mic
 ### Screen
 
 - **Display size**: Makes everything in Maps smaller or larger with − and +, for example to fit split screen.
-- **Language**: English or Thai for this app, whatever the head unit's language.
+- **Language**: English, Thai or Spanish for this app, whatever the head unit's language.
 - **Driver side**: Puts Maps' cards on the driver's side.
 - **Day/night colors**: By headlights, by time (18:00 to 06:00 by default) or the head unit's own mode.
 - **3D buildings** in the map layer menu.
