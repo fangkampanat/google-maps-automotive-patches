@@ -35,9 +35,16 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.text.Collator;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * What plays on the car, for the music card ({@link MusicCard}): Android's media sessions, which music apps open for the
@@ -47,16 +54,20 @@ import java.util.Map;
  * background thread and only while the card can show: a song or a state comes by the session's own callback, nothing is
  * polled. The card gets finished values. A song's name goes to the screen only, never into the log or the report.
  * <p>
- * While no app has a song open, as after the car started, the card offers the app that played last; its play button
- * starts that app ({@link Start}).
+ * While nothing plays, as after the car started, the card is for one app: the one the owner chose, else the one that
+ * played last. Its play button starts that app when it is closed ({@link Start}). A paused song that another app keeps
+ * open does not take the card; one that was heard a moment ago does ({@link #KEEP_MS}).
  */
 final class MusicPlayer {
     private static final String TAG = MusicCard.TAG;
-    private static final String KEY_APP = "app";
+    /** The app that played last; the one the owner chose, absent for the last; those that played since the card is there. */
+    private static final String KEY_APP = "app", KEY_CHOSEN = "chosen_app", KEY_HEARD = "heard_apps";
     static final String PLAY = "play", PAUSE = "pause", NEXT = "next", PREVIOUS = "previous";
     private static final long STEP_MS = 500, KEY_UP_MS = 50;
     /** The longest an app may say "paused" between two songs, seen on the Dolphin for 1.0 s, while the card keeps its pause button. */
     private static final long SKIP_MS = 2500;
+    /** How long the card stays with another app after it paused, to go on there. */
+    private static final long KEEP_MS = 10 * 60_000;
     /** Sessions followed at once, more than any car should have. */
     private static final int MAX_SESSIONS = 8, MAX_TEXT = 200;
     private static final String[] PICTURES = {MediaMetadata.METADATA_KEY_ALBUM_ART, MediaMetadata.METADATA_KEY_ART,
@@ -67,7 +78,7 @@ final class MusicPlayer {
 
     /** What the card shows; made on the reading thread, never changed after. */
     static final class Shown {
-        /** A song is open in [app]; else [app] is the one that played last, with its name as the title. */
+        /** A song is open in [app]; else [app] is the chosen one or the one that played last, with its name as the title. */
         final boolean song;
         /** The play button is starting [app]. */
         final boolean starting;
@@ -187,20 +198,28 @@ final class MusicPlayer {
 
         @Override
         public void onPlaybackStateChanged(PlaybackState now) {
+            guarded(() -> heard(this));
             state = now;
             guarded(MusicPlayer::update);
         }
 
         @Override
         public void onMetadataChanged(MediaMetadata now) {
+            guarded(() -> heard(this));
             metadata = now;
             guarded(MusicPlayer::update);
         }
 
         @Override
         public void onSessionDestroyed() {
+            guarded(() -> heard(this));
             sessions.values().remove(this);
             guarded(MusicPlayer::update);
+        }
+
+        /** The song and its place: the same as long as a paused song stays paused. */
+        String mark() {
+            return (state != null ? state.getPosition() : 0) + " " + title();
         }
 
         String title() {
@@ -267,6 +286,12 @@ final class MusicPlayer {
     private static Start start;
     private static String startApp;
     private static Skip skip;
+    /** Each app's last moment of play while the card followed it, or while Maps was away. */
+    private static final Map<String, Long> heard = new HashMap<>();
+    /** The sessions' marks when the card stopped following them, at [leftAt]; only until it follows them again, else null. */
+    private static Map<MediaSession.Token, String> left;
+    private static long leftAt;
+    private static final Runnable EXPIRED = () -> guarded(MusicPlayer::update);
 
     /** For the card, main thread; null for nothing to show. */
     private static volatile Shown shown;
@@ -325,7 +350,7 @@ final class MusicPlayer {
         });
     }
 
-    /** From the card's buttons, main thread. "play" without an open song starts the app that played last. */
+    /** From the card's buttons, main thread. "play" without an open song starts the card's own app. */
     static void command(String what) {
         post(() -> {
             if (!open) return;
@@ -437,6 +462,7 @@ final class MusicPlayer {
             manager.addOnActiveSessionsChangedListener(CHANGED, component(context), thread());
             open = true;
             look();
+            left = null;
         } catch (SecurityException refused) {
             noAccess();
         }
@@ -446,7 +472,16 @@ final class MusicPlayer {
         if (open) {
             open = false;
             manager.removeOnActiveSessionsChangedListener(CHANGED);
-            for (Session session : sessions.values()) session.controller.unregisterCallback(session);
+            thread().removeCallbacks(EXPIRED);
+            left = new HashMap<>();
+            leftAt = SystemClock.elapsedRealtime();
+            for (Map.Entry<MediaSession.Token, Session> one : sessions.entrySet()) {
+                Session session = one.getValue();
+                session.controller.unregisterCallback(session);
+                heard(session);
+                // Found paused later, one that plays now has played on, wherever it says it is: a radio is always at 0.
+                left.put(one.getKey(), is(session, PlaybackState.STATE_PLAYING) ? "" : session.mark());
+            }
             sessions = new LinkedHashMap<>();
         }
         skip = null;
@@ -484,11 +519,22 @@ final class MusicPlayer {
                     controller.registerCallback(session, thread());
                     session.state = controller.getPlaybackState();
                     session.metadata = controller.getMetadata();
+                    // Paused, but not as the card left it: it played while Maps was away. A session that is new says
+                    // nothing: apps bring an old song back paused when they start.
+                    String was = left != null ? left.get(token) : null;
+                    if (was != null && is(session, PlaybackState.STATE_PAUSED) && !session.title().isEmpty() && !session.mark().equals(was)) {
+                        long at = session.state.getLastPositionUpdateTime(), present = SystemClock.elapsedRealtime();
+                        // Without a time of its own: Android has the last one first.
+                        heard.put(session.app, at > leftAt && at <= present ? at : present - after.size());
+                    }
                 }
                 after.put(token, session);
             }
         }
-        for (Session gone : before.values()) gone.controller.unregisterCallback(gone);
+        for (Session gone : before.values()) {
+            gone.controller.unregisterCallback(gone);
+            heard(gone);
+        }
         sessions = after;
         update();
     }
@@ -510,17 +556,32 @@ final class MusicPlayer {
         }
     }
 
-    // The session the card shows: the first that plays a song, else a paused one, of the app that played last if it has one.
-    // BYD's own player keeps a session without a song.
+    // Plays up to now. One that only loads a song may bring back an old one.
+    private static void heard(Session session) {
+        if (is(session, PlaybackState.STATE_PLAYING) && !session.title().isEmpty()) heard.put(session.app, SystemClock.elapsedRealtime());
+    }
+
+    private static long heardAt(String app) {
+        Long at = heard.get(app);
+        return at != null ? at : 0;
+    }
+
+    // The session the card shows: the first that plays a song. Else a paused one: of another app when that was heard within
+    // KEEP_MS and after the card's own app, else of the card's own. BYD's own player keeps a session without a song.
     private static Session song() {
-        Session paused = null;
-        String last = lastApp();
+        String home = home();
+        long now = SystemClock.elapsedRealtime();
+        Session own = null, other = null;
         for (Session session : sessions.values()) {
             if (session.title().isEmpty()) continue;
             if (plays(session.state)) return session;
-            if (is(session, PlaybackState.STATE_PAUSED) && (paused == null || session.app.equals(last) && !paused.app.equals(last))) paused = session;
+            if (!is(session, PlaybackState.STATE_PAUSED)) continue;
+            if (home == null || session.app.equals(home)) {
+                if (own == null) own = session;
+            } else if (heard.containsKey(session.app) && now - heardAt(session.app) < KEEP_MS && heardAt(session.app) > heardAt(home)
+                    && (other == null || heardAt(session.app) > heardAt(other.app))) other = session;
         }
-        return paused;
+        return other != null ? other : own;
     }
 
     // The session between two of its songs now, else null: its new song plays, the time is over, it is gone or another app
@@ -544,12 +605,21 @@ final class MusicPlayer {
     private static void update() {
         if (!open) return;
         Session skips = skips(), session = skips != null ? skips : song();
+        for (Session one : sessions.values()) heard(one);
+        thread().removeCallbacks(EXPIRED);
         // No song for a moment: what the card shows stays.
         if (skips != null && (skips.title().isEmpty() || skips.state == null)) return;
         Shown now;
         if (session != null) {
             boolean plays = plays(session.state) || skips != null;
-            if (plays || lastApp() == null) remember(session.app);
+            // Paused: it may have played while Maps was away.
+            String last = lastApp();
+            if (is(session, PlaybackState.STATE_PLAYING) || skips != null || last == null || !plays && heardAt(session.app) > heardAt(last)) {
+                remember(session.app);
+            }
+            if (!plays && !session.app.equals(home())) {
+                thread().postDelayed(EXPIRED, Math.max(0, heardAt(session.app) + KEEP_MS - SystemClock.elapsedRealtime()) + 50);
+            }
             long can = session.state.getActions();
             Bitmap picture = session.picture();
             boolean cover = picture != null;
@@ -561,7 +631,7 @@ final class MusicPlayer {
                     can == 0 || (can & PlaybackState.ACTION_SKIP_TO_NEXT) != 0,
                     can == 0 || (can & PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0);
         } else {
-            String app = lastApp();
+            String app = home();
             Label of = app != null ? label(app) : null;
             now = of != null ? new Shown(false, start != null, app, of.name, "", of.icon, false, false, false, false) : Shown.WAITING;
         }
@@ -593,7 +663,7 @@ final class MusicPlayer {
         if (now == null ? before == null : now.same(before)) return;
         shown = now;
         String text = now == null ? "none" : now == Shown.NO_ACCESS ? "no access" : now == Shown.WAITING ? "no app yet" : now.song ? now.app + (now.playing ? " plays" : " paused")
-                : now.app + (now.starting ? " starting" : " played last");
+                : now.app + (now.starting ? " starting" : " without a song");
         if (!text.equals(state)) {
             state = text;
             ReportLog.i(TAG, "music: " + text);
@@ -610,7 +680,92 @@ final class MusicPlayer {
     }
 
     private static void remember(String app) {
-        if (!app.equals(lastApp())) preferences().edit().putString(KEY_APP, app).apply();
+        String last = lastApp();
+        if (app.equals(last)) return;
+        Set<String> all = new HashSet<>(preferences().getStringSet(KEY_HEARD, new HashSet<>()));
+        all.add(app);
+        if (last != null) all.add(last);
+        preferences().edit().putString(KEY_APP, app).putStringSet(KEY_HEARD, all).apply();
+    }
+
+    private static String chosenApp() {
+        return chosenApp(context);
+    }
+
+    /** The app the owner chose, while the car has it; else null: the one that played last. */
+    static String chosenApp(Context context) {
+        String app = context.getSharedPreferences(MusicCard.PREFERENCES, Context.MODE_PRIVATE).getString(KEY_CHOSEN, null);
+        return app != null && has(context, app) ? app : null;
+    }
+
+    // The card's own app: null before the first song, and when it is gone.
+    private static String home() {
+        String app = chosenApp();
+        if (app != null) return app;
+        app = lastApp();
+        return app != null && has(context, app) ? app : null;
+    }
+
+    private static boolean has(Context context, String app) {
+        try {
+            return context.getPackageManager().getApplicationInfo(app, 0).enabled;
+        } catch (PackageManager.NameNotFoundException gone) {
+            return false;
+        }
+    }
+
+    /** From Settings, main thread: [app] is the card's own from now on; null for the one that played last. */
+    static void choose(Context from, String app) {
+        from.getSharedPreferences(MusicCard.PREFERENCES, Context.MODE_PRIVATE).edit().putString(KEY_CHOSEN, app).apply();
+        ReportLog.i(TAG, "music app chosen: " + (app != null ? app : "the last"));
+        post(() -> {
+            // A paused song of another app makes room at once.
+            heard.clear();
+            if (start != null) finish("another_app_chosen");
+            else update();
+        });
+    }
+
+    /** An app's name for the owner; null when the car does not have it. */
+    static String name(Context context, String app) {
+        try {
+            PackageManager packages = context.getPackageManager();
+            ApplicationInfo info = packages.getApplicationInfo(app, 0);
+            return info.enabled ? cut(String.valueOf(packages.getApplicationLabel(info))) : null;
+        } catch (PackageManager.NameNotFoundException gone) {
+            return null;
+        }
+    }
+
+    /**
+     * The apps to choose from, package to name: those that played on the card first, then every app with a screen that
+     * takes Android's play button or opens its music to other apps. Not on the main thread.
+     */
+    static Map<String, String> apps(Context context) {
+        PackageManager packages = context.getPackageManager();
+        SharedPreferences preferences = context.getSharedPreferences(MusicCard.PREFERENCES, Context.MODE_PRIVATE);
+        Set<String> played = new HashSet<>(preferences.getStringSet(KEY_HEARD, new HashSet<>())), able = new LinkedHashSet<>();
+        for (String one : new String[]{preferences.getString(KEY_APP, null), preferences.getString(KEY_CHOSEN, null)}) if (one != null) played.add(one);
+        for (ResolveInfo one : packages.queryBroadcastReceivers(new Intent(Intent.ACTION_MEDIA_BUTTON), 0)) {
+            if (one.activityInfo != null) able.add(one.activityInfo.packageName);
+        }
+        for (ResolveInfo one : packages.queryIntentServices(new Intent("android.media.browse.MediaBrowserService"), 0)) {
+            if (one.serviceInfo != null) able.add(one.serviceInfo.packageName);
+        }
+        able.removeAll(played);
+        Map<String, String> all = new LinkedHashMap<>();
+        for (Set<String> group : Arrays.asList(played, able)) {
+            List<String[]> named = new ArrayList<>();
+            for (String app : group) {
+                if (app.equals(context.getPackageName()) || packages.getLaunchIntentForPackage(app) == null) continue;
+                String name = name(context, app);
+                if (name != null) named.add(new String[]{app, name});
+            }
+            Collator order = Collator.getInstance();
+            named.sort((one, two) -> order.compare(one[1], two[1]));
+            for (String[] one : named) all.put(one[0], one[1]);
+        }
+        return all;
     }
 
     /** The app's name and icon; null when it is gone. */
@@ -686,10 +841,10 @@ final class MusicPlayer {
         return made;
     }
 
-    // ---- Starting the app that played last ----
+    // ---- Starting the card's own app ----
 
     private static void start() {
-        String app = lastApp();
+        String app = home();
         if (start != null || app == null) return;
         start = new Start(SystemClock.elapsedRealtime(), Build.VERSION.SDK_INT < Build.VERSION_CODES.S);
         startApp = app;
@@ -814,8 +969,10 @@ final class MusicPlayer {
     static void report(JSONObject into, Context app) throws JSONException {
         String result = startResult, way = startWay, trouble = problem;
         String last = app.getSharedPreferences(MusicCard.PREFERENCES, Context.MODE_PRIVATE).getString(KEY_APP, null);
+        String chosen = app.getSharedPreferences(MusicCard.PREFERENCES, Context.MODE_PRIVATE).getString(KEY_CHOSEN, null);
         into.put("access", access != null ? access : JSONObject.NULL)
                 .put("last_app", last != null ? last : JSONObject.NULL)
+                .put("chosen_app", chosen != null ? chosen : JSONObject.NULL)
                 .put("sessions", found)
                 .put("commands", commands)
                 .put("starts", starts)

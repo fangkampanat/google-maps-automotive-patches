@@ -34,6 +34,9 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 import app.morphe.extension.shared.Utils;
 
@@ -45,7 +48,7 @@ import app.morphe.extension.shared.Utils;
  * <p>
  * Only on MapsActivity on the car's main display while Maps is full screen: beside Maps in split screen the music app
  * shows its own. A tap on the cover folds the card to the cover and back, a tap on the name opens the music app. While no
- * app has a song open the card offers the one that played last, with a play button that starts it ({@link MusicPlayer});
+ * app has a song open the card offers the owner's music app, else the one that played last, with a play button that starts it ({@link MusicPlayer});
  * before the first song it says to play one. Without Android's access, which an update of the car or of Maps may drop, the card asks for it.
  * <p>
  * Android's notification access is needed to see what plays. Head units have no screen to give it to one app, so
@@ -497,7 +500,7 @@ public final class MusicCard {
             String second = asks ? language.choose("Tap to allow it again", "แตะเพื่อให้สิทธิ์อีกครั้ง", "Toca para volver a permitirlo")
                     : waits ? language.choose("Play a song once to start", "เล่นเพลงหนึ่งครั้งเพื่อเริ่มใช้", "Reproduce una canción para empezar")
                     : now.song ? now.artist : now.starting ? language.choose("Starting…", "กำลังเปิดเพลง…", "Iniciando…")
-                    : language.choose("Tap play to go on", "แตะปุ่มเล่นเพื่อฟังต่อ", "Toca reproducir para seguir");
+                    : language.choose("Tap play to listen", "แตะปุ่มเล่นเพื่อฟังเพลง", "Toca reproducir para escuchar");
             // What to do is never cut short; an artist's name may be.
             artist.setSingleLine(now.song);
             if (!now.song) artist.setMaxLines(2);
@@ -755,15 +758,17 @@ public final class MusicCard {
         };
     }
 
-    /** The row's dialog: the switch, the card's corner and rows, and what the card does. */
+    /** The row's dialog: the switch, the card's corner and rows, its music app, and what the card does. */
     private static final class Settings {
         final M3.Dialog dialog;
         private final Activity host;
         private final AppLanguage.Language language;
         private final M3.Colors colors;
         private final M3.Switch toggle;
-        private final TextView status;
-        private final LinearLayout places, styles;
+        private final TextView status, player;
+        private final LinearLayout places, styles, players;
+        /** The list of music apps is being read or is open. */
+        private boolean choosing;
 
         Settings(Activity host, View container, String[] subtitle) {
             this.host = host;
@@ -802,16 +807,35 @@ public final class MusicCard {
             styles = choice(themed, KEY_TWO_ROWS, language.choose("Two rows", "สองแถว", "Dos filas"),
                     language.choose("One row", "แถวเดียว", "Una fila"));
 
+            // The app the play button is for while nothing plays.
+            players = new LinearLayout(themed);
+            players.setGravity(Gravity.CENTER_VERTICAL);
+            players.setMinimumHeight(M3.px(themed, 64));
+            players.setPadding(M3.px(themed, 24), M3.px(themed, 8), M3.px(themed, 24), M3.px(themed, 8));
+            M3.selectable(players, colors);
+            TextView heading = M3.text(themed, 18, colors.onSurface, false);
+            heading.setText(musicApp());
+            player = M3.text(themed, 14, colors.onSurfaceVariant, false);
+            LinearLayout app = new LinearLayout(themed);
+            app.setOrientation(LinearLayout.VERTICAL);
+            app.addView(heading);
+            app.addView(player);
+            players.addView(app, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            ImageView opens = new ImageView(themed);
+            opens.setImageDrawable(new M3.Chevron(M3.px(themed, 24), colors.onSurfaceVariant, false));
+            players.addView(opens);
+            players.setOnClickListener(view -> chooseApp());
+
             TextView help = M3.text(themed, 14, colors.onSurfaceVariant, false);
             help.setLineSpacing(0, 1.2f);
             help.setPadding(M3.px(themed, 24), M3.px(themed, 8), M3.px(themed, 24), M3.px(themed, 8));
             help.setText(language.choose("Tap the picture to fold or unfold the card, and the song's name to open the music app. While nothing"
-                            + " plays, such as after starting the car, the play button starts the app that played last."
+                            + " plays, such as after starting the car, the play button starts the music app chosen above."
                             + "\n\nThe card stays on the side away from Maps' own cards, so it changes sides with Driver side.",
-                    "แตะรูปเพื่อย่อหรือขยายการ์ด แตะชื่อเพลงเพื่อเปิดแอปเพลง ตอนยังไม่มีเพลงเล่น เช่นหลังสตาร์ทรถ ปุ่มเล่นจะเปิดเพลงในแอปที่เล่นล่าสุด"
+                    "แตะรูปเพื่อย่อหรือขยายการ์ด แตะชื่อเพลงเพื่อเปิดแอปเพลง ตอนยังไม่มีเพลงเล่น เช่นหลังสตาร์ทรถ ปุ่มเล่นจะเปิดเพลงในแอปเพลงที่เลือกไว้ด้านบน"
                             + "\n\nการ์ดอยู่ฝั่งตรงข้ามกับการ์ดของ Maps และสลับฝั่งเมื่อเปลี่ยนฝั่งพวงมาลัย",
                     "Toca la imagen para plegar o desplegar la tarjeta, y el nombre de la canción para abrir la app de música. Si no"
-                            + " suena nada, por ejemplo al arrancar el coche, el botón de reproducir inicia la última app que sonó."
+                            + " suena nada, por ejemplo al arrancar el coche, el botón de reproducir inicia la app de música elegida arriba."
                             + "\n\nLa tarjeta queda en el lado opuesto a las tarjetas de Maps y cambia de lado con Lado del conductor."));
 
             LinearLayout content = new LinearLayout(themed);
@@ -819,6 +843,7 @@ public final class MusicCard {
             content.addView(row);
             content.addView(places);
             content.addView(styles);
+            content.addView(players);
             content.addView(help);
             ScrollView scroll = new ScrollView(themed);
             scroll.addView(content);
@@ -853,6 +878,60 @@ public final class MusicCard {
             styles.setVisibility(can && on && oneRowFits(host, real.widthPixels) ? View.VISIBLE : View.GONE);
             mark(places, atTop(host));
             mark(styles, twoRows(host));
+            players.setVisibility(can && on ? View.VISIBLE : View.GONE);
+            String chosen = MusicPlayer.chosenApp(host);
+            player.setText(chosen != null ? MusicPlayer.name(host, chosen) : lastPlayed());
+        }
+
+        private String musicApp() {
+            return language.choose("Music app", "แอปเพลง", "App de música");
+        }
+
+        private String lastPlayed() {
+            return language.choose("The one that played last", "แอปที่เล่นล่าสุด", "La última que sonó");
+        }
+
+        // The car's music apps are read off the main thread: their names come from each app.
+        private void chooseApp() {
+            if (choosing) return;
+            choosing = true;
+            Context app = host.getApplicationContext();
+            Utils.runOnBackgroundThread(() -> {
+                Map<String, String> apps;
+                try {
+                    apps = MusicPlayer.apps(app);
+                } catch (RuntimeException error) {
+                    ReportLog.w(TAG, "music apps not read", error);
+                    main.post(() -> choosing = false);
+                    return;
+                }
+                main.post(() -> {
+                    if (dialog.isShowing() && !host.isFinishing() && !host.isDestroyed()) chooseApp(apps);
+                    else choosing = false;
+                });
+            });
+        }
+
+        private void chooseApp(Map<String, String> apps) {
+            List<String> ids = new ArrayList<>(apps.keySet()), names = new ArrayList<>(apps.values());
+            ids.add(0, null);
+            names.add(0, lastPlayed());
+            int current = Math.max(0, ids.indexOf(MusicPlayer.chosenApp(host)));
+            new M3.Builder(host)
+                    .setTitle(musicApp())
+                    .setMessage(language.choose("While nothing plays, the card's play button starts this app, also when it is closed.",
+                            "ตอนไม่มีเพลงเล่น ปุ่มเล่นบนการ์ดจะเปิดเพลงในแอปนี้ แม้แอปจะปิดอยู่",
+                            "Si no suena nada, el botón de reproducir de la tarjeta inicia esta app, aunque esté cerrada."))
+                    .setSingleChoiceItems(names.toArray(new String[0]), current, (chooser, which) -> {
+                        chooser.dismiss();
+                        if (which == current) return;
+                        MusicPlayer.choose(host.getApplicationContext(), ids.get(which));
+                        update();
+                        ReportBuilder.saveSnapshot(host.getApplicationContext(), true);
+                    })
+                    .setNegativeButton(language.choose("Cancel", "ยกเลิก", "Cancelar"), null)
+                    .setOnDismissListener(chooser -> choosing = false)
+                    .show();
         }
 
         // Two segments for the switch [key]: [on] and [off].

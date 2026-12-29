@@ -9,7 +9,7 @@ import org.w3c.dom.Element
 import java.util.logging.Logger
 
 // The song that plays, on the map, a separate patch: MusicCard draws the card and MusicPlayer reads Android's media sessions
-// and starts the last music app. Off until turned on in a Settings row, which also gets Android's access for it.
+// and starts the chosen music app or the last one. Off until turned on in a Settings row, which also gets Android's access for it.
 //
 // - The hook: MusicCard.install at the start of MapsActivity's onCreate (Battery icon's hook point), which follows Maps'
 //   screens from then on.
@@ -49,7 +49,8 @@ private val musicCardManifestPatch = resourcePatch {
 val musicCardPatch = bytecodePatch(
     name = "Music card",
     description = "Shows the song that plays in a top or bottom corner of the map while Maps is full screen: its cover, name and " +
-        "artist, with previous, play or pause, and next. After the car starts, its play button starts the music app that played last. " +
+        "artist, with previous, play or pause, and next. After the car starts, its play button starts the music app you choose, or the one " +
+        "that played last. " +
         "Works with music apps as they are. Off by default: turn it on in the Music card row in Settings, which asks for " +
         "Android's permission.",
     default = true,
