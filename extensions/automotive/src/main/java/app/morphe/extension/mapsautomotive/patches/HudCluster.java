@@ -51,11 +51,13 @@ public final class HudCluster {
             KEY_CAR_TEXT = "car_report", KEY_CAR_OF = "car_of", KEY_LEFT = "left_on", KEY_MAP_SINCE = "map_since", KEY_MAP_UNTIL = "map_until",
             KEY_MAP_CRASHED = "map_crashed";
     /** Goes up when {@link BydScreens#find} looks for something else, so every car is looked at once more. */
-    private static final int LOOK_VERSION = 1;
+    private static final int LOOK_VERSION = 2;
     /** What a car has, and what was on when Maps ended. */
     private static final int HUD_BIT = 1, CARD_BIT = 2, MAP_BIT = 4;
-    private static final long TICK_MS = 500, FRESH_MS = 15_000, GIVE_UP_MS = 120_000, STALE_TICK_MS = 5_000, RESEND_MS = 10_000,
+    private static final long TICK_MS = 500, FRESH_MS = 15_000, GIVE_UP_MS = 120_000, STALE_TICK_MS = 5_000, RESEND_MS = 10_000, HUD_RESEND_MS = 2_000,
             KEEP_MS = 1_000, MAP_DELAY_MS = 2_000, REOPEN_MS = 1_000, LOOK_DELAY_MS = 4_000, CRASH_CHECK_MS = 30_000;
+    /** No call to the car so soon after Maps' start: the car itself may be starting, and a call that is too early can cost the whole run. */
+    private static final long CAR_START_MS = 15_000;
     private static final int CARD_LETTERS = 13, MAP_REOPENS = 3;
 
     /** Null in other processes and on other cars. */
@@ -73,7 +75,9 @@ public final class HudCluster {
     private static volatile boolean hudRunning;
     private static volatile String showing = OFF, mapProblem;
     private static String hudSent, cardSent, cardRoad = "";
-    private static int cardStep, mapLost, leftOn;
+    private static int cardStep, mapLost;
+    /** On in the car as far as this run knows; of these, what a class that did not open keeps for the next start. */
+    private static int leftOn, notOpened;
     // For the report.
     private static volatile int readings;
     private static volatile String problem;
@@ -91,7 +95,7 @@ public final class HudCluster {
 
     /**
      * Replaced by the patch: Maps' names in a step: its kind, its side, how sharp it is, the roundabout's exit, the method
-     * for the cue of the road it leads to, and that cue's method for the name.
+     * for the cue of the road it leads to, that cue's method for the name, and in the step again the side of the traffic.
      */
     public static String stepNames() {
         return "";
@@ -146,7 +150,8 @@ public final class HudCluster {
         handler.getLooper().quitSafely();
     }
 
-    // What this car has; then off with what an earlier run of Maps left on, also with the feature switched off or in safe mode.
+    // What this car has, and what an earlier run of Maps left on: clear() takes that off, also with the feature switched off or
+    // in safe mode.
     private static void look() {
         try {
             if (screens == null) {
@@ -154,17 +159,10 @@ public final class HudCluster {
                 found.find();
                 int has = (found.hud() ? HUD_BIT : 0) | (found.card() ? CARD_BIT : 0) | (found.picture() ? MAP_BIT : 0);
                 SharedPreferences preferences = preferences(app);
-                int left = has == 0 ? 0 : preferences.getInt(KEY_LEFT, 0);
-                // Forgotten before the car is asked, so an answer that ends Maps cannot do so at every start.
+                leftOn = preferences.getInt(KEY_LEFT, 0) & has;
                 preferences.edit().putInt(KEY_CAR, has).putString(KEY_CAR_TEXT, found.report().toString()).putString(KEY_CAR_OF, thisCar())
-                        .putInt(KEY_LEFT, 0).commit();
-                if ((left & HUD_BIT) != 0) found.stopHud();
-                if ((left & CARD_BIT) != 0) found.stopCluster(BydScreens.CARD);
-                if ((left & MAP_BIT) != 0) found.stopCluster(BydScreens.PICTURE);
-                // A class that did not open took nothing off: once more at the next start.
-                leftOn = (found.open(true) ? 0 : left & HUD_BIT) | (found.open(false) ? 0 : left & (CARD_BIT | MAP_BIT));
-                if (leftOn != 0) preferences.edit().putInt(KEY_LEFT, leftOn).apply();
-                if (left != 0) ReportLog.i(TAG, "left on by an earlier run: " + left + ", still on: " + leftOn);
+                        .putInt(KEY_LEFT, leftOn).commit();
+                if (leftOn != 0) ReportLog.i(TAG, "left on by an earlier run: " + leftOn);
                 screens = found;
             }
         } catch (Throwable error) {
@@ -217,6 +215,7 @@ public final class HudCluster {
         if (handler == null) return;
         handler.removeCallbacks(tick);
         long next = TICK_MS;
+        boolean clearing = false;
         try {
             BydScreens car = screens;
             Turn current = turn;
@@ -232,16 +231,47 @@ public final class HudCluster {
             } else if (activeSince == 0) {
                 activeSince = now;
             }
-            hud(car, active && hudChosen(app) && car != null && car.hud(), current, now);
+            boolean hud = car != null && car.hud() && hudChosen(app);
+            // Opened as soon as they are chosen, so they are connected when guidance starts.
+            if (hud && wanted) car.takesCalls(true);
+            if (car != null && wanted && !clusterChosen(app).equals(OFF)) car.takesCalls(false);
+            hud(car, active && hud, current, now);
             cluster(car, active ? view(car) : OFF, current, now);
+            clearing = clear(car, now);
             ticking = active;
-            if (stale) next = STALE_TICK_MS;
+            if (stale) next = hudRunning ? HUD_RESEND_MS : STALE_TICK_MS;
         } catch (Throwable error) {
             problem("update failed: " + BydEnergyReader.describe(error));
             next = STALE_TICK_MS;
         }
-        if (ticking) handler.postDelayed(tick, next);
+        if (ticking || clearing) handler.postDelayed(tick, ticking ? next : TICK_MS);
         else rest();
+    }
+
+    // Takes off what an earlier run of Maps left on, once the car's classes take calls; whether that still waits.
+    private static boolean clear(BydScreens car, long now) {
+        int left = car == null ? 0 : leftOn & ~notOpened & ((hudRunning ? 0 : HUD_BIT) | (showing.equals(OFF) ? CARD_BIT | MAP_BIT : 0));
+        if (left == 0) return false;
+        if (now - startedAt < CAR_START_MS) return true;
+        // Not kept while the classes open and answer: if that ends Maps, it does so once.
+        keep(leftOn & ~left);
+        boolean waits = false;
+        for (int bit : new int[]{HUD_BIT, CARD_BIT, MAP_BIT}) {
+            if ((left & bit) == 0) continue;
+            boolean ofHud = bit == HUD_BIT;
+            if (car.takesCalls(ofHud)) {
+                leftOn &= ~bit;
+                if (ofHud) car.stopHud();
+                else car.stopCluster(bit == CARD_BIT ? BydScreens.CARD : BydScreens.PICTURE);
+                ReportLog.i(TAG, (ofHud ? "head-up display" : "cluster") + " of an earlier run off, the car's answers: " + car.answers(ofHud));
+            } else if (car.connecting(ofHud)) {
+                waits = true;
+            } else {
+                notOpened |= bit;
+                keep(leftOn & (~left | notOpened));
+            }
+        }
+        return waits;
     }
 
     private static void hud(BydScreens car, boolean show, Turn turn, long now) {
@@ -254,6 +284,7 @@ public final class HudCluster {
             return;
         }
         if (!hudRunning) {
+            if (now - startedAt < CAR_START_MS || !car.takesCalls(true)) return;
             leftOn(HUD_BIT, true);
             car.startHud();
             hudRunning = true;
@@ -262,10 +293,10 @@ public final class HudCluster {
         }
         // Without a next step the last arrow stays.
         if (turn.type.isEmpty() || turn.meters < 0) return;
-        int icon = TurnReader.hudIcon(TurnReader.cardIcon(turn.type, turn.side, turn.sharpness, turn.exit));
-        String distance = String.join(" ", TurnReader.distance(turn.meters, MapsUnits.miles()));
-        String sent = icon + "|" + distance + "|" + turn.road;
-        if (sent.equals(hudSent) && now - hudSentAt < RESEND_MS) return;
+        int icon = turn.hudIcon();
+        String[] distance = TurnReader.distance(turn.meters, MapsUnits.miles());
+        String sent = icon + "|" + String.join(" ", distance) + "|" + turn.road;
+        if (sent.equals(hudSent) && now - hudSentAt < HUD_RESEND_MS) return;
         hudSent = sent;
         hudSentAt = now;
         car.hud(icon, turn.meters, distance, turn.road);
@@ -285,8 +316,9 @@ public final class HudCluster {
     private static void cluster(BydScreens car, String view, Turn turn, long now) {
         if (!view.equals(showing)) {
             leave(car);
+            if (view.equals(OFF) || car != null && (now - startedAt < CAR_START_MS || car.connecting(false))) return;
             // Maps is busy when guidance starts, and the map waits for the look at how the last run of Maps ended.
-            if (view.equals(OFF) || isMap(view) && (now - activeSince < MAP_DELAY_MS || !crashesChecked && now - startedAt < CRASH_CHECK_MS)) return;
+            if (isMap(view) && (now - activeSince < MAP_DELAY_MS || !crashesChecked && now - startedAt < CRASH_CHECK_MS)) return;
             showing = view;
             if (isMap(view)) {
                 if (car != null && car.picture()) {
@@ -367,7 +399,7 @@ public final class HudCluster {
     private static void card(BydScreens car, Turn turn, long now) {
         if (turn.type.isEmpty() || turn.meters < 0) return;
         boolean miles = MapsUnits.miles();
-        int icon = TurnReader.cardIcon(turn.type, turn.side, turn.sharpness, turn.exit);
+        int icon = turn.cardIcon();
         String[] distance = TurnReader.distance(turn.meters, miles);
         String[] trip = turn.tripMeters < 0 ? new String[]{"", ""} : TurnReader.distance(turn.tripMeters, miles);
         String left = "", arrival = "";
@@ -391,9 +423,12 @@ public final class HudCluster {
     // Written before the car shows something, so the next start can take it off when Maps ends in between.
     private static void leftOn(int bit, boolean on) {
         leftOn = on ? leftOn | bit : leftOn & ~bit;
-        SharedPreferences.Editor editor = preferences(app).edit().putInt(KEY_LEFT, leftOn);
-        if (on) editor.commit();
-        else editor.apply();
+        keep(leftOn);
+    }
+
+    private static void keep(int bits) {
+        SharedPreferences preferences = preferences(app);
+        if (preferences.getInt(KEY_LEFT, 0) != bits) preferences.edit().putInt(KEY_LEFT, bits).commit();
     }
 
     private static void problem(String text) {
@@ -441,7 +476,7 @@ public final class HudCluster {
 
     // The choices.
 
-    private static SharedPreferences preferences(Context context) {
+    static SharedPreferences preferences(Context context) {
         Context application = context.getApplicationContext();
         return (application == null ? context : application).getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
     }
@@ -689,7 +724,9 @@ public final class HudCluster {
                         .put("side", current.side)
                         .put("sharpness", current.sharpness)
                         .put("exit", current.exit)
-                        .put("icon", TurnReader.cardIcon(current.type, current.side, current.sharpness, current.exit))
+                        .put("left_traffic", current.leftTraffic)
+                        .put("icon", current.cardIcon())
+                        .put("hud_icon", current.hudIcon())
                         .put("road_known", !current.road.isEmpty())
                         .put("age_s", (SystemClock.elapsedRealtime() - turnAt) / 1000))
                 .put("car", car != null ? car.report() : stored(context))

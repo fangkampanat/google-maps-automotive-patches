@@ -199,7 +199,7 @@ public final class ZoomButtons {
     }
 
     // The subtitle in the row of [title]: "Shown" or "Hidden" alone could be another row's text.
-    private static TextView subtitleBeside(View title, String text) {
+    static TextView subtitleBeside(View title, String text) {
         for (Object parent = title != null ? title.getParent() : null; parent instanceof View; parent = ((View) parent).getParent()) {
             TextView found = PositionArrow.findText((View) parent, text);
             if (found != null) return found;

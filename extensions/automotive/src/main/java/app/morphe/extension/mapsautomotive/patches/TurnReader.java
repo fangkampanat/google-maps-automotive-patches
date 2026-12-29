@@ -23,19 +23,30 @@ final class TurnReader {
         final int sharpness;
         /** The roundabout's exit, below 1 when unknown. */
         final int exit;
+        /** Whether the traffic keeps left there, so a roundabout goes clockwise. */
+        final boolean leftTraffic;
         /** Meters to the turn, and to the next destination with its seconds; negative when unknown. */
         final int meters, tripMeters, tripSeconds;
         final String road;
 
-        Turn(String type, String side, int sharpness, int exit, int meters, String road, int tripMeters, int tripSeconds) {
+        Turn(String type, String side, int sharpness, int exit, boolean leftTraffic, int meters, String road, int tripMeters, int tripSeconds) {
             this.type = type;
             this.side = side;
             this.sharpness = sharpness;
             this.exit = exit;
+            this.leftTraffic = leftTraffic;
             this.meters = meters;
             this.road = road;
             this.tripMeters = tripMeters;
             this.tripSeconds = tripSeconds;
+        }
+
+        int cardIcon() {
+            return TurnReader.cardIcon(type, side, sharpness, exit);
+        }
+
+        int hudIcon() {
+            return TurnReader.hudIcon(type, side, sharpness, exit, leftTraffic);
         }
     }
 
@@ -43,11 +54,11 @@ final class TurnReader {
     private static final class Names {
         final Class<?> guidance;
         final Method state, tripSeconds, cue, cueName;
-        final Field step, meters, tripMeters, type, side, sharpness, exit;
+        final Field step, meters, tripMeters, type, side, sharpness, exit, traffic;
 
         Names(Class<?> guidance, String guidanceNames, String stepNames) throws ReflectiveOperationException {
             String[] of = guidanceNames.split(" "), in = stepNames.split(" ");
-            if (of.length != 5 || in.length != 6) throw new NoSuchFieldException("names " + of.length + "/" + in.length);
+            if (of.length != 5 || in.length != 7) throw new NoSuchFieldException("names " + of.length + "/" + in.length);
             this.guidance = guidance;
             state = method(guidance, of[0]);
             Class<?> states = state.getReturnType();
@@ -62,6 +73,7 @@ final class TurnReader {
             exit = field(steps, in[3]);
             cue = method(steps, in[4]);
             cueName = method(cue.getReturnType(), in[5]);
+            traffic = field(steps, in[6]);
         }
 
         private static Method method(Class<?> owner, String name) throws NoSuchMethodException {
@@ -99,7 +111,7 @@ final class TurnReader {
         }
         return new Turn(step == null ? "" : name(found.type.get(step)), step == null ? "" : name(found.side.get(step)),
                 step == null ? 0 : found.sharpness.getInt(step), step == null ? 0 : found.exit.getInt(step),
-                found.meters.getInt(state), road, found.tripMeters.getInt(state), seconds(found.tripSeconds, state));
+                step != null && name(found.traffic.get(step)).equals("LEFT"), found.meters.getInt(state), road, found.tripMeters.getInt(state), seconds(found.tripSeconds, state));
     }
 
     // Worked out by Maps from an object that can be missing: the arrow must not depend on it.
@@ -151,39 +163,52 @@ final class TurnReader {
         }
     }
 
-    /** The same arrow's number on the head-up display, which has its own list. */
-    static int hudIcon(int card) {
-        if (card >= 1 && card <= 8) return card;
-        switch (card) {
-            case 12:
-                return 14;
-            case 16:
-                return 46;
-            case 44:
-                return 48;
-            case 45:
-                return 49;
-            case 46:
-                return 3;
-            case 47:
-                return 4;
-            case 48:
-                return 59;
-            case 49:
-                return 60;
-            case 51:
-                return 20;
-            case 53:
-                return 17;
-            case 58:
-            case 59:
-            case 60:
-                return 12;
-            case 61:
-                return 58;
+    /** The arrow's number on the head-up display, which has its own list (its pictures as read off a Sealion 7's windshield). */
+    static int hudIcon(String type, String side, int sharpness, int exit, boolean leftTraffic) {
+        boolean left = side.equals("SIDE_LEFT"), right = side.equals("SIDE_RIGHT");
+        if (type.startsWith("DESTINATION")) return 12;
+        if (type.startsWith("FERRY")) return 58;
+        if (type.startsWith("ROUNDABOUT")) return hudRoundabout(left, right, sharpness, exit, leftTraffic);
+        if (type.equals("UTURN")) return right ? 14 : 7;
+        if (type.equals("STRAIGHT") || type.equals("NAME_CHANGE") || type.equals("DEPART") || !left && !right) return 8;
+        switch (type) {
+            case "FORK":
+            case "MERGE":
+                return left ? 59 : 60;
+            case "ON_RAMP":
+                return left ? 3 : 4;
+            case "OFF_RAMP":
+                return left ? 51 : 53;
             default:
-                return card >= 14 && card <= 19 ? 23 : 8;
         }
+        switch (sharpness) {
+            case 2:
+                return left ? 3 : 4;
+            case 4:
+                return left ? 5 : 6;
+            case 5:
+                return left ? 59 : 60;
+            case 6:
+                return left ? 7 : 14;
+            case 7:
+                return 8;
+            default:
+                return left ? 1 : 2;
+        }
+    }
+
+    // By the way out, as Maps draws its own roundabouts, and by the side of the traffic; Maps does not tell the way out of
+    // every one: then the exit's number, as if the exits were a quarter turn apart.
+    private static int hudRoundabout(boolean left, boolean right, int sharpness, int exit, boolean leftTraffic) {
+        // In eighths of a turn: 0 straight on, to the right above it, to the left below it, 4 back.
+        int way;
+        if (sharpness == 6) way = 4;
+        else if (sharpness == 7) way = 0;
+        else if (sharpness > 1 && (left || right)) way = (sharpness == 4 ? 3 : sharpness == 3 ? 2 : 1) * (left ? -1 : 1);
+        else if (exit > 0) way = Math.max(-3, Math.min(3, 2 * (2 - exit))) * (leftTraffic ? -1 : 1);
+        else way = left ? -2 : right ? 2 : 0;
+        if (leftTraffic) return new int[]{44, 20, 45, 22, 47, 21, 46, 23}[way + 3];
+        return new int[]{16, 16, 16, 18, 62, 17, 61, 19}[way + 3];
     }
 
     /** A distance as a number and its unit, rounded as a driver reads it: {"250", "m"}, {"1.4", "km"}, {"500", "ft"}. */

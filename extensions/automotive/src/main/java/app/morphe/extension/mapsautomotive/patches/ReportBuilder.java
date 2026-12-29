@@ -52,7 +52,7 @@ import app.morphe.extension.shared.Utils;
  * Maps' push token store and Android's power and network services.
  */
 final class ReportBuilder {
-    static final int SCHEMA = 1, CONSENT_TEXT_VERSION = 12, MAX_COMMENT_CHARS = 2000;
+    static final int SCHEMA = 1, CONSENT_TEXT_VERSION = 13, MAX_COMMENT_CHARS = 2000;
     /** The main process's last battery and window state is saved at most this often, unless asked for at once. */
     private static final long SNAPSHOT_EVERY_MS = 60 * 1000;
     private static long snapshotAt;
@@ -480,7 +480,9 @@ final class ReportBuilder {
                 .put("battery_icon", SafeMode.included(SafeMode.BATTERY_ICON) ? BatteryIcon.report(context) : JSONObject.NULL)
                 .put("charging_details", SafeMode.included(SafeMode.CHARGING_DETAILS) ? ChargingDetails.report() : JSONObject.NULL)
                 .put("navigation_speech", SafeMode.included(SafeMode.NAVIGATION_SPEECH) ? NavigationSpeech.report() : JSONObject.NULL)
+                .put("voice_volume", SafeMode.included(SafeMode.BYD_NAVIGATION_VOLUME) ? VoiceVolume.report(context) : JSONObject.NULL)
                 .put("floating_maps", SafeMode.included(SafeMode.FLOATING_MAPS) ? FloatingMaps.report(context) : JSONObject.NULL)
+                .put("music_card", SafeMode.included(SafeMode.MUSIC_CARD) ? MusicCard.report(context) : JSONObject.NULL)
                 .put("hud_cluster", SafeMode.included(SafeMode.HUD_CLUSTER) ? HudCluster.report(context) : JSONObject.NULL)
                 .put("gps_interval", SafeMode.included(SafeMode.GPS_INTERVAL) ? GpsInterval.report() : JSONObject.NULL)
                 .put("motion_sensors", SafeMode.included(SafeMode.MOTION_SENSORS) ? MotionSensors.report() : JSONObject.NULL)

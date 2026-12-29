@@ -1,6 +1,8 @@
 package app.morphe.extension.mapsautomotive.patches;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 
 import org.json.JSONArray;
@@ -8,6 +10,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -17,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -26,6 +30,10 @@ import dalvik.system.PathClassLoader;
  * The head-up display and the instrument cluster of a BYD car, through the car's own BYD classes by reflection. Known from
  * a Sealion 7 (DiLink 5.0, Android 11); a car without these functions (DiLink 3) gets no call at all. The Sealion 7 does
  * not have the classes among an app's own, so the car's framework files are looked through too.
+ * <p>
+ * A class connects to the car by itself after it opened. Calls before that answer 0 and do nothing, and on a Sealion 7 the
+ * head-up display then stayed without arrows. So the classes open early, and no call goes out before they had the time
+ * ({@link #takesCalls}).
  * <p>
  * The cluster shows navigation from one source at a time: {@link #CARD}, BYD's turn card fed with values, or
  * {@link #PICTURE}, what an app draws on the cluster's display. All calls are made on {@link HudCluster}'s thread: some
@@ -51,17 +59,22 @@ final class BydScreens {
             TEXT, TEXT, TEXT};
     /** These carry the next road's name or the distance to it: an error's text could repeat them. */
     private static final Set<String> PRIVATE = new HashSet<>(Arrays.asList("setNameNextRoad", "sendTbtSimpleNaviInfo",
-            "setNextRoadDistanceUnitDataLen", "setEasyNavGuideInfo"));
-    private static final long REFOCUS_MS = 10_000L, REOPEN_MS = 3_000L, RETRY_MS = 30_000L;
-    private static final int REFOCUS_TIMES = 3;
+            "setNextRoadDistanceUnitDataLen", "setNextRoadDistanceUnitDataLenV2", "setEasyNavGuideInfo"));
+    private static final long REFOCUS_MS = 10_000L, REOPEN_MS = 3_000L, RETRY_MS = 30_000L, CONNECT_MS = 3_000L;
+    private static final int REFOCUS_TIMES = 3, FUNCTIONS = 60;
+    /** The head-up display's calls asked for BYD's permission in an earlier run. */
+    private static final String KEY_HUD_ASKS = "hud_asks";
+    /** The answer to a call that ended in an error. */
+    private static final Object FAILED = new Object();
 
     private final Context context;
+    private final Handler main = new Handler(Looper.getMainLooper());
     private final List<String> files = new CopyOnWriteArrayList<>();
     private volatile ClassLoader carClasses;
     private volatile Device hud, cluster;
     private volatile boolean hudReady, cardReady, pictureReady;
     private volatile int lastMode = UNKNOWN, lastFocus = UNKNOWN;
-    /** What the cluster was asked for ({@link #CARD} or {@link #PICTURE}); 0 while its class does not open. */
+    /** What the cluster was asked for ({@link #CARD} or {@link #PICTURE}); 0 while its class takes no calls. */
     private int asked;
     private boolean cardFilled;
     private int refocused;
@@ -75,18 +88,22 @@ final class BydScreens {
     private final class Device {
         final Class<?> type;
         final String[] permissions;
+        /** Opened as an app without BYD's permissions does it, and with them only if the car asks for them. */
+        final boolean plain;
         final Map<String, Method> methods = new HashMap<>();
         // Read by the report from another thread.
         final Map<String, Integer> counts = new ConcurrentSkipListMap<>();
         final Map<String, String> results = new ConcurrentSkipListMap<>();
         final Set<String> logged = new HashSet<>();
         volatile Object instance;
-        volatile String problem;
+        volatile boolean connected;
+        volatile String problem, refused;
         long retryAt;
 
-        Device(Class<?> type, String[] permissions) {
+        Device(Class<?> type, String[] permissions, boolean plain) {
             this.type = type;
             this.permissions = permissions;
+            this.plain = plain;
         }
 
         boolean has(String name, Class<?>... values) {
@@ -101,14 +118,20 @@ final class BydScreens {
 
         Object call(String name, Object... values) {
             Method method = methods.get(name);
-            if (method == null || !opened()) return null;
+            if (method == null || !takesCalls()) return null;
             String result;
             Object answer = null;
             try {
                 answer = method.invoke(instance, values);
                 result = String.valueOf(answer);
             } catch (Throwable error) {
-                result = PRIVATE.contains(name) ? "failed" : BydEnergyReader.describe(error);
+                answer = FAILED;
+                result = PRIVATE.contains(name) ? place(error) : BydEnergyReader.describe(error);
+                // Its class keeps the context it was opened with: with the permissions from the next start of Maps on.
+                if (plain && refused == null && error.getCause() instanceof SecurityException) {
+                    refused = name + " " + result;
+                    HudCluster.preferences(context).edit().putBoolean(KEY_HUD_ASKS, true).apply();
+                }
                 if (logged.add(name + result)) ReportLog.w(TAG, name + ": " + result);
             }
             Integer count = counts.get(name);
@@ -117,26 +140,45 @@ final class BydScreens {
             return answer;
         }
 
-        private boolean opened() {
+        /** Opens the class at the first call, and says whether it had the time to connect to the car. */
+        boolean takesCalls() {
+            return opened() && connected;
+        }
+
+        boolean opened() {
             if (instance != null) return true;
             long now = SystemClock.elapsedRealtime();
             if (retryAt != 0 && now < retryAt) return false;
             retryAt = now + RETRY_MS;
             try {
-                Method method;
-                try {
-                    method = type.getMethod("getInstance", Context.class);
-                } catch (NoSuchMethodException error) {
-                    method = null;
-                }
-                instance = method == null ? type.getMethod("getInstance").invoke(null)
-                        : method.invoke(null, new BydGear.ReadContext(context, permissions));
+                instance = open();
                 problem = instance == null ? "no instance" : null;
+                // It connects through the main thread. Counted from when that thread got to it, and in its order: while
+                // Maps starts, it can be busy for longer than the wait.
+                if (instance != null) main.post(() -> main.postDelayed(() -> connected = true, CONNECT_MS));
             } catch (Throwable error) {
                 problem = BydEnergyReader.describe(error);
             }
             if (problem != null) ReportLog.w(TAG, type.getSimpleName() + " did not open: " + problem);
             return instance != null;
+        }
+
+        private Object open() throws ReflectiveOperationException {
+            Method method;
+            try {
+                method = type.getMethod("getInstance", Context.class);
+            } catch (NoSuchMethodException error) {
+                return type.getMethod("getInstance").invoke(null);
+            }
+            if (plain) {
+                try {
+                    Object made = method.invoke(null, context);
+                    if (made != null) return made;
+                } catch (InvocationTargetException error) {
+                    refused = BydEnergyReader.describe(error);
+                }
+            }
+            return method.invoke(null, new BydGear.ReadContext(context, permissions));
         }
 
         int number(String name) {
@@ -153,20 +195,35 @@ final class BydScreens {
             return new JSONObject()
                     .put("from", from(this) ? "framework files" : "app")
                     .put("open", instance != null)
+                    .put("connected", connected)
                     .put("problem", problem == null ? JSONObject.NULL : problem)
+                    .put("refused", refused == null ? JSONObject.NULL : refused)
                     .put("calls", calls);
         }
     }
 
+    // What failed and where, without the error's own text.
+    private static String place(Throwable error) {
+        Throwable cause = error instanceof InvocationTargetException && error.getCause() != null ? error.getCause() : error;
+        StringBuilder text = new StringBuilder("failed: ").append(cause.getClass().getSimpleName());
+        StackTraceElement[] steps = cause.getStackTrace();
+        for (int i = 0; i < Math.min(3, steps.length); i++) {
+            text.append(i == 0 ? " at " : " < ").append(steps[i].getClassName()).append('.').append(steps[i].getMethodName())
+                    .append(':').append(steps[i].getLineNumber());
+        }
+        return text.toString();
+    }
+
     /** Looks for the classes and their functions; opens nothing in the car. */
     void find() {
-        hud = device(HUD_CLASS, HUD_PERMISSIONS);
-        cluster = device(CLUSTER_CLASS, CLUSTER_PERMISSIONS);
+        hud = device(HUD_CLASS, HUD_PERMISSIONS, !HudCluster.preferences(context).getBoolean(KEY_HUD_ASKS, false));
+        cluster = device(CLUSTER_CLASS, CLUSTER_PERMISSIONS, false);
         if (!(from(hud) || from(cluster))) carClasses = null;
         if (hud != null) {
             hudReady = hud.has("setNaviState", INT) & hud.has("setEasyNavGuideInfo", INT, LONG, INT);
             hud.has("setOverseasMapSupplier", INT);
             hud.has("setNextRoadDistanceUnitDataLen", TEXT);
+            hud.has("setNextRoadDistanceUnitDataLenV2", TEXT, TEXT);
             hud.has("setNameNextRoad", TEXT);
         }
         if (cluster != null) {
@@ -189,10 +246,16 @@ final class BydScreens {
         return device != null && carClasses != null && device.type.getClassLoader() == carClasses;
     }
 
-    /** Whether the car's class opened; false without one. */
-    boolean open(boolean ofHud) {
+    /** Opens the head-up display's or the cluster's class, and says whether it takes calls now; false without one. */
+    boolean takesCalls(boolean ofHud) {
         Device device = ofHud ? hud : cluster;
-        return device != null && device.instance != null;
+        return device != null && device.takesCalls();
+    }
+
+    /** Whether the class opened and still connects to the car. */
+    boolean connecting(boolean ofHud) {
+        Device device = ofHud ? hud : cluster;
+        return device != null && device.opened() && !device.connected;
     }
 
     boolean hud() {
@@ -207,9 +270,9 @@ final class BydScreens {
         return pictureReady;
     }
 
-    private Device device(String name, String[] permissions) {
+    private Device device(String name, String[] permissions, boolean plain) {
         Class<?> type = load(name);
-        return type == null ? null : new Device(type, permissions);
+        return type == null ? null : new Device(type, permissions, plain);
     }
 
     private Class<?> load(String name) {
@@ -255,10 +318,11 @@ final class BydScreens {
         SystemClock.sleep(220);
     }
 
-    void hud(int icon, int meters, String distance, String road) {
+    void hud(int icon, int meters, String[] distance, String road) {
         hud.call("setNaviState", 2);
         hud.call("setOverseasMapSupplier", 10);
-        hud.call("setNextRoadDistanceUnitDataLen", distance);
+        Object shown = hud.call("setNextRoadDistanceUnitDataLen", String.join(" ", distance));
+        if (shown == null || shown == FAILED) hud.call("setNextRoadDistanceUnitDataLenV2", distance[0], distance[1]);
         hud.call("setNameNextRoad", road);
         Object answer = hud.call("setEasyNavGuideInfo", icon, (long) Math.max(0, meters), 1);
         if (answer instanceof Number && ((Number) answer).intValue() < 0) hud.call("setEasyNavGuideInfo", icon, 0L, 0);
@@ -273,7 +337,7 @@ final class BydScreens {
     // The cluster: ask for its navigation place, choose what it shows, say that navigation runs, then which view is up.
 
     void startCard() {
-        asked = cluster.opened() ? CARD : 0;
+        asked = cluster.takesCalls() ? CARD : 0;
         cardFilled = false;
         if (asked == 0) return;
         boolean had = cluster.number("getFocusMapType") == CARD;
@@ -286,7 +350,7 @@ final class BydScreens {
 
     void card(int icon, String road, String[] distance, String[] trip, String timeLeft, String arrival) {
         if (asked != CARD) {
-            // Its class did not open when the card was started.
+            // Its class took no calls when the card was started.
             startCard();
             if (asked != CARD) return;
         }
@@ -303,7 +367,7 @@ final class BydScreens {
     }
 
     void startPicture(boolean small) {
-        asked = cluster.opened() ? PICTURE : 0;
+        asked = cluster.takesCalls() ? PICTURE : 0;
         if (asked == 0) return;
         cluster.call("requestMapFocus", PICTURE);
         cluster.call("setInsNaviDisplayMode", small ? MODE_SMALL : MODE_FULL);
@@ -380,11 +444,29 @@ final class BydScreens {
         return device == null ? "none" : device.results.toString();
     }
 
+    // Every setter of the display's class with its values' types: a car's own list can differ.
+    private static JSONArray functions(Class<?> type) {
+        Set<String> names = new TreeSet<>();
+        try {
+            for (Method method : type.getMethods()) {
+                if (!method.getName().startsWith("set")) continue;
+                List<String> values = new ArrayList<>();
+                for (Class<?> value : method.getParameterTypes()) values.add(value.getSimpleName());
+                names.add(method.getName() + "(" + String.join(",", values) + ")");
+            }
+        } catch (LinkageError error) {
+            names.add("not read");
+        }
+        JSONArray listed = new JSONArray();
+        for (String name : names) if (listed.length() < FUNCTIONS) listed.put(name);
+        return listed;
+    }
+
     JSONObject report() throws JSONException {
         JSONArray names = new JSONArray();
         for (String file : files) names.put(file);
         return new JSONObject()
-                .put("hud", hud == null ? "no class" : hud.report())
+                .put("hud", hud == null ? "no class" : hud.report().put("functions", functions(hud.type)))
                 .put("cluster", cluster == null ? "no class" : cluster.report())
                 .put("framework_files", names)
                 .put("place", lastMode == UNKNOWN ? JSONObject.NULL : lastMode)

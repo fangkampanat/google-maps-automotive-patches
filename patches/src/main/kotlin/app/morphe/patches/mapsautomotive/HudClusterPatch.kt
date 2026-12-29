@@ -30,16 +30,17 @@ import java.util.logging.Logger
 //
 // - The turn: the guidance hands itself over at the end of every constructor (as for Traffic delay; both patches work alone
 //   and in either order). Maps' names for TurnReader (26.11.300005.E): the state's step, distances and times from the labels
-//   of its toString; the step's kind and side from its toString; its roundabout exit and sharpness from the code that turns
-//   a step into Android Automotive's maneuver ("generateManeuver()"), which reads only these two numbers of a step: the exit
-//   with a check for a negative one, the sharpness into its switches; the road from the step's one method for a cue and the
-//   method that the cue's toString prints as "name".
+//   of its toString; the step's kind, its side and the side of the traffic from its toString; its roundabout exit and
+//   sharpness from the code that turns a step into Android Automotive's maneuver ("generateManeuver()"), which reads only
+//   these two numbers of a step: the exit with a check for a negative one, the sharpness into its switches; the road from the
+//   step's one method for a cue and the method that the cue's toString prints as "name".
 // - Guidance on or off: the speed limit source's flag (hookGuidanceFlag).
 // - The cluster map is EmbeddedClusterActivity, which Maps declares for Android Automotive's cluster. ClusterMap runs it in
 //   Maps' process without the system knowing it, so androidx's lifecycle class gets the steps the system would send, and
 //   androidx's count of the process' started and resumed activities (which only hears it stop) leaves it out: Maps would
 //   count as closed while it is open.
-// - Manifest: the permissions of BYD's instrument class, and "Display over other apps" for the map's window.
+// - Manifest: the permissions of BYD's instrument and head-up display classes, and "Display over other apps" for the map's
+//   window.
 // Required: the cluster activity as inspected (in Maps' own process), one class or method for each of the above, and names
 // that are the only ones in their class (the extension looks them up by name); else the patch fails.
 
@@ -55,6 +56,9 @@ private val screenPermissions = listOf(
     "android.permission.BYDAUTO_INSTRUMENT_COMMON",
     "android.permission.BYDAUTO_INSTRUMENT_GET",
     "android.permission.BYDAUTO_INSTRUMENT_SET",
+    "android.permission.BYDAUTO_WHUD_COMMON",
+    "android.permission.BYDAUTO_WHUD_GET",
+    "android.permission.BYDAUTO_WHUD_SET",
     "android.permission.SYSTEM_ALERT_WINDOW",
 )
 private val hudLogger = Logger.getLogger("app.morphe.patches.mapsautomotive.HudClusterPatch")
@@ -80,12 +84,13 @@ private val hudClusterManifestPatch = resourcePatch {
 val hudClusterPatch = bytecodePatch(
     name = "HUD and instrument cluster",
     description = "For BYD cars with a head-up display or an instrument cluster that takes navigation from apps (known from a " +
-        "Sealion 7, not tested on one yet). During guidance: the next turn on the HUD, and BYD's turn card or Google's map on the " +
-        "cluster. Off by default: choose in the HUD and instrument cluster row in Settings, which other cars do not show.",
+        "Sealion 7, where the turn card and both maps on the cluster work; the HUD is not confirmed yet). During guidance: " +
+        "the next turn on the HUD, and BYD's turn card or Google's map on the cluster. Off by default: choose in the HUD and " +
+        "instrument cluster row in Settings, which other cars do not show.",
     default = true,
 ) {
     compatibleWith(compatibility)
-    dependsOn(automotiveMicroGPatch, hudClusterManifestPatch)
+    dependsOn(automotiveMicroGPatch, hudClusterManifestPatch, mapsUnitsPatch)
 
     execute {
         requireExtensionMethod(HUD_CLUSTER, "onApplicationCreate", listOf("Landroid/app/Application;"), "V")
@@ -199,6 +204,7 @@ private fun BytecodePatchContext.stepNames(step: ClassDef): String {
         step.only(code[exits.single()].field()!!),
         step.only(cues.singleOrNull() ?: fail("expected one method for a cue in ${step.type}, found $cues")),
         cue.only(printed),
+        step.only(step.fieldAt("drivingSide", Opcode.IGET_OBJECT)),
     ).joinToString(" ")
 }
 

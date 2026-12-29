@@ -9,7 +9,8 @@ import app.morphe.extension.shared.Utils;
 
 /**
  * Whether Maps shows distances in miles or kilometres, for the texts of Maps Car (patch "BYD battery": its dialog and the
- * speed on the map). Maps has no setting for it on these cars: each route and place comes from Google with its unit, by
+ * speed on the map; patch "HUD and instrument cluster": the distances it gives the car). Maps has no setting for it on these
+ * cars: each route and place comes from Google with its unit, by
  * country. One method of Maps picks the unit of every distance text, and tells here what it picked from.
  * <p>
  * Only a unit that came with a distance counts. One without takes the unit of Maps' language (miles for English
