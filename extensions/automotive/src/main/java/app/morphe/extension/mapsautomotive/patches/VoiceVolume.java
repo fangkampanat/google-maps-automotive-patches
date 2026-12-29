@@ -92,7 +92,7 @@ public final class VoiceVolume {
     public static String getSettingsSummary(Context context) {
         boolean thai = UiDensityPatch.isThai(context);
         if (!SafeMode.on(context, SafeMode.BYD_NAVIGATION_VOLUME)) {
-            return (thai ? "100% ชั่วคราว (เปิดคืนใน " : "100% for now (back on in ") + ReportPatch.reportPlace(context, thai) + ")";
+            return (thai ? "100% ชั่วคราว (เปิดคืนใน " : "100% for now (back on in ") + ReportPatch.reportPlace(context, UiDensityPatch.language(context)) + ")";
         }
         return label(percent(context), thai);
     }
@@ -150,8 +150,8 @@ public final class VoiceVolume {
             help.setText(on ? (thai ? "ลดเสียงบอกทางและเสียงเตือนของ Maps ให้เบากว่าระดับเสียงที่ตั้งในรถ เสียงเพลงไม่เปลี่ยน ทุกครั้งที่กดจะมีเสียงตัวอย่าง"
                     : "Makes Maps' spoken directions and alerts quieter than the volume set in the car. Music stays as it is."
                     + " Each tap plays a sample.")
-                    : (thai ? "ตอนนี้ปิดอยู่ จะใช้ค่านี้เมื่อเปิดอีกครั้งใน " + ReportPatch.reportPlace(host, true)
-                    : "Off now. This level is used once it is switched on again in " + ReportPatch.reportPlace(host, false) + "."));
+                    : (thai ? "ตอนนี้ปิดอยู่ จะใช้ค่านี้เมื่อเปิดอีกครั้งใน " + ReportPatch.reportPlace(host, UiDensityPatch.language(host))
+                    : "Off now. This level is used once it is switched on again in " + ReportPatch.reportPlace(host, UiDensityPatch.language(host)) + "."));
 
             LinearLayout content = new LinearLayout(themed);
             content.setOrientation(LinearLayout.VERTICAL);

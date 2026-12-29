@@ -317,7 +317,7 @@ final class MapChip {
             int kmh = Double.isNaN(speed) || gearRead == BydGear.PARK ? -1 : (int) Math.round(speed);
             boolean miles = MapsUnits.miles();
             view.set(kmh >= 0 && miles ? (int) Math.round(speed / MapsUnits.KM_PER_MILE) : kmh, percent, fuel, night(activity),
-                    MapsUnits.shown(UiDensityPatch.isThai(activity)));
+                    MapsUnits.shown(UiDensityPatch.language(activity)));
             place(activity, view);
             if (view.getVisibility() != View.VISIBLE) {
                 view.setVisibility(View.VISIBLE);
@@ -703,10 +703,14 @@ final class MapChip {
 
         // "Speed 62 km/h, battery 78%", then ", fuel 45%" on a hybrid; without a speed from "Battery" on.
         private static String description(int speed, int battery, int fuel, MapsUnits.Shown units) {
-            boolean thai = units.thai;
-            String text = speed >= 0 ? (thai ? "ความเร็ว " : "Speed ") + speed + " " + units.speed : "";
-            if (battery >= 0) text += (text.isEmpty() ? thai ? "แบต " : "Battery " : thai ? " แบต " : ", battery ") + battery + "%";
-            if (fuel >= 0) text += (text.isEmpty() ? thai ? "น้ำมัน " : "Fuel " : thai ? " น้ำมัน " : ", fuel ") + fuel + "%";
+            AppLanguage.Language language = units.language;
+            String text = speed >= 0 ? language.choose("Speed ", "ความเร็ว ", "Velocidad ") + speed + " " + units.speed : "";
+            if (battery >= 0) text += (text.isEmpty()
+                    ? language.choose("Battery ", "แบต ", "Batería ")
+                    : language.choose(", battery ", " แบต ", ", batería ")) + battery + "%";
+            if (fuel >= 0) text += (text.isEmpty()
+                    ? language.choose("Fuel ", "น้ำมัน ", "Combustible ")
+                    : language.choose(", fuel ", " น้ำมัน ", ", combustible ")) + fuel + "%";
             return text;
         }
 

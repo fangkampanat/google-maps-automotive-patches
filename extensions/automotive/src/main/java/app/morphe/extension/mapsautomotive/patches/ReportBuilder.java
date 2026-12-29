@@ -153,7 +153,7 @@ final class ReportBuilder {
      * The body to queue: the draft with the redacted comment, the consent (now) and the redaction
      * counts. Null when it cannot fit without the comment or every crash.
      */
-    static byte[] finish(Draft draft, String comment, boolean thai) throws JSONException {
+    static byte[] finish(Draft draft, String comment, AppLanguage.Language language) throws JSONException {
         JSONObject report = draft.report;
         String text = comment == null ? "" : comment.trim();
         if (text.codePointCount(0, text.length()) > MAX_COMMENT_CHARS) {
@@ -162,7 +162,7 @@ final class ReportBuilder {
         report.put("comment", text.isEmpty() ? JSONObject.NULL : draft.redactor.redact(text));
         report.put("consent", new JSONObject()
                 .put("text_version", CONSENT_TEXT_VERSION)
-                .put("language", thai ? "th" : "en")
+                .put("language", language.code())
                 .put("accepted_at", formatUtc(System.currentTimeMillis())));
         JSONObject counts = new JSONObject();
         for (Map.Entry<String, Integer> count : draft.redactor.counts().entrySet()) {

@@ -599,7 +599,7 @@ public final class MusicCard {
     }
 
     private static String offForNow(Context context, boolean thai) {
-        return (thai ? "ปิดชั่วคราว (เปิดคืนใน " : "Off for now (back on in ") + ReportPatch.reportPlace(context, thai) + ")";
+        return (thai ? "ปิดชั่วคราว (เปิดคืนใน " : "Off for now (back on in ") + ReportPatch.reportPlace(context, UiDensityPatch.language(context)) + ")";
     }
 
     /** Injection point: the row's click action. */
