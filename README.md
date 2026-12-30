@@ -56,7 +56,7 @@ Most features have a row in Maps' Settings. All patches except Search card start
 
 Tested on a BYD Dolphin (DiLink 3.0, Android 10) with Morphe MicroG 8.0.1.
 
-- Other BYD models, DiLink 5 and Android 11 or newer are untested.
+- Other BYD models, DiLink 5 and Android 11 or newer are untested, except the HUD and instrument cluster on the Sealion 7.
 - BYD battery starts on for every BYD on DiLink 3 that has BYD's energy tables. If the car's own data is too far from its table, or the car refuses the battery readings, it starts off and the dialog says why. On DiLink 5 it starts off.
 - Plug-in hybrids are untested.
 
@@ -109,7 +109,7 @@ Reports leave out your location, e-mail, VIN and push tokens, and are deleted af
 ## Patches list
 
 <!-- PATCHES_START -->
-[v0.3.2-dev.10](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.2-dev.10) · 28 patches
+[v0.3.2](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.2) · 28 patches
 
 Eligible versions: 26.11.300005.E.
 

@@ -76,7 +76,7 @@ public final class MusicCard {
     private static final float FULL_WIDTH = .9f, FULL_HEIGHT = .6f;
     /** The card's largest share of the map's width: a long name is cut short. */
     private static final float MAX_WIDTH = .45f;
-    /** A button is about 15 mm wide on the Dolphin, to be hit while driving; 11 mm was too small (0.3.2-dev.2). */
+    /** A button is about 15 mm wide on the Dolphin, to be hit while driving; 11 mm was too small. */
     private static final int PICTURE_DP = 80, BUTTON_DP = 76, DISC_DP = 70, ICON_DP = 44, PAD_DP = 8, CORNER_DP = 20;
     /** The text's width beside three buttons and beside fewer, its least, and the space after it that takes no touch. */
     private static final int TEXT_DP = 212, WIDE_TEXT_DP = 256, MIN_TEXT_DP = 120, GAP_DP = 8;
