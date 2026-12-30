@@ -84,7 +84,7 @@ private val hudClusterManifestPatch = resourcePatch {
 val hudClusterPatch = bytecodePatch(
     name = "HUD and instrument cluster",
     description = "For BYD cars with a head-up display or an instrument cluster that takes navigation from apps (known from a " +
-        "Sealion 7, where the turn card and both maps on the cluster work; the HUD is not confirmed yet). During guidance: " +
+        "Sealion 7, where the HUD, the turn card and both maps on the cluster work). During guidance: " +
         "the next turn on the HUD, and BYD's turn card or Google's map on the cluster. Off by default: choose in the HUD and " +
         "instrument cluster row in Settings, which other cars do not show.",
     default = true,
