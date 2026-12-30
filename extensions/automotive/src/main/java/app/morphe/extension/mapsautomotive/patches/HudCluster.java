@@ -18,14 +18,18 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.TreeSet;
 
 import app.morphe.extension.mapsautomotive.patches.TurnReader.Turn;
 
@@ -45,7 +49,8 @@ import app.morphe.extension.mapsautomotive.patches.TurnReader.Turn;
  * The cluster map is not possible: the turn card for the rest of the trip. Maps crashed while the map was up: the turn card
  * is chosen from then on ({@link #onCrash}, {@link #onCrashesChecked}).
  * <p>
- * Road names go to the car only. The log and the report have kinds of turns, numbers of arrows and the car's answers.
+ * Road names and Maps' words go to the car only. The log and the report have kinds of turns, numbers of arrows and the car's
+ * answers.
  */
 @SuppressWarnings("unused")
 public final class HudCluster {
@@ -66,7 +71,7 @@ public final class HudCluster {
     private static final long CAR_START_MS = 15_000;
     /** The readers of the car's shared adapter wait no longer than this for the head-up display. */
     private static final long FIRST_MS = 30_000;
-    private static final int CARD_LETTERS = 13, MAP_REOPENS = 3;
+    private static final int CARD_LETTERS = 13, MAP_REOPENS = 3, PICTURES = 16;
 
     /** Null in other processes and on other cars. */
     private static volatile Application app;
@@ -99,6 +104,8 @@ public final class HudCluster {
     private static volatile int readings, withoutDistance, offRouteWithDistance, closings;
     /** The longest time between two arrows on the head-up display, ms; not where none was to be shown. */
     private static volatile long hudGap;
+    /** The last arrows sent to the car, each once: the number and the kind of turn. */
+    private static final Set<String> pictures = new LinkedHashSet<>();
     private static volatile String problem;
 
     private HudCluster() {
@@ -106,8 +113,8 @@ public final class HudCluster {
 
     /**
      * Replaced by the patch: Maps' names, separated by spaces: the guidance's current state, then in the state the step ahead,
-     * the meters to it, the meters to the next destination, the method for the seconds to it, and whether the car is on the
-     * route and ever was.
+     * the meters to it, the meters to the next destination, the method for the seconds to it, whether the car is on the
+     * route and ever was, and the meters to the end of the route.
      */
     public static String guidanceNames() {
         return "";
@@ -115,7 +122,8 @@ public final class HudCluster {
 
     /**
      * Replaced by the patch: Maps' names in a step: its kind, its side, how sharp it is, the roundabout's exit, the method
-     * for the cue of the road it leads to, that cue's method for the name, and in the step again the side of the traffic.
+     * for the cue of the road it leads to, that cue's method for the name, and in the step again the side of the traffic and
+     * Maps' words for it.
      */
     public static String stepNames() {
         return "";
@@ -411,7 +419,7 @@ public final class HudCluster {
             hudSent = null;
             return;
         }
-        int icon = turn.hudIcon();
+        int icon = turn.icon();
         String[] distance = TurnReader.distance(turn.meters, MapsUnits.miles());
         String sent = icon + "|" + String.join(" ", distance) + "|" + turn.road;
         if (sent.equals(hudSent) && now - hudSentAt < HUD_RESEND_MS) return;
@@ -419,6 +427,7 @@ public final class HudCluster {
         hudSentAt = now;
         hudSent = sent;
         car.hud(icon, turn.meters, distance, turn.road);
+        remember(turn);
     }
 
     /** What the cluster should show now: the choice, or the turn card where the map is not possible. */
@@ -518,7 +527,7 @@ public final class HudCluster {
     private static void card(BydScreens car, Turn turn, long now) {
         if (!turn.shows()) return;
         boolean miles = MapsUnits.miles();
-        int icon = turn.cardIcon();
+        int icon = turn.icon();
         String[] distance = TurnReader.distance(turn.meters, miles);
         String[] trip = turn.tripMeters < 0 ? new String[]{"", ""} : TurnReader.distance(turn.tripMeters, miles);
         String left = "", arrival = "";
@@ -537,6 +546,19 @@ public final class HudCluster {
         cardSent = sent;
         cardSentAt = now;
         car.card(icon, road, distance, trip, left, arrival);
+        remember(turn);
+    }
+
+    // For the report: a driver who saw a wrong arrow sends it later, often after the trip. Each kind once, so that many plain
+    // turns do not push out a rare one; the report has them sorted and without times, as their order would tell the route.
+    private static void remember(Turn turn) {
+        String picture = turn.icon() + " " + turn.type + " " + turn.side + " " + turn.sharpness + " " + turn.exit
+                + (turn.leftTraffic ? " traffic left" : " traffic right");
+        synchronized (pictures) {
+            pictures.remove(picture);
+            if (pictures.size() == PICTURES) pictures.remove(pictures.iterator().next());
+            pictures.add(picture);
+        }
     }
 
     // Written before the car shows something, so the next start can take it off when Maps ends in between.
@@ -840,6 +862,10 @@ public final class HudCluster {
         Turn current = turn, last = said;
         BydScreens car = screens;
         long sinceArrow = hudRunning && hudSent != null ? SystemClock.elapsedRealtime() - hudSentAt : 0;
+        JSONArray arrows = new JSONArray();
+        synchronized (pictures) {
+            for (String picture : new TreeSet<>(pictures)) arrows.put(picture);
+        }
         return new JSONObject()
                 .put("on", SafeMode.on(context, SafeMode.HUD_CLUSTER))
                 .put("hud", hudChosen(context))
@@ -859,6 +885,7 @@ public final class HudCluster {
                 .put("maps_says", last == null ? JSONObject.NULL : new JSONObject()
                         .put("type", last.type)
                         .put("distance_known", last.meters >= 0)
+                        .put("trip_distance_known", last.tripMeters > 0)
                         .put("on_route", last.onRoute)
                         .put("been_on_route", last.beenOnRoute))
                 .put("turn", current == null ? JSONObject.NULL : new JSONObject()
@@ -867,10 +894,11 @@ public final class HudCluster {
                         .put("sharpness", current.sharpness)
                         .put("exit", current.exit)
                         .put("left_traffic", current.leftTraffic)
-                        .put("icon", current.cardIcon())
-                        .put("hud_icon", current.hudIcon())
+                        .put("icon", current.icon())
                         .put("road_known", !current.road.isEmpty())
+                        .put("trip_distance_known", current.tripMeters > 0)
                         .put("age_s", (SystemClock.elapsedRealtime() - turnAt) / 1000))
+                .put("pictures", arrows)
                 .put("car", car != null ? car.report() : stored(context))
                 .put("map", ClusterMap.report(context));
     }

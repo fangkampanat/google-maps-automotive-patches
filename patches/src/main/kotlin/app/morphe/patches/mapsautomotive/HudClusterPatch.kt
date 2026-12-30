@@ -30,8 +30,8 @@ import java.util.logging.Logger
 //
 // - The turn: the guidance hands itself over at the end of every constructor (as for Traffic delay; both patches work alone
 //   and in either order). Maps' names for TurnReader (26.11.300005.E): the state's step, distances, times and whether the
-//   car is on the route from the labels of its toString; the step's kind, its side and the side of the traffic from its
-//   toString; its roundabout exit and sharpness from the code that turns a step into Android Automotive's maneuver
+//   car is on the route from the labels of its toString; the step's kind, its side, its text and the side of the traffic from
+//   its toString; its roundabout exit and sharpness from the code that turns a step into Android Automotive's maneuver
 //   ("generateManeuver()"), which reads only these two numbers of a step: the exit with a check for a negative one, the
 //   sharpness into its switches; the road from the step's one method for a cue and the method that the cue's toString prints
 //   as "name".
@@ -156,6 +156,7 @@ private fun BytecodePatchContext.handOverTurns() {
             state.only(seconds.singleOrNull() ?: fail("expected one method for the seconds in ${state.type}, found $seconds")),
             state.only(state.fieldAt("isOnRoute", Opcode.IGET_BOOLEAN)),
             state.only(state.fieldAt("hasEverBeenOnRoute", Opcode.IGET_BOOLEAN)),
+            state.only(state.fieldAt("metersRemaining", Opcode.IGET)),
         ).joinToString(" "),
     )
     setHudResult("stepNames", stepNames(classDefByOrNull(step.type) ?: fail("no step class ${step.type}")))
@@ -206,6 +207,8 @@ private fun BytecodePatchContext.stepNames(step: ClassDef): String {
     if (numbers.size != 2 || exits.size != 1 || sharpness.size != 1 || exits == sharpness) {
         fail("expected the exit and the sharpness in $site, found ${numbers.map { code[it].field()!!.name }}, exit $exits, sharpness $sharpness")
     }
+    val text = step.fieldAt("text", Opcode.IGET_OBJECT)
+    if (text.type != "Landroid/text/Spanned;") fail("the text of ${step.type} is a ${text.type}")
     return listOf(
         step.only(step.fieldAt("maneuverType", Opcode.IGET_OBJECT)),
         step.only(step.fieldAt("turnSide", Opcode.IGET_OBJECT)),
@@ -214,6 +217,7 @@ private fun BytecodePatchContext.stepNames(step: ClassDef): String {
         step.only(cues.singleOrNull() ?: fail("expected one method for a cue in ${step.type}, found $cues")),
         cue.only(printed),
         step.only(step.fieldAt("drivingSide", Opcode.IGET_OBJECT)),
+        step.only(text),
     ).joinToString(" ")
 }
 
