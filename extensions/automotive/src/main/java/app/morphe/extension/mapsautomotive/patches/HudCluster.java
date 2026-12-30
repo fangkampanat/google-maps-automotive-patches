@@ -1,15 +1,13 @@
 package app.morphe.extension.mapsautomotive.patches;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.Application;
-import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
-import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.SystemClock;
@@ -41,9 +39,8 @@ import app.morphe.extension.mapsautomotive.patches.TurnReader.Turn;
  * should show with what it shows, sends what changed, and takes everything off again when guidance ends, when Maps' data
  * stops, and at the next start when Maps ended without doing so.
  * <p>
- * BYD's recent apps close an app with a force stop. Nothing of Maps runs after that, so the last turn would stay on the car
- * until Maps' next start. Everything is therefore taken off as soon as the recent apps open ({@link #watchRecents}) and comes
- * back with Maps' screen, or a little later when the driver went to another app.
+ * Closed from the recent apps, Maps ends its guidance itself and tells so ({@link #tasksLeft}, {@link #closed}). When the car
+ * stops Maps by force instead, nothing of it runs any more: the last turn stays until Maps' next start.
  * <p>
  * The cluster map is not possible: the turn card for the rest of the trip. Maps crashed while the map was up: the turn card
  * is chosen from then on ({@link #onCrash}, {@link #onCrashesChecked}).
@@ -61,16 +58,14 @@ public final class HudCluster {
     private static final int LOOK_VERSION = 2;
     /** What a car has, and what was on when Maps ended. */
     private static final int HUD_BIT = 1, CARD_BIT = 2, MAP_BIT = 4;
-    private static final long TICK_MS = 500, FRESH_MS = 15_000, GIVE_UP_MS = 120_000, STALE_TICK_MS = 5_000, RESEND_MS = 10_000, HUD_RESEND_MS = 2_000,
+    private static final long TICK_MS = 500, FRESH_MS = 15_000, GIVE_UP_MS = 120_000, STALE_TICK_MS = 5_000, RESEND_MS = 10_000,
             KEEP_MS = 1_000, MAP_DELAY_MS = 2_000, REOPEN_MS = 1_000, LOOK_DELAY_MS = 4_000, CRASH_CHECK_MS = 30_000;
+    /** An arrow that is not sent again can go from the head-up display (seen on a Sealion 7): with the tick, never over 2 s apart. */
+    private static final long HUD_RESEND_MS = 1_500;
     /** No call to the car so soon after Maps' start: the car itself may be starting, and a call that is too early can cost the whole run. */
     private static final long CAR_START_MS = 15_000;
     /** The readers of the car's shared adapter wait no longer than this for the head-up display. */
     private static final long FIRST_MS = 30_000;
-    /** Nothing shows on the car for this long after the recent apps opened, unless a screen of Maps comes back before. */
-    private static final long RECENTS_MS = 10_000;
-    /** BYD says once more that they are open when the driver picks an app there: not after Maps itself came back. */
-    private static final long PICKED_MS = 500;
     private static final int CARD_LETTERS = 13, MAP_REOPENS = 3;
 
     /** Null in other processes and on other cars. */
@@ -80,27 +75,30 @@ public final class HudCluster {
     /** Null until this run of Maps looked at the car. */
     private static volatile BydScreens screens;
     private static volatile boolean allowed, wanted, looking, guiding, ticking, crashesChecked, mapOpened;
-    private static volatile Turn turn;
+    /** This car has something to show turns on, as this run or an earlier one found. */
+    private static volatile boolean equipped;
+    /** What the car shows, and what Maps said last: the same but for a state without a distance ({@link #onGuidance}). */
+    private static volatile Turn turn, said;
     private static volatile long turnAt, startedAt, firstAskedAt;
     /** The head-up display's class opened, or will not in this run's start. */
     private static volatile boolean settled;
     private static volatile long readersWaited;
-    /** elapsedRealtime when the recent apps opened; 0 once a screen of Maps is back. */
-    private static volatile long recentsAt;
-    /** elapsedRealtime when a screen of Maps last came to the front. */
-    private static volatile long frontAt;
-    private static volatile boolean watching;
     // The worker's own.
     private static final Runnable tick = HudCluster::tick;
-    private static long activeSince, hudSentAt, cardSentAt, keptAt;
+    private static long activeSince, cardSentAt, keptAt;
     private static volatile boolean hudRunning;
     private static volatile String showing = OFF, mapProblem;
-    private static String hudSent, cardSent, cardRoad = "";
+    private static String cardSent, cardRoad = "";
+    /** The arrow on the head-up display, null without one, and when it was sent last. The report reads them too. */
+    private static volatile String hudSent;
+    private static volatile long hudSentAt;
     private static int cardStep, mapLost;
     /** On in the car as far as this run knows; of these, what a class that did not open keeps for the next start. */
     private static int leftOn, notOpened;
     // For the report.
-    private static volatile int readings, recentsOpened;
+    private static volatile int readings, withoutDistance, offRouteWithDistance, closings;
+    /** The longest time between two arrows on the head-up display, ms; not where none was to be shown. */
+    private static volatile long hudGap;
     private static volatile String problem;
 
     private HudCluster() {
@@ -108,7 +106,8 @@ public final class HudCluster {
 
     /**
      * Replaced by the patch: Maps' names, separated by spaces: the guidance's current state, then in the state the step ahead,
-     * the meters to it, the meters to the next destination and the method for the seconds to it.
+     * the meters to it, the meters to the next destination, the method for the seconds to it, and whether the car is on the
+     * route and ever was.
      */
     public static String guidanceNames() {
         return "";
@@ -138,8 +137,8 @@ public final class HudCluster {
             allowed = SafeMode.on(application, SafeMode.HUD_CLUSTER);
             if (!allowed) ReportLog.i(TAG, "switched off in the report screen");
             wanted = allowed && chosen(application);
-            if (wanted) watchRecents();
             SharedPreferences preferences = preferences(application);
+            equipped = preferences.getInt(KEY_CAR, 0) != 0;
             // The run that had the map up ended before this moment: a crash after it is not the map's.
             if (preferences.getLong(KEY_MAP_SINCE, 0) > 0 && !preferences.contains(KEY_MAP_UNTIL)) {
                 preferences.edit().putLong(KEY_MAP_UNTIL, System.currentTimeMillis()).commit();
@@ -212,6 +211,7 @@ public final class HudCluster {
                 BydScreens found = new BydScreens(app);
                 found.find();
                 int has = (found.hud() ? HUD_BIT : 0) | (found.card() ? CARD_BIT : 0) | (found.picture() ? MAP_BIT : 0);
+                equipped = has != 0;
                 SharedPreferences preferences = preferences(app);
                 leftOn = preferences.getInt(KEY_LEFT, 0) & has;
                 preferences.edit().putInt(KEY_CAR, has).putString(KEY_CAR_TEXT, found.report().toString()).putString(KEY_CAR_OF, thisCar())
@@ -228,16 +228,27 @@ public final class HudCluster {
 
     /** Injection point: the end of every constructor of Maps' guidance, with its new state. */
     public static void onGuidance(Object guidance) {
-        if (!wanted) return;
+        // Also before something is chosen, on a car that has it: in a parked car Maps gives a distance only at the trip's
+        // start, and that arrow is the one to show when the driver chooses the display later.
+        if (!wanted && !(allowed && equipped)) return;
         try {
             Turn read = TurnReader.read(guidance, guidanceNames(), stepNames());
             if (read == null) return;
-            long now = SystemClock.elapsedRealtime();
-            boolean late = now - turnAt > FRESH_MS;
+            long now = SystemClock.elapsedRealtime(), before = turnAt;
+            said = read;
+            readings++;
+            if (!read.shows()) {
+                // Maps has no distance while the car is not on the route yet, as in the parking space where the trip starts:
+                // the last arrow stays, and is sent again. Not one of a route that the driver left, nor of an earlier trip.
+                withoutDistance++;
+                Turn last = turn;
+                if (last != null && last.shows() && !read.offRoute() && (guiding || now - before <= STALE_TICK_MS)) read = last;
+            } else if (read.offRoute()) {
+                offRouteWithDistance++;
+            }
             turn = read;
             turnAt = now;
-            readings++;
-            if (!ticking || late) wake();
+            if (!ticking || now - before > FRESH_MS) wake();
         } catch (Throwable error) {
             problem("guidance not read: " + BydEnergyReader.describe(error));
         }
@@ -252,76 +263,40 @@ public final class HudCluster {
         wake();
     }
 
-    // Android tells every app that the recent apps open, about a second before a driver can close one there. Main thread.
-    @SuppressWarnings("deprecation")
-    private static synchronized void watchRecents() {
-        if (watching || app == null) return;
-        watching = true;
+    /**
+     * Injection point: the app's tasks after one was removed, as from the recent apps. Maps ends its guidance only when none is
+     * left. The report screen's card or the one in the floating window would keep it going with no Maps in sight, and with it
+     * the turns in front of the driver: while something is chosen here, these two do not count. Main thread.
+     */
+    public static List<ActivityManager.AppTask> tasksLeft(List<ActivityManager.AppTask> tasks) {
+        if (!wanted) return tasks;
         try {
-            BroadcastReceiver receiver = new BroadcastReceiver() {
-                @Override
-                public void onReceive(Context context, Intent intent) {
-                    try {
-                        if ("recentapps".equals(intent.getStringExtra("reason"))) recents();
-                    } catch (Throwable error) {
-                        problem("recent apps not noticed: " + BydEnergyReader.describe(error));
-                    }
+            List<ActivityManager.AppTask> left = new ArrayList<>();
+            int ours = 0;
+            for (ActivityManager.AppTask task : tasks) {
+                try {
+                    if (FloatingMaps.isOurTask(task.getTaskInfo())) ours++;
+                    else left.add(task);
+                } catch (IllegalArgumentException gone) {
+                    // Removed in the meantime, as when everything is closed at once.
                 }
-            };
-            IntentFilter filter = new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
-            if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
-            else app.registerReceiver(receiver, filter);
-            app.registerActivityLifecycleCallbacks(new Screens());
+            }
+            ReportLog.i(TAG, "a task was removed; left: " + left.size() + " of Maps, " + ours + " of ours");
+            return left;
         } catch (Throwable error) {
-            problem("recent apps not watched: " + BydEnergyReader.describe(error));
+            problem("tasks not read: " + BydEnergyReader.describe(error));
+            return tasks;
         }
     }
 
-    private static void recents() {
-        long now = SystemClock.elapsedRealtime();
-        if (!wanted || frontAt != 0 && now - frontAt < PICKED_MS) return;
-        recentsOpened++;
-        recentsAt = now;
-        if (hudRunning || !showing.equals(OFF)) ReportLog.i(TAG, "recent apps opened: off until Maps is back");
-        wake();
-    }
-
-    /** A screen of Maps is back in front: what the recent apps took off shows again. */
-    private static final class Screens implements Application.ActivityLifecycleCallbacks {
-        @Override
-        public void onActivityResumed(Activity activity) {
-            // The map on the cluster and the one in the small window are screens too, but not ones the driver came back to:
-            // the small window opens by itself over the recent apps.
-            if (ClusterMap.hosts(activity) || activity != null && FloatingMaps.CARD_ACTIVITY.equals(activity.getClass().getName())) return;
-            frontAt = SystemClock.elapsedRealtime();
-            if (recentsAt == 0) return;
-            recentsAt = 0;
-            wake();
-        }
-
-        @Override
-        public void onActivityCreated(Activity activity, Bundle state) {
-        }
-
-        @Override
-        public void onActivityStarted(Activity activity) {
-        }
-
-        @Override
-        public void onActivityPaused(Activity activity) {
-        }
-
-        @Override
-        public void onActivityStopped(Activity activity) {
-        }
-
-        @Override
-        public void onActivitySaveInstanceState(Activity activity, Bundle state) {
-        }
-
-        @Override
-        public void onActivityDestroyed(Activity activity) {
-        }
+    /**
+     * Injection point: no task of Maps is left ({@link #tasksLeft}), and its navigation service is about to end the guidance.
+     * Maps itself can live on after that, but {@link #guidance} would not be told: what calls it went with the screen.
+     */
+    public static void closed() {
+        closings++;
+        ReportLog.i(TAG, guiding ? "Maps closed during guidance" : "Maps closed");
+        guidance(false);
     }
 
     private static void wake() {
@@ -357,23 +332,17 @@ public final class HudCluster {
             } else if (activeSince == 0) {
                 activeSince = now;
             }
-            long recents = recentsAt;
-            boolean hidden = recents != 0 && now - recents < RECENTS_MS;
-            // Maps is as busy when its screen comes back as at the start of guidance: the map on the cluster waits again.
-            if (hidden && active) activeSince = now;
             boolean hud = car != null && car.hud() && hudChosen(app);
             // Opened as soon as they are chosen, so they are connected when guidance starts.
             // Followed until connected: a missed connection is told before the first turn.
             if (hud && wanted) opening = !car.takesCalls(true) && car.connecting(true);
             settle();
             if (car != null && wanted && !clusterChosen(app).equals(OFF)) car.takesCalls(false);
-            hud(car, active && hud && !hidden, current, now);
-            // A card that the driver chose instead of ours stays as it is: ours, shown again, would take its place.
-            boolean clear = hidden && (showing.equals(OFF) || car == null || !car.driversCard());
-            cluster(car, active && !clear ? view(car) : OFF, current, now);
+            hud(car, active && hud, current, now);
+            cluster(car, active ? view(car) : OFF, current, now);
             clearing = clear(car, now);
             ticking = active;
-            if (stale && !hidden) next = hudRunning ? HUD_RESEND_MS : STALE_TICK_MS;
+            if (stale) next = hudRunning ? HUD_RESEND_MS : STALE_TICK_MS;
         } catch (Throwable error) {
             problem("update failed: " + BydEnergyReader.describe(error));
             next = STALE_TICK_MS;
@@ -438,14 +407,17 @@ public final class HudCluster {
             hudSent = null;
             ReportLog.i(TAG, "head-up display on");
         }
-        // Without a next step the last arrow stays.
-        if (turn.type.isEmpty() || turn.meters < 0) return;
+        if (!turn.shows()) {
+            hudSent = null;
+            return;
+        }
         int icon = turn.hudIcon();
         String[] distance = TurnReader.distance(turn.meters, MapsUnits.miles());
         String sent = icon + "|" + String.join(" ", distance) + "|" + turn.road;
         if (sent.equals(hudSent) && now - hudSentAt < HUD_RESEND_MS) return;
-        hudSent = sent;
+        if (hudSent != null) hudGap = Math.max(hudGap, now - hudSentAt);
         hudSentAt = now;
+        hudSent = sent;
         car.hud(icon, turn.meters, distance, turn.road);
     }
 
@@ -544,7 +516,7 @@ public final class HudCluster {
     }
 
     private static void card(BydScreens car, Turn turn, long now) {
-        if (turn.type.isEmpty() || turn.meters < 0) return;
+        if (!turn.shows()) return;
         boolean miles = MapsUnits.miles();
         int icon = turn.cardIcon();
         String[] distance = TurnReader.distance(turn.meters, miles);
@@ -653,7 +625,6 @@ public final class HudCluster {
     private static synchronized void apply(Context context, String what) {
         ReportLog.i(TAG, "chosen: " + what);
         wanted = allowed && chosen(context);
-        if (wanted) watchRecents();
         if (worker == null) {
             if (wanted) begin(0);
             return;
@@ -866,8 +837,9 @@ public final class HudCluster {
 
     /** For the problem report (main process). No road, distance or place. */
     static JSONObject report(Context context) throws JSONException {
-        Turn current = turn;
+        Turn current = turn, last = said;
         BydScreens car = screens;
+        long sinceArrow = hudRunning && hudSent != null ? SystemClock.elapsedRealtime() - hudSentAt : 0;
         return new JSONObject()
                 .put("on", SafeMode.on(context, SafeMode.HUD_CLUSTER))
                 .put("hud", hudChosen(context))
@@ -877,10 +849,18 @@ public final class HudCluster {
                 .put("readings", readings)
                 .put("hud_running", hudRunning)
                 .put("readers_waited_ms", readersWaited)
-                .put("recents_opened", recentsOpened)
+                .put("without_distance", withoutDistance)
+                .put("off_route_with_distance", offRouteWithDistance)
+                .put("hud_longest_gap_ms", Math.max(hudGap, sinceArrow))
+                .put("closed", closings)
                 .put("cluster_shows", showing)
                 .put("map_problem", mapProblem == null ? JSONObject.NULL : mapProblem)
                 .put("problem", problem == null ? JSONObject.NULL : problem)
+                .put("maps_says", last == null ? JSONObject.NULL : new JSONObject()
+                        .put("type", last.type)
+                        .put("distance_known", last.meters >= 0)
+                        .put("on_route", last.onRoute)
+                        .put("been_on_route", last.beenOnRoute))
                 .put("turn", current == null ? JSONObject.NULL : new JSONObject()
                         .put("type", current.type)
                         .put("side", current.side)

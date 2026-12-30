@@ -776,7 +776,7 @@ public final class FloatingMaps {
     // the screens followed here) always; Home when the owner chose it.
     private static String screenInFront(boolean overHome) {
         ComponentName top = topTask();
-        if (top != null && (REPORT_ACTIVITY.equals(top.getClassName()) || REPORT_LAUNCHER.equals(top.getClassName()))) {
+        if (isReportScreen(top)) {
             return "report screen in front";
         }
         String home = overHome ? homePackage() : null;
@@ -789,6 +789,16 @@ public final class FloatingMaps {
             }
         }
         return found ? "Home in front" : null;
+    }
+
+    private static boolean isReportScreen(ComponentName screen) {
+        return screen != null && (REPORT_ACTIVITY.equals(screen.getClassName()) || REPORT_LAUNCHER.equals(screen.getClassName()));
+    }
+
+    /** Whether this task is one that Maps has only by our patches: the report screen's, or the floating window's card, gone or not. */
+    static boolean isOurTask(ActivityManager.RecentTaskInfo task) {
+        ComponentName opened = task.baseIntent.getComponent();
+        return isReportScreen(opened) || opened != null && CARD_ACTIVITY.equals(opened.getClassName());
     }
 
     // The top activity of the most recent task Android lists to Maps (the home app's and Maps' own; the card's is

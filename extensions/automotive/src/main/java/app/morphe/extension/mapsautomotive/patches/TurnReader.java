@@ -28,8 +28,11 @@ final class TurnReader {
         /** Meters to the turn, and to the next destination with its seconds; negative when unknown. */
         final int meters, tripMeters, tripSeconds;
         final String road;
+        /** Whether the car is on this route now, and whether it ever was: false in the parking space where the trip starts. */
+        final boolean onRoute, beenOnRoute;
 
-        Turn(String type, String side, int sharpness, int exit, boolean leftTraffic, int meters, String road, int tripMeters, int tripSeconds) {
+        Turn(String type, String side, int sharpness, int exit, boolean leftTraffic, int meters, String road, int tripMeters, int tripSeconds,
+                boolean onRoute, boolean beenOnRoute) {
             this.type = type;
             this.side = side;
             this.sharpness = sharpness;
@@ -39,6 +42,18 @@ final class TurnReader {
             this.road = road;
             this.tripMeters = tripMeters;
             this.tripSeconds = tripSeconds;
+            this.onRoute = onRoute;
+            this.beenOnRoute = beenOnRoute;
+        }
+
+        /** Whether there is an arrow with a distance to show. */
+        boolean shows() {
+            return !type.isEmpty() && meters >= 0;
+        }
+
+        /** Whether the driver left the route: its last arrow is wrong from then on. */
+        boolean offRoute() {
+            return beenOnRoute && !onRoute;
         }
 
         int cardIcon() {
@@ -54,11 +69,11 @@ final class TurnReader {
     private static final class Names {
         final Class<?> guidance;
         final Method state, tripSeconds, cue, cueName;
-        final Field step, meters, tripMeters, type, side, sharpness, exit, traffic;
+        final Field step, meters, tripMeters, onRoute, beenOnRoute, type, side, sharpness, exit, traffic;
 
         Names(Class<?> guidance, String guidanceNames, String stepNames) throws ReflectiveOperationException {
             String[] of = guidanceNames.split(" "), in = stepNames.split(" ");
-            if (of.length != 5 || in.length != 7) throw new NoSuchFieldException("names " + of.length + "/" + in.length);
+            if (of.length != 7 || in.length != 7) throw new NoSuchFieldException("names " + of.length + "/" + in.length);
             this.guidance = guidance;
             state = method(guidance, of[0]);
             Class<?> states = state.getReturnType();
@@ -66,6 +81,8 @@ final class TurnReader {
             meters = field(states, of[2]);
             tripMeters = field(states, of[3]);
             tripSeconds = method(states, of[4]);
+            onRoute = field(states, of[5]);
+            beenOnRoute = field(states, of[6]);
             Class<?> steps = step.getType();
             type = field(steps, in[0]);
             side = field(steps, in[1]);
@@ -111,7 +128,8 @@ final class TurnReader {
         }
         return new Turn(step == null ? "" : name(found.type.get(step)), step == null ? "" : name(found.side.get(step)),
                 step == null ? 0 : found.sharpness.getInt(step), step == null ? 0 : found.exit.getInt(step),
-                step != null && name(found.traffic.get(step)).equals("LEFT"), found.meters.getInt(state), road, found.tripMeters.getInt(state), seconds(found.tripSeconds, state));
+                step != null && name(found.traffic.get(step)).equals("LEFT"), found.meters.getInt(state), road, found.tripMeters.getInt(state), seconds(found.tripSeconds, state),
+                found.onRoute.getBoolean(state), found.beenOnRoute.getBoolean(state));
     }
 
     // Worked out by Maps from an object that can be missing: the arrow must not depend on it.

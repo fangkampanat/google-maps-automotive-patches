@@ -22,7 +22,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [Morphe Mic
 - **Floating window**: During guidance, when the camera, another app or Home covers Maps, a small window shows the next turn, the map and the arrival time. On BYD it shows only in D, and after P, R or N only once the car has been in D for 30 seconds, so it never covers the rear camera. After you start guidance, keep Maps open for about 10 seconds, or about 30 while driving, so the window can get ready. It needs "Display over other apps", which the Floating window row in Maps' Settings opens. If the window doesn't show on Android 12 or newer, turn on "Use picture-in-picture" in that row.
 - **Cluster map**: If Maps also draws a map on the instrument cluster, it uses the main map's colors and layers.
 - **Music card**, off by default: The song that plays, with its cover and buttons, in one of three corners of the full-screen map. When you turn it on in Settings, tap **Do it now** to let Maps see what plays. After you start the car, the card's play button starts the music app you choose, or the one that played last.
-- **HUD and instrument cluster**, off by default: During guidance, the next turn on the head-up display, and BYD's turn card or Google's map on the instrument cluster. Its row in Settings shows only on BYD cars that let apps do this. Made for the Sealion 7, where the HUD, the turn card and both maps on the cluster work. Both clear for up to 10 seconds when you open the recent apps. Close Maps there within that time, or the last turn stays on them until you open Maps again.
+- **HUD and instrument cluster**, off by default: During guidance, the next turn on the head-up display, and BYD's turn card or Google's map on the instrument cluster. Its row in Settings shows only on BYD cars that let apps do this. Made for the Sealion 7, where the HUD, the turn card and both maps on the cluster work.
 
 ### BYD battery (EV)
 
@@ -109,7 +109,7 @@ Reports leave out your location, e-mail, VIN and push tokens, and are deleted af
 ## Patches list
 
 <!-- PATCHES_START -->
-[v0.3.2-dev.7](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.2-dev.7) · 28 patches
+[v0.3.2-dev.8](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.2-dev.8) · 28 patches
 
 Eligible versions: 26.11.300005.E.
 
