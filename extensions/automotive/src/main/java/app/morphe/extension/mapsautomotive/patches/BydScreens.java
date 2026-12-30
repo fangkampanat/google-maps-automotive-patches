@@ -547,12 +547,12 @@ final class BydScreens {
 
     /**
      * About once a second while a picture is up. A card that the driver chose instead stays; a place that closed by itself
-     * is opened again, and another app's claim is answered three times at most.
+     * is opened again, and another app's claim is answered three times at most. Whether the car was told of the picture again.
      */
-    void keepPicture(boolean small) {
+    boolean keepPicture(boolean small) {
         if (asked != PICTURE) {
             startPicture(small);
-            return;
+            return asked == PICTURE;
         }
         int before = lastMode, mode = cluster.number("getInsNaviDisplayMode"), focus = cluster.number("getFocusMapType");
         if (mode != lastMode || focus != lastFocus) {
@@ -560,27 +560,28 @@ final class BydScreens {
         }
         lastMode = mode;
         lastFocus = focus;
-        if (mode == UNKNOWN || mode == MODE_OTHER) return;
+        if (mode == UNKNOWN || mode == MODE_OTHER) return false;
         long now = SystemClock.elapsedRealtime();
         if (mode == MODE_SMALL || mode == MODE_FULL) {
             boolean back = before == MODE_OTHER;
             if (!back) {
-                if (focus == PICTURE || focus == UNKNOWN || refocused >= REFOCUS_TIMES || now - refocusedAt < REFOCUS_MS) return;
+                if (focus == PICTURE || focus == UNKNOWN || refocused >= REFOCUS_TIMES || now - refocusedAt < REFOCUS_MS) return false;
                 refocused++;
                 refocusedAt = now;
             }
             if (focus != PICTURE) cluster.call("requestMapFocus", PICTURE);
             cluster.call("sendNaviState", PICTURE, 1);
             cluster.call("sendNaviPresentationState", PICTURE, small ? 5 : 6);
-            return;
+            return true;
         }
-        if (mode != 0 && mode != MODE_CARD || now - reopenedAt < REOPEN_MS) return;
+        if (mode != 0 && mode != MODE_CARD || now - reopenedAt < REOPEN_MS) return false;
         reopenedAt = now;
         if (focus != PICTURE) cluster.call("requestMapFocus", PICTURE);
         cluster.call("setInsNaviDisplayMode", small ? MODE_SMALL : MODE_FULL);
         cluster.call("sendNaviState", PICTURE, 1);
         cluster.call("sendNaviPresentationState", PICTURE, small ? 5 : 6);
         lastMode = small ? MODE_SMALL : MODE_FULL;
+        return true;
     }
 
     /** Gives the cluster's place back; [source] is {@link #CARD} or {@link #PICTURE}. */

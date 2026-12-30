@@ -46,6 +46,10 @@ import app.morphe.extension.mapsautomotive.patches.TurnReader.Turn;
  * Closed from the recent apps, Maps ends its guidance itself and tells so ({@link #tasksLeft}, {@link #closed}). When the car
  * stops Maps by force instead, nothing of it runs any more: the last turn stays until Maps' next start.
  * <p>
+ * On a Sealion 7 all of it went from the head-up display when the cluster's map came up. The same values sent again did not
+ * bring it back, switching it off and on by hand did; how the car decides that is not known. So the map opens first and the head-up display starts after it
+ * ({@link #mapFirst}), or once more when it is on already ({@link #hud}).
+ * <p>
  * The cluster map is not possible: the turn card for the rest of the trip. Maps crashed while the map was up: the turn card
  * is chosen from then on ({@link #onCrash}, {@link #onCrashesChecked}).
  * <p>
@@ -67,6 +71,13 @@ public final class HudCluster {
             KEEP_MS = 1_000, MAP_DELAY_MS = 2_000, REOPEN_MS = 1_000, LOOK_DELAY_MS = 4_000, CRASH_CHECK_MS = 30_000;
     /** An arrow that is not sent again can go from the head-up display (seen on a Sealion 7): with the tick, never over 2 s apart. */
     private static final long HUD_RESEND_MS = 1_500;
+    /** From the open map to the head-up display's start; and how long that waits at most for a map that does not open. */
+    private static final long HUD_AFTER_MAP_MS = 2_000, MAP_WAIT_MS = 8_000;
+    /** So often in a trip the head-up display starts again at once for a map that came after it; then once in so long. */
+    private static final int HUD_RESTARTS = 5;
+    private static final long HUD_REST_MS = 60_000;
+    /** At least so long between its end and its next start. */
+    private static final long HUD_PAUSE_MS = 1_000;
     /** No call to the car so soon after Maps' start: the car itself may be starting, and a call that is too early can cost the whole run. */
     private static final long CAR_START_MS = 15_000;
     /** The readers of the car's shared adapter wait no longer than this for the head-up display. */
@@ -91,6 +102,12 @@ public final class HudCluster {
     // The worker's own.
     private static final Runnable tick = HudCluster::tick;
     private static long activeSince, cardSentAt, keptAt;
+    /**
+     * When the cluster's map opened or the car was told of it again, 0 without one; the same, but kept when the map goes; when
+     * the head-up display started and ended, and since when it waits for the map.
+     */
+    private static long mapUpAt, pictureAt, hudStartedAt, hudEndedAt, hudHeldSince;
+    private static int hudRestarts;
     private static volatile boolean hudRunning;
     private static volatile String showing = OFF, mapProblem;
     private static String cardSent, cardRoad = "";
@@ -101,7 +118,7 @@ public final class HudCluster {
     /** On in the car as far as this run knows; of these, what a class that did not open keeps for the next start. */
     private static int leftOn, notOpened;
     // For the report.
-    private static volatile int readings, withoutDistance, offRouteWithDistance, closings;
+    private static volatile int readings, withoutDistance, offRouteWithDistance, closings, hudAgain;
     /** The longest time between two arrows on the head-up display, ms; not where none was to be shown. */
     private static volatile long hudGap;
     /** The last arrows sent to the car, each once: the number and the kind of turn. */
@@ -335,6 +352,7 @@ public final class HudCluster {
             boolean active = wanted && guiding && current != null && (!stale || age < GIVE_UP_MS && LocationKeeper.guidance(app));
             if (!active) {
                 activeSince = 0;
+                hudRestarts = 0;
                 mapProblem = null;
                 mapLost = 0;
             } else if (activeSince == 0) {
@@ -346,11 +364,12 @@ public final class HudCluster {
             if (hud && wanted) opening = !car.takesCalls(true) && car.connecting(true);
             settle();
             if (car != null && wanted && !clusterChosen(app).equals(OFF)) car.takesCalls(false);
-            hud(car, active && hud, current, now);
-            cluster(car, active ? view(car) : OFF, current, now);
+            String view = active ? view(car) : OFF;
+            boolean waits = hud(car, active && hud, view, current, now);
+            cluster(car, view, current, now);
             clearing = clear(car, now);
             ticking = active;
-            if (stale) next = hudRunning ? HUD_RESEND_MS : STALE_TICK_MS;
+            if (stale && !waits) next = hudRunning ? HUD_RESEND_MS : STALE_TICK_MS;
         } catch (Throwable error) {
             problem("update failed: " + BydEnergyReader.describe(error));
             next = STALE_TICK_MS;
@@ -396,38 +415,69 @@ public final class HudCluster {
         return waits;
     }
 
-    private static void hud(BydScreens car, boolean show, Turn turn, long now) {
+    /** Whether it waits for the cluster's map. */
+    private static boolean hud(BydScreens car, boolean show, String view, Turn turn, long now) {
         if (!show) {
-            if (!hudRunning) return;
-            hudRunning = false;
-            car.stopHud();
-            // Said again by clear() when it did not hear it.
-            if (!car.hudDeaf()) leftOn(HUD_BIT, false);
-            stopped("head-up display off, the car's answers: " + car.answers(true));
-            return;
+            hudHeldSince = 0;
+            if (hudRunning) endHud(car);
+            return false;
+        }
+        // The car was told of a map after the head-up display's start, even if that map failed or is gone by now. Ended here,
+        // started with a later tick. Without its connection the car would hear neither.
+        if (hudRunning && pictureAt >= hudStartedAt && now - pictureAt >= HUD_AFTER_MAP_MS && !(isMap(view) && mapUpAt == 0)
+                && (hudRestarts < HUD_RESTARTS || now - hudStartedAt >= HUD_REST_MS) && !car.hudDeaf()) {
+            hudRestarts++;
+            hudAgain++;
+            ReportLog.i(TAG, "head-up display starts again: a map came to the cluster after it");
+            endHud(car);
+            return true;
         }
         if (!hudRunning) {
-            if (now - startedAt < CAR_START_MS || !car.takesCalls(true)) return;
+            if (now - startedAt < CAR_START_MS || !car.takesCalls(true)) return false;
+            if (mapFirst(view, now) || hudEndedAt != 0 && now - hudEndedAt < HUD_PAUSE_MS) return true;
             leftOn(HUD_BIT, true);
             notOpened &= ~HUD_BIT;
             car.startHud();
             hudRunning = true;
+            hudStartedAt = now;
+            hudHeldSince = 0;
             hudSent = null;
             ReportLog.i(TAG, "head-up display on");
+            ReportBuilder.saveSnapshot(app, true);
         }
         if (!turn.shows()) {
             hudSent = null;
-            return;
+            return false;
         }
         int icon = turn.icon();
         String[] distance = TurnReader.distance(turn.meters, MapsUnits.miles());
         String sent = icon + "|" + String.join(" ", distance) + "|" + turn.road;
-        if (sent.equals(hudSent) && now - hudSentAt < HUD_RESEND_MS) return;
+        if (sent.equals(hudSent) && now - hudSentAt < HUD_RESEND_MS) return false;
         if (hudSent != null) hudGap = Math.max(hudGap, now - hudSentAt);
         hudSentAt = now;
         hudSent = sent;
         car.hud(icon, turn.meters, distance, turn.road);
         remember(turn);
+        return false;
+    }
+
+    private static void endHud(BydScreens car) {
+        hudRunning = false;
+        hudSent = null;
+        hudEndedAt = SystemClock.elapsedRealtime();
+        car.stopHud();
+        // Said again by clear() when it did not hear it.
+        if (!car.hudDeaf()) leftOn(HUD_BIT, false);
+        stopped("head-up display off, the car's answers: " + car.answers(true));
+    }
+
+    // Whether the head-up display, not started yet, waits for the map that is about to open on the cluster.
+    private static boolean mapFirst(String view, long now) {
+        // That map itself waits for the look at the last run, which can take long.
+        if (!isMap(view) || !crashesChecked && now - startedAt < CRASH_CHECK_MS) return false;
+        if (mapUpAt != 0 && view.equals(showing)) return now - mapUpAt < HUD_AFTER_MAP_MS;
+        if (hudHeldSince == 0) hudHeldSince = now;
+        return now - hudHeldSince < MAP_WAIT_MS;
     }
 
     /** What the cluster should show now: the choice, or the turn card where the map is not possible. */
@@ -452,6 +502,7 @@ public final class HudCluster {
                 if (car != null && car.picture()) {
                     leftOn(MAP_BIT, true);
                     car.startPicture(view.equals(SMALL));
+                    pictureAt = now;
                 }
                 mapOpened = true;
                 preferences(app).edit().putLong(KEY_MAP_SINCE, System.currentTimeMillis()).remove(KEY_MAP_UNTIL).commit();
@@ -467,7 +518,10 @@ public final class HudCluster {
             card(car, turn, now);
         } else if (isMap(view) && car != null && car.picture() && now - keptAt >= KEEP_MS) {
             keptAt = now;
-            car.keepPicture(view.equals(SMALL));
+            if (car.keepPicture(view.equals(SMALL))) {
+                pictureAt = now;
+                if (mapUpAt != 0) mapUpAt = now;
+            }
         }
     }
 
@@ -477,6 +531,7 @@ public final class HudCluster {
         if (was.equals(OFF)) return;
         boolean map = isMap(was);
         if (map) {
+            mapUpAt = 0;
             ClusterMap.close("cluster off");
             preferences(app).edit().remove(KEY_MAP_SINCE).apply();
         }
@@ -498,6 +553,9 @@ public final class HudCluster {
         ClusterMap.open(app, view.equals(SMALL), new ClusterMap.Listener() {
             @Override
             public void opened() {
+                post(() -> {
+                    if (view.equals(showing)) mapUpAt = pictureAt = SystemClock.elapsedRealtime();
+                }, 0);
                 ReportBuilder.saveSnapshot(app, true);
             }
 
@@ -510,6 +568,7 @@ public final class HudCluster {
             public void lost(String why) {
                 post(() -> {
                     if (!view.equals(showing)) return;
+                    mapUpAt = 0;
                     if (++mapLost > MAP_REOPENS) noMap(view, why);
                     else openMap(view);
                 }, REOPEN_MS);
@@ -878,6 +937,7 @@ public final class HudCluster {
                 .put("without_distance", withoutDistance)
                 .put("off_route_with_distance", offRouteWithDistance)
                 .put("hud_longest_gap_ms", Math.max(hudGap, sinceArrow))
+                .put("hud_started_again", hudAgain)
                 .put("closed", closings)
                 .put("cluster_shows", showing)
                 .put("map_problem", mapProblem == null ? JSONObject.NULL : mapProblem)
