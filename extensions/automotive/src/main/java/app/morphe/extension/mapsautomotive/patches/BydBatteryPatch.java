@@ -107,7 +107,7 @@ public final class BydBatteryPatch {
     /** Must match the provider authority the patch adds to the manifest. */
     private static final String AUTHORITY_SUFFIX = ".morphe_byd_energy";
     private static final String MODEL_PATH = "model";
-    private static final long START_DELAY_MS = 1000, POLL_MS = 10000, FRESH_MS = 30000, DIALOG_REFRESH_MS = 2000;
+    private static final long START_DELAY_MS = 1000, HUD_WAIT_MS = 250, POLL_MS = 10000, FRESH_MS = 30000, DIALOG_REFRESH_MS = 2000;
     /** The battery health and temperatures (dialog and report only): how often each is read. */
     private static final long HEALTH_EVERY_MS = 30 * 60 * 1000, TEMPERATURE_EVERY_MS = 60 * 1000;
     // Phone priors (fank-morphe-maps-patches 1.4.0): capacity below 10% SOC until one is measured, and
@@ -679,6 +679,11 @@ public final class BydBatteryPatch {
 
     // Worker thread only.
     private static void poll() {
+        // DiLink 5's head-up display opens before this connects to the car: both use the same adapter.
+        if (reader instanceof TsEnergyReader && !reader.ready() && HudCluster.opensFirst(context)) {
+            worker.postDelayed(BydBatteryPatch::poll, HUD_WAIT_MS);
+            return;
+        }
         try {
             openReader();
             if (hybridLevels()) {

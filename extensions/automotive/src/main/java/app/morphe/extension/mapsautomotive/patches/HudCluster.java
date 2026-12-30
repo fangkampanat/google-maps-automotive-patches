@@ -58,6 +58,8 @@ public final class HudCluster {
             KEEP_MS = 1_000, MAP_DELAY_MS = 2_000, REOPEN_MS = 1_000, LOOK_DELAY_MS = 4_000, CRASH_CHECK_MS = 30_000;
     /** No call to the car so soon after Maps' start: the car itself may be starting, and a call that is too early can cost the whole run. */
     private static final long CAR_START_MS = 15_000;
+    /** The readers of the car's shared adapter wait no longer than this for the head-up display. */
+    private static final long FIRST_MS = 30_000;
     private static final int CARD_LETTERS = 13, MAP_REOPENS = 3;
 
     /** Null in other processes and on other cars. */
@@ -68,7 +70,10 @@ public final class HudCluster {
     private static volatile BydScreens screens;
     private static volatile boolean allowed, wanted, looking, guiding, ticking, crashesChecked, mapOpened;
     private static volatile Turn turn;
-    private static volatile long turnAt, startedAt;
+    private static volatile long turnAt, startedAt, firstAskedAt;
+    /** The head-up display's class opened, or will not in this run's start. */
+    private static volatile boolean settled;
+    private static volatile long readersWaited;
     // The worker's own.
     private static final Runnable tick = HudCluster::tick;
     private static long activeSince, hudSentAt, cardSentAt, keptAt;
@@ -128,6 +133,38 @@ public final class HudCluster {
         } catch (Throwable error) {
             ReportLog.w(TAG, "start failed", error);
         }
+    }
+
+    /** elapsedRealtime at Maps' start. */
+    static long startedAt() {
+        return startedAt;
+    }
+
+    /**
+     * Whether the head-up display's class still has to open. The readers of the TS car adapter (BYD battery, WheelSpeed,
+     * CarSpeedProbe) ask before their first use of it and wait while this says yes: the display's library hears of the
+     * adapter's connection only at the moment it is made (BydScreens' link). Yes only at a start of Maps with the display
+     * chosen, on a car that has one, and for half a minute at most. Any thread, also before Application.onCreate.
+     */
+    static boolean opensFirst(Context context) {
+        if (settled) return false;
+        try {
+            long now = SystemClock.elapsedRealtime();
+            if (firstAskedAt == 0) firstAskedAt = now;
+            if (now - firstAskedAt < FIRST_MS && hudChosen(context) && (preferences(context).getInt(KEY_CAR, 0) & HUD_BIT) != 0
+                    && SafeMode.on(context, SafeMode.HUD_CLUSTER)) return true;
+        } catch (Throwable error) {
+            ReportLog.w(TAG, "the head-up display is not waited for: " + BydEnergyReader.describe(error));
+        }
+        settle();
+        return false;
+    }
+
+    // It opened, cannot open now, or is not chosen: the readers of the car's adapter go on.
+    private static void settle() {
+        if (settled) return;
+        settled = true;
+        if (firstAskedAt != 0) readersWaited = SystemClock.elapsedRealtime() - firstAskedAt;
     }
 
     private static String thisCar() {
@@ -215,7 +252,7 @@ public final class HudCluster {
         if (handler == null) return;
         handler.removeCallbacks(tick);
         long next = TICK_MS;
-        boolean clearing = false;
+        boolean clearing = false, opening = false;
         try {
             BydScreens car = screens;
             Turn current = turn;
@@ -233,7 +270,9 @@ public final class HudCluster {
             }
             boolean hud = car != null && car.hud() && hudChosen(app);
             // Opened as soon as they are chosen, so they are connected when guidance starts.
-            if (hud && wanted) car.takesCalls(true);
+            // Followed until connected: a missed connection is told before the first turn.
+            if (hud && wanted) opening = !car.takesCalls(true) && car.connecting(true);
+            settle();
             if (car != null && wanted && !clusterChosen(app).equals(OFF)) car.takesCalls(false);
             hud(car, active && hud, current, now);
             cluster(car, active ? view(car) : OFF, current, now);
@@ -244,7 +283,7 @@ public final class HudCluster {
             problem("update failed: " + BydEnergyReader.describe(error));
             next = STALE_TICK_MS;
         }
-        if (ticking || clearing) handler.postDelayed(tick, ticking ? next : TICK_MS);
+        if (ticking || clearing || opening) handler.postDelayed(tick, ticking ? next : TICK_MS);
         else rest();
     }
 
@@ -253,13 +292,24 @@ public final class HudCluster {
         int left = car == null ? 0 : leftOn & ~notOpened & ((hudRunning ? 0 : HUD_BIT) | (showing.equals(OFF) ? CARD_BIT | MAP_BIT : 0));
         if (left == 0) return false;
         if (now - startedAt < CAR_START_MS) return true;
+        // The car's service can be away for a moment (the camera in R ends it): the display would not hear this.
+        boolean deaf = (left & HUD_BIT) != 0 && car.hudDeaf();
+        if (deaf && car.hudDownFor(GIVE_UP_MS)) {
+            // Still marked: the next start of Maps takes it off.
+            ReportLog.i(TAG, "head-up display not taken off: no connection to the car");
+            notOpened |= HUD_BIT;
+            left &= ~HUD_BIT;
+            deaf = false;
+        }
         // Not kept while the classes open and answer: if that ends Maps, it does so once.
-        keep(leftOn & ~left);
+        keep(leftOn & ~(deaf ? left & ~HUD_BIT : left));
         boolean waits = false;
         for (int bit : new int[]{HUD_BIT, CARD_BIT, MAP_BIT}) {
             if ((left & bit) == 0) continue;
             boolean ofHud = bit == HUD_BIT;
-            if (car.takesCalls(ofHud)) {
+            if (ofHud && deaf) {
+                waits = true;
+            } else if (car.takesCalls(ofHud)) {
                 leftOn &= ~bit;
                 if (ofHud) car.stopHud();
                 else car.stopCluster(bit == CARD_BIT ? BydScreens.CARD : BydScreens.PICTURE);
@@ -268,7 +318,7 @@ public final class HudCluster {
                 waits = true;
             } else {
                 notOpened |= bit;
-                keep(leftOn & (~left | notOpened));
+                keep(leftOn & (~left | notOpened | (deaf ? HUD_BIT : 0)));
             }
         }
         return waits;
@@ -279,13 +329,15 @@ public final class HudCluster {
             if (!hudRunning) return;
             hudRunning = false;
             car.stopHud();
-            leftOn(HUD_BIT, false);
+            // Said again by clear() when it did not hear it.
+            if (!car.hudDeaf()) leftOn(HUD_BIT, false);
             stopped("head-up display off, the car's answers: " + car.answers(true));
             return;
         }
         if (!hudRunning) {
             if (now - startedAt < CAR_START_MS || !car.takesCalls(true)) return;
             leftOn(HUD_BIT, true);
+            notOpened &= ~HUD_BIT;
             car.startHud();
             hudRunning = true;
             hudSent = null;
@@ -728,6 +780,7 @@ public final class HudCluster {
                 .put("guiding", guiding)
                 .put("readings", readings)
                 .put("hud_running", hudRunning)
+                .put("readers_waited_ms", readersWaited)
                 .put("cluster_shows", showing)
                 .put("map_problem", mapProblem == null ? JSONObject.NULL : mapProblem)
                 .put("problem", problem == null ? JSONObject.NULL : problem)

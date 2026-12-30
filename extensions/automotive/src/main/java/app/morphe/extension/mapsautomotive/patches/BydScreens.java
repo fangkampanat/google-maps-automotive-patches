@@ -10,10 +10,12 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -31,9 +33,9 @@ import dalvik.system.PathClassLoader;
  * a Sealion 7 (DiLink 5.0, Android 11); a car without these functions (DiLink 3) gets no call at all. The Sealion 7 does
  * not have the classes among an app's own, so the car's framework files are looked through too.
  * <p>
- * A class connects to the car by itself after it opened. Calls before that answer 0 and do nothing, and on a Sealion 7 the
- * head-up display then stayed without arrows. So the classes open early, and no call goes out before they had the time
- * ({@link #takesCalls}).
+ * A class connects to the car by itself after it opened. Calls before that answer 0 and do nothing, so the classes open early
+ * and no call goes out before they had the time ({@link #takesCalls}). The head-up display's class can miss its connection for
+ * the whole run: {@link Link}.
  * <p>
  * The cluster shows navigation from one source at a time: {@link #CARD}, BYD's turn card fed with values, or
  * {@link #PICTURE}, what an app draws on the cluster's display. All calls are made on {@link HudCluster}'s thread: some
@@ -72,6 +74,7 @@ final class BydScreens {
     private final List<String> files = new CopyOnWriteArrayList<>();
     private volatile ClassLoader carClasses;
     private volatile Device hud, cluster;
+    private final Link link = new Link();
     private volatile boolean hudReady, cardReady, pictureReady;
     private volatile int lastMode = UNKNOWN, lastFocus = UNKNOWN;
     /** What the cluster was asked for ({@link #CARD} or {@link #PICTURE}); 0 while its class takes no calls. */
@@ -98,6 +101,8 @@ final class BydScreens {
         volatile Object instance;
         volatile boolean connected;
         volatile String problem, refused;
+        /** When it opened, in ms after Maps' start; -1 before. */
+        volatile long openedAfter = -1;
         long retryAt;
 
         Device(Class<?> type, String[] permissions, boolean plain) {
@@ -153,6 +158,7 @@ final class BydScreens {
             try {
                 instance = open();
                 problem = instance == null ? "no instance" : null;
+                if (instance != null) openedAfter = SystemClock.elapsedRealtime() - HudCluster.startedAt();
                 // It connects through the main thread. Counted from when that thread got to it, and in its order: while
                 // Maps starts, it can be busy for longer than the wait.
                 if (instance != null) main.post(() -> main.postDelayed(() -> connected = true, CONNECT_MS));
@@ -196,9 +202,156 @@ final class BydScreens {
                     .put("from", from(this) ? "framework files" : "app")
                     .put("open", instance != null)
                     .put("connected", connected)
+                    .put("opened_after_ms", openedAfter)
                     .put("problem", problem == null ? JSONObject.NULL : problem)
                     .put("refused", refused == null ? JSONObject.NULL : refused)
                     .put("calls", calls);
+        }
+    }
+
+    /**
+     * How the head-up display's class reaches the car on DiLink 5: its library listens to the TS car adapter, one object that
+     * this app's own readers use too ({@link TsEnergyReader}). The adapter tells of its connection only at the moment it
+     * connects, and the library does not ask whether it is connected already. Opened after a reader had connected the adapter,
+     * the class stayed without arrows for the whole run in every such start of six reports from Sealion 7 cars, and worked in
+     * every other one. So the class opens before the readers ({@link HudCluster#opensFirst}). Where it missed the connection
+     * all the same (the owner turns the display on in the middle of a run), the library's own listener is told of it here, as
+     * the adapter would have done.
+     * <p>
+     * {@link HudCluster}'s thread only; the report reads the volatile fields. A car without this library is left alone.
+     */
+    private final class Link {
+        private static final String LIBRARY = "android.hardware.bydauto.TsManagerImpl";
+        /** The adapter's list of who listens, and what it calls on each. */
+        private static final String LISTENERS = "mServiceListeners", CHANGED = "onBinderStateChanged";
+        /** A connection just made is on its way to the library for a moment. */
+        private static final long TELL_AFTER_MS = 1_000L, AGAIN_MS = 5_000L;
+        /** After this the calls go out in any case, as if the library had not been asked. */
+        private static final long WAIT_MS = 10_000L;
+        /** The library fetches its own parts anew after a connection: a last word sent once waits for them. */
+        private static final long FRESH_UP_MS = 2_500L;
+        private static final int TELL_TIMES = 3;
+
+        private volatile Object library;
+        private Object adapter;
+        private Method libraryUp, adapterUp, connect;
+        private long downSince, upSince, boundSince, triedAt;
+        private int tries;
+        private volatile boolean off;
+        private volatile int told;
+        private volatile String state = "not asked";
+
+        /** Whether the library has its connection now; also true where that cannot be asked. Tells it of one it missed. */
+        boolean up() {
+            if (off) return true;
+            try {
+                if (library == null) find();
+                if (heard()) return true;
+                long now = SystemClock.elapsedRealtime();
+                if (downSince == 0) downSince = now;
+                upSince = 0;
+                boolean bound = yes(adapterUp, adapter);
+                if (!bound) boundSince = 0;
+                else if (boundSince == 0) boundSince = now;
+                // Counted from the adapter's own connection: its message to the library may still be on the way.
+                if (now - (bound ? boundSince : downSince) < TELL_AFTER_MS || now - triedAt < AGAIN_MS) return false;
+                triedAt = now;
+                if (!bound) {
+                    connect();
+                    return false;
+                }
+                tell();
+                return heard();
+            } catch (Throwable error) {
+                off = true;
+                note("not known: " + BydEnergyReader.describe(error));
+                return true;
+            }
+        }
+
+        /** Whether it is up, or had long enough to get there. */
+        boolean ready() {
+            return up() || downFor(WAIT_MS);
+        }
+
+        boolean downFor(long limit) {
+            return downSince != 0 && SystemClock.elapsedRealtime() - downSince >= limit;
+        }
+
+        /** Up again only just now, after it was down. */
+        boolean freshlyUp() {
+            return upSince != 0 && SystemClock.elapsedRealtime() - upSince < FRESH_UP_MS;
+        }
+
+        /** For the report, any thread: whether the library has its connection now, null where that cannot be asked. */
+        Object upNow() {
+            Object asked = library;
+            if (off || asked == null) return JSONObject.NULL;
+            try {
+                return yes(libraryUp, asked);
+            } catch (Throwable error) {
+                return JSONObject.NULL;
+            }
+        }
+
+        private boolean heard() throws ReflectiveOperationException {
+            if (!yes(libraryUp, library)) return false;
+            if (downSince != 0) upSince = SystemClock.elapsedRealtime();
+            downSince = boundSince = 0;
+            note(told == 0 ? "up" : "up after it was told (" + told + ")");
+            return true;
+        }
+
+        private void find() throws ReflectiveOperationException {
+            ClassLoader loader = hud.type.getClassLoader();
+            Class<?> type = Class.forName(LIBRARY, true, loader), adapterType = Class.forName(TsEnergyReader.ADAPTER_CLASS, true, loader);
+            libraryUp = type.getMethod("isConnected");
+            adapterUp = adapterType.getMethod("isCarServiceBound");
+            connect = adapterType.getMethod("connect");
+            synchronized (TsEnergyReader.ADAPTER_LOCK) {
+                adapter = adapterType.getMethod("getInstance", Context.class).invoke(null, context);
+            }
+            Object made = type.getMethod("getInstance", Context.class).invoke(null, context);
+            if (adapter == null || made == null) throw new IllegalStateException(adapter == null ? "no adapter" : "no library");
+            library = made;
+        }
+
+        private boolean yes(Method asked, Object of) throws ReflectiveOperationException {
+            return Boolean.TRUE.equals(asked.invoke(of));
+        }
+
+        private void tell() throws ReflectiveOperationException {
+            if (tries >= TELL_TIMES) return;
+            tries++;
+            Field field = adapter.getClass().getDeclaredField(LISTENERS);
+            field.setAccessible(true);
+            Object all = field.get(adapter);
+            int heard = 0;
+            for (Object listener : all instanceof Collection ? ((Collection<?>) all).toArray() : new Object[0]) {
+                if (listener == null || !listener.getClass().getName().contains("TsManagerImpl")) continue;
+                Method changed = listener.getClass().getMethod(CHANGED, boolean.class);
+                changed.setAccessible(true);
+                changed.invoke(listener, true);
+                heard++;
+            }
+            if (heard > 0) told++;
+            note("missed the car's connection, told " + heard + " of its listeners");
+        }
+
+        // Without another reader nobody else connects the adapter.
+        private void connect() throws ReflectiveOperationException {
+            boolean others = BydBatteryPatch.usesTsAdapter() || WheelSpeed.readsTs() && WheelSpeed.running();
+            note("the car's adapter is not connected" + (others ? "" : ", connecting"));
+            if (others) return;
+            synchronized (TsEnergyReader.ADAPTER_LOCK) {
+                connect.invoke(adapter);
+            }
+        }
+
+        private void note(String now) {
+            if (now.equals(state)) return;
+            state = now;
+            ReportLog.i(TAG, "head-up display's link: " + now);
         }
     }
 
@@ -249,13 +402,23 @@ final class BydScreens {
     /** Opens the head-up display's or the cluster's class, and says whether it takes calls now; false without one. */
     boolean takesCalls(boolean ofHud) {
         Device device = ofHud ? hud : cluster;
-        return device != null && device.takesCalls();
+        return device != null && device.takesCalls() && (!ofHud || link.ready());
     }
 
     /** Whether the class opened and still connects to the car. */
     boolean connecting(boolean ofHud) {
         Device device = ofHud ? hud : cluster;
-        return device != null && device.opened() && !device.connected;
+        return device != null && device.opened() && (!device.connected || ofHud && !link.ready());
+    }
+
+    /** Whether the head-up display's class is open and without its connection to the car, or got it back only just now. */
+    boolean hudDeaf() {
+        return hud != null && hud.instance != null && hud.connected && (!link.up() || link.freshlyUp());
+    }
+
+    /** For how long {@link #hudDeaf} at least. */
+    boolean hudDownFor(long limit) {
+        return link.downFor(limit);
     }
 
     boolean hud() {
@@ -319,6 +482,8 @@ final class BydScreens {
     }
 
     void hud(int icon, int meters, String[] distance, String road) {
+        // The adapter comes and goes in a drive (the camera in R ends its service).
+        link.up();
         hud.call("setNaviState", 2);
         hud.call("setOverseasMapSupplier", 10);
         Object shown = hud.call("setNextRoadDistanceUnitDataLen", String.join(" ", distance));
@@ -466,7 +631,7 @@ final class BydScreens {
         JSONArray names = new JSONArray();
         for (String file : files) names.put(file);
         return new JSONObject()
-                .put("hud", hud == null ? "no class" : hud.report().put("functions", functions(hud.type)))
+                .put("hud", hud == null ? "no class" : hud.report().put("link", link.state).put("link_up_now", link.upNow()).put("functions", functions(hud.type)))
                 .put("cluster", cluster == null ? "no class" : cluster.report())
                 .put("framework_files", names)
                 .put("place", lastMode == UNKNOWN ? JSONObject.NULL : lastMode)
