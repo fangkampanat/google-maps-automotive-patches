@@ -2,11 +2,14 @@ package app.morphe.extension.mapsautomotive.patches;
 
 import android.app.Activity;
 import android.app.Application;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.SystemClock;
@@ -38,6 +41,10 @@ import app.morphe.extension.mapsautomotive.patches.TurnReader.Turn;
  * should show with what it shows, sends what changed, and takes everything off again when guidance ends, when Maps' data
  * stops, and at the next start when Maps ended without doing so.
  * <p>
+ * BYD's recent apps close an app with a force stop. Nothing of Maps runs after that, so the last turn would stay on the car
+ * until Maps' next start. Everything is therefore taken off as soon as the recent apps open ({@link #watchRecents}) and comes
+ * back with Maps' screen, or a little later when the driver went to another app.
+ * <p>
  * The cluster map is not possible: the turn card for the rest of the trip. Maps crashed while the map was up: the turn card
  * is chosen from then on ({@link #onCrash}, {@link #onCrashesChecked}).
  * <p>
@@ -60,6 +67,10 @@ public final class HudCluster {
     private static final long CAR_START_MS = 15_000;
     /** The readers of the car's shared adapter wait no longer than this for the head-up display. */
     private static final long FIRST_MS = 30_000;
+    /** Nothing shows on the car for this long after the recent apps opened, unless a screen of Maps comes back before. */
+    private static final long RECENTS_MS = 10_000;
+    /** BYD says once more that they are open when the driver picks an app there: not after Maps itself came back. */
+    private static final long PICKED_MS = 500;
     private static final int CARD_LETTERS = 13, MAP_REOPENS = 3;
 
     /** Null in other processes and on other cars. */
@@ -74,6 +85,11 @@ public final class HudCluster {
     /** The head-up display's class opened, or will not in this run's start. */
     private static volatile boolean settled;
     private static volatile long readersWaited;
+    /** elapsedRealtime when the recent apps opened; 0 once a screen of Maps is back. */
+    private static volatile long recentsAt;
+    /** elapsedRealtime when a screen of Maps last came to the front. */
+    private static volatile long frontAt;
+    private static volatile boolean watching;
     // The worker's own.
     private static final Runnable tick = HudCluster::tick;
     private static long activeSince, hudSentAt, cardSentAt, keptAt;
@@ -84,7 +100,7 @@ public final class HudCluster {
     /** On in the car as far as this run knows; of these, what a class that did not open keeps for the next start. */
     private static int leftOn, notOpened;
     // For the report.
-    private static volatile int readings;
+    private static volatile int readings, recentsOpened;
     private static volatile String problem;
 
     private HudCluster() {
@@ -122,6 +138,7 @@ public final class HudCluster {
             allowed = SafeMode.on(application, SafeMode.HUD_CLUSTER);
             if (!allowed) ReportLog.i(TAG, "switched off in the report screen");
             wanted = allowed && chosen(application);
+            if (wanted) watchRecents();
             SharedPreferences preferences = preferences(application);
             // The run that had the map up ended before this moment: a crash after it is not the map's.
             if (preferences.getLong(KEY_MAP_SINCE, 0) > 0 && !preferences.contains(KEY_MAP_UNTIL)) {
@@ -235,6 +252,78 @@ public final class HudCluster {
         wake();
     }
 
+    // Android tells every app that the recent apps open, about a second before a driver can close one there. Main thread.
+    @SuppressWarnings("deprecation")
+    private static synchronized void watchRecents() {
+        if (watching || app == null) return;
+        watching = true;
+        try {
+            BroadcastReceiver receiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    try {
+                        if ("recentapps".equals(intent.getStringExtra("reason"))) recents();
+                    } catch (Throwable error) {
+                        problem("recent apps not noticed: " + BydEnergyReader.describe(error));
+                    }
+                }
+            };
+            IntentFilter filter = new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
+            if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            else app.registerReceiver(receiver, filter);
+            app.registerActivityLifecycleCallbacks(new Screens());
+        } catch (Throwable error) {
+            problem("recent apps not watched: " + BydEnergyReader.describe(error));
+        }
+    }
+
+    private static void recents() {
+        long now = SystemClock.elapsedRealtime();
+        if (!wanted || frontAt != 0 && now - frontAt < PICKED_MS) return;
+        recentsOpened++;
+        recentsAt = now;
+        if (hudRunning || !showing.equals(OFF)) ReportLog.i(TAG, "recent apps opened: off until Maps is back");
+        wake();
+    }
+
+    /** A screen of Maps is back in front: what the recent apps took off shows again. */
+    private static final class Screens implements Application.ActivityLifecycleCallbacks {
+        @Override
+        public void onActivityResumed(Activity activity) {
+            // The map on the cluster and the one in the small window are screens too, but not ones the driver came back to:
+            // the small window opens by itself over the recent apps.
+            if (ClusterMap.hosts(activity) || activity != null && FloatingMaps.CARD_ACTIVITY.equals(activity.getClass().getName())) return;
+            frontAt = SystemClock.elapsedRealtime();
+            if (recentsAt == 0) return;
+            recentsAt = 0;
+            wake();
+        }
+
+        @Override
+        public void onActivityCreated(Activity activity, Bundle state) {
+        }
+
+        @Override
+        public void onActivityStarted(Activity activity) {
+        }
+
+        @Override
+        public void onActivityPaused(Activity activity) {
+        }
+
+        @Override
+        public void onActivityStopped(Activity activity) {
+        }
+
+        @Override
+        public void onActivitySaveInstanceState(Activity activity, Bundle state) {
+        }
+
+        @Override
+        public void onActivityDestroyed(Activity activity) {
+        }
+    }
+
     private static void wake() {
         Handler handler = worker;
         if (handler == null) return;
@@ -268,17 +357,23 @@ public final class HudCluster {
             } else if (activeSince == 0) {
                 activeSince = now;
             }
+            long recents = recentsAt;
+            boolean hidden = recents != 0 && now - recents < RECENTS_MS;
+            // Maps is as busy when its screen comes back as at the start of guidance: the map on the cluster waits again.
+            if (hidden && active) activeSince = now;
             boolean hud = car != null && car.hud() && hudChosen(app);
             // Opened as soon as they are chosen, so they are connected when guidance starts.
             // Followed until connected: a missed connection is told before the first turn.
             if (hud && wanted) opening = !car.takesCalls(true) && car.connecting(true);
             settle();
             if (car != null && wanted && !clusterChosen(app).equals(OFF)) car.takesCalls(false);
-            hud(car, active && hud, current, now);
-            cluster(car, active ? view(car) : OFF, current, now);
+            hud(car, active && hud && !hidden, current, now);
+            // A card that the driver chose instead of ours stays as it is: ours, shown again, would take its place.
+            boolean clear = hidden && (showing.equals(OFF) || car == null || !car.driversCard());
+            cluster(car, active && !clear ? view(car) : OFF, current, now);
             clearing = clear(car, now);
             ticking = active;
-            if (stale) next = hudRunning ? HUD_RESEND_MS : STALE_TICK_MS;
+            if (stale && !hidden) next = hudRunning ? HUD_RESEND_MS : STALE_TICK_MS;
         } catch (Throwable error) {
             problem("update failed: " + BydEnergyReader.describe(error));
             next = STALE_TICK_MS;
@@ -558,6 +653,7 @@ public final class HudCluster {
     private static synchronized void apply(Context context, String what) {
         ReportLog.i(TAG, "chosen: " + what);
         wanted = allowed && chosen(context);
+        if (wanted) watchRecents();
         if (worker == null) {
             if (wanted) begin(0);
             return;
@@ -781,6 +877,7 @@ public final class HudCluster {
                 .put("readings", readings)
                 .put("hud_running", hudRunning)
                 .put("readers_waited_ms", readersWaited)
+                .put("recents_opened", recentsOpened)
                 .put("cluster_shows", showing)
                 .put("map_problem", mapProblem == null ? JSONObject.NULL : mapProblem)
                 .put("problem", problem == null ? JSONObject.NULL : problem)

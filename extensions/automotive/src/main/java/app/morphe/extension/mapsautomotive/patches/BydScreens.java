@@ -583,6 +583,11 @@ final class BydScreens {
         lastMode = small ? MODE_SMALL : MODE_FULL;
     }
 
+    /** Whether the driver has another card of the car in front of what we show there. */
+    boolean driversCard() {
+        return cluster != null && cluster.number("getInsNaviDisplayMode") == MODE_OTHER;
+    }
+
     /** Gives the cluster's place back; [source] is {@link #CARD} or {@link #PICTURE}. */
     void stopCluster(int source) {
         asked = 0;
