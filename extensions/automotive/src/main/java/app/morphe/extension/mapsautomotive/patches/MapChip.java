@@ -73,7 +73,8 @@ final class MapChip {
     // Main thread.
     private static boolean installed, ticking, reading, hungLogged;
     private static long readingSince;
-    private static int screenWidth, screenHeight;
+    /** The display's size, read when Maps' content had the size beside it; 0 before a resume's first check. */
+    private static int screenWidth, screenHeight, contentWidth, contentHeight;
     private static Application application;
     private static Handler main, reads;
     private static WeakReference<Activity> front = new WeakReference<>(null);
@@ -238,7 +239,7 @@ final class MapChip {
         return reads;
     }
 
-    /** Why the pill is hidden now, or null to show it. Main thread; no binder call after the first in a resume. */
+    /** Why the pill is hidden now, or null to show it. Main thread; a binder call only when the content's size changed. */
     private static String hideReason(Activity activity) {
         if (!BatteryIcon.mapOn(activity)) return "switched off";
         if (!SafeMode.on(activity, SafeMode.BATTERY_ICON)) return "safe mode";
@@ -248,11 +249,14 @@ final class MapChip {
         if (activity.isInPictureInPictureMode()) return "picture in picture";
         View content = activity.findViewById(android.R.id.content);
         if (!(content instanceof FrameLayout) || content.getWidth() == 0) return "no content view";
-        if (screenWidth == 0) {
+        // Again when the content has another size: BYD's screen turns without a new activity or a new resume.
+        if (screenWidth == 0 || content.getWidth() != contentWidth || content.getHeight() != contentHeight) {
             DisplayMetrics real = new DisplayMetrics();
             display.getRealMetrics(real);
             screenWidth = real.widthPixels;
             screenHeight = real.heightPixels;
+            contentWidth = content.getWidth();
+            contentHeight = content.getHeight();
         }
         // Full screen or a split-screen pane of at least 35% of the width (split panes have the full height).
         if (content.getWidth() < screenWidth * MIN_WIDTH || content.getHeight() < screenHeight * MIN_HEIGHT) return "narrow window";
