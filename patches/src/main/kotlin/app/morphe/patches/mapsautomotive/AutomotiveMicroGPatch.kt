@@ -215,6 +215,7 @@ val automotiveMicroGPatch = bytecodePatch(
         recordGoogleFlags()
         keepOlderRenderer()
         keepTrafficLines()
+        recordRouteRestore()
     }
 
     finalize {
