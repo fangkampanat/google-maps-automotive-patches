@@ -398,7 +398,7 @@ public final class ReportPatch {
     }
 
     private static String versionLine(String patches, String maps, AppLanguage.Language language) {
-        return language.text(Text.REPORT_PATCHES) + patches + " · Google Maps " + maps;
+        return language.format(Text.REPORT_PATCHES, patches) + " · Google Maps " + maps;
     }
 
     private static String appVersion(Context context) {
@@ -431,7 +431,7 @@ public final class ReportPatch {
                 .setTitle(language.text(Text.REPORT_UPDATE_FIRST))
                 .setMessage(language.format(Text.REPORT_THIS_VERSION_CAN_NO_LONGER_SEND_REPORTS, target))
                 .setPositiveButton(language.text(Text.REPORT_UPDATE), (dialog, which) -> UpdateCheck.show(host, null))
-                .setNegativeButton(language.text(Text.REPORT_CANCEL), null)
+                .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                 .show();
     }
 
@@ -476,7 +476,7 @@ public final class ReportPatch {
         imageLayout.gravity = Gravity.CENTER_HORIZONTAL;
         content.addView(image, imageLayout);
         String text = language.text(Text.REPORT_SCAN_IT_WITH_YOUR_PHONE_TO_OPEN)
-                + "\n\n" + language.text(Text.REPORT_REPORT_ID) + entry.id
+                + "\n\n" + language.format(Text.REPORT_REPORT_ID, entry.id)
                 + "\n" + URL.replaceFirst("^https://", "");
         TextView message = views.text(15, views.secondary, false);
         message.setLineSpacing(0, 1.2f);
@@ -490,11 +490,11 @@ public final class ReportPatch {
         }
         ScrollView root = new ScrollView(views.themed);
         root.addView(content);
-        builder.setView(root).setPositiveButton(language.text(Text.REPORT_CLOSE), null);
+        builder.setView(root).setPositiveButton(language.text(Text.COMMON_CLOSE_WINDOW), null);
         Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         boolean browser = hasBrowser(host, view);
-        if (browser) builder.setNeutralButton(language.text(Text.REPORT_OPEN_IN_BROWSER),
+        if (browser) builder.setNeutralButton(language.text(Text.COMMON_OPEN_IN_BROWSER),
                 (dialog, which) -> openLink(host, view, language));
         ReportLog.i(TAG, "conversation dialog: QR version " + code.version + ", mask " + code.mask
                 + (browser ? ", browser" : ", no browser") + ", " + layout.describe(views));
@@ -544,10 +544,10 @@ public final class ReportPatch {
                 : Text.REPORT_SCAN_NONE;
         StringBuilder text = new StringBuilder(language.text(scan));
         if (reportId == null && configured()) {
-            text.append(language.text(Text.REPORT_SEND_A_REPORT_FIRST_IF_YOU_CAN));
+            text.append(' ').append(language.text(Text.REPORT_SEND_A_REPORT_FIRST_IF_YOU_CAN));
         }
         text.append("\n\n");
-        if (reportId != null) text.append(language.text(Text.REPORT_REPORT_ID)).append(reportId).append('\n');
+        if (reportId != null) text.append(language.format(Text.REPORT_REPORT_ID, reportId)).append('\n');
         if (reportId != null && patches == null && maps == null) {
             // An entry from a build before 0.1.5 stored no versions.
             text.append(language.text(Text.REPORT_THIS_REPORT_IS_FROM_AN_EARLIER_BUILD));
@@ -567,11 +567,11 @@ public final class ReportPatch {
         }
         ScrollView root = new ScrollView(views.themed);
         root.addView(content);
-        builder.setView(root).setPositiveButton(language.text(Text.REPORT_CLOSE), null);
+        builder.setView(root).setPositiveButton(language.text(Text.COMMON_CLOSE_WINDOW), null);
         Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         boolean browser = hasBrowser(host, view);
-        if (browser) builder.setNeutralButton(language.text(Text.REPORT_OPEN_IN_BROWSER),
+        if (browser) builder.setNeutralButton(language.text(Text.COMMON_OPEN_IN_BROWSER),
                 (dialog, which) -> openLink(host, view, language));
         ReportLog.i(TAG, "GitHub dialog: " + (code == null ? "no QR code" : "QR version " + code.version + ", mask " + code.mask)
                 + ", filled:" + (idFilled ? " report-id" : "") + (bundleFilled ? " bundle" : "") + (mapsFilled ? " maps" : "")
@@ -691,7 +691,7 @@ public final class ReportPatch {
             TextView title = views.text(16, views.primary, false);
             title.setText(featureName(feature, language));
             TextView sub = views.text(13, views.secondary, false);
-            sub.setText(language.text(Text.REPORT_OFF) + featureOff(feature, language));
+            sub.setText(language.format(Text.REPORT_WHILE_OFF, featureOff(feature, language)));
             texts.addView(title);
             texts.addView(sub);
             row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -718,7 +718,7 @@ public final class ReportPatch {
             new M3.Builder(host)
                     .setTitle(language.text(Text.REPORT_RESTART_THE_APP))
                     .setMessage(language.text(Text.REPORT_THE_APP_CLOSES_AND_OPENS_AGAIN_WITH))
-                    .setPositiveButton(language.text(Text.REPORT_RESTART), (dialog, which) -> {
+                    .setPositiveButton(language.text(Text.COMMON_RESTART), (dialog, which) -> {
                         if (SafeMode.apply(host.getApplicationContext(), chosen)) {
                             pendingSwitches.clear();
                             SafeMode.restartMaps(host);
@@ -726,7 +726,7 @@ public final class ReportPatch {
                             message(host, language.text(Text.REPORT_THE_SWITCHES_COULD_NOT_BE_SAVED_TRY));
                         }
                     })
-                    .setNegativeButton(language.text(Text.REPORT_CANCEL), null)
+                    .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                     .show();
         });
         content.addView(restart);
@@ -734,33 +734,33 @@ public final class ReportPatch {
 
     private static String featureName(String feature, AppLanguage.Language language) {
         switch (feature) {
-            case SafeMode.UI_DENSITY: return language.text(Text.REPORT_DISPLAY_SIZE);
-            case SafeMode.LANGUAGE: return language.text(Text.REPORT_LANGUAGE);
-            case SafeMode.DRIVER_SIDE: return language.text(Text.REPORT_DRIVER_SIDE);
-            case SafeMode.COLOR_SCHEME: return language.text(Text.REPORT_DAY_NIGHT_COLORS);
+            case SafeMode.UI_DENSITY: return language.text(Text.UI_DENSITY_DISPLAY_SIZE);
+            case SafeMode.LANGUAGE: return language.text(Text.APP_LANGUAGE_LANGUAGE);
+            case SafeMode.DRIVER_SIDE: return language.text(Text.DRIVER_SIDE_DRIVER_SIDE);
+            case SafeMode.COLOR_SCHEME: return language.text(Text.COLOR_SCHEME_DAY_NIGHT_COLORS);
             case SafeMode.CLUSTER_SATELLITE: return language.text(Text.REPORT_SATELLITE_ON_THE_CLUSTER_MAP);
             case SafeMode.BUILDINGS_3D: return language.text(Text.REPORT_3D_BUILDINGS);
             case SafeMode.SPEED_LIMITS: return language.text(Text.REPORT_SPEED_LIMITS);
             case SafeMode.HOME_WORK: return language.text(Text.REPORT_HOME_AND_WORK_SHORTCUTS);
             case SafeMode.SEARCH_CARD_COLLAPSED: return language.text(Text.REPORT_SEARCH_CARD_STARTS_COLLAPSED);
             case SafeMode.ZOOM_BUTTONS: return language.text(Text.REPORT_HIDE_ZOOM_BUTTONS);
-            case SafeMode.VEHICLE_ICON: return language.text(Text.REPORT_VEHICLE_ICON);
-            case SafeMode.TRAFFIC_DELAY: return language.text(Text.REPORT_TRAFFIC_DELAY_AND_TRIP_BAR);
-            case SafeMode.FLOATING_MAPS: return language.text(Text.REPORT_FLOATING_WINDOW);
-            case SafeMode.MUSIC_CARD: return language.text(Text.REPORT_MUSIC_CARD);
-            case SafeMode.HUD_CLUSTER: return language.text(Text.REPORT_HUD_AND_INSTRUMENT_CLUSTER);
-            case SafeMode.BYD_BATTERY: return language.text(Text.REPORT_BYD_BATTERY);
+            case SafeMode.VEHICLE_ICON: return language.text(Text.VEHICLE_ICON_VEHICLE_ICON);
+            case SafeMode.TRAFFIC_DELAY: return language.text(Text.TRAFFIC_DELAY_TRAFFIC_DELAY_AND_TRIP_BAR);
+            case SafeMode.FLOATING_MAPS: return language.text(Text.FLOATING_MAPS_FLOATING_WINDOW);
+            case SafeMode.MUSIC_CARD: return language.text(Text.MUSIC_CARD_MUSIC_CARD);
+            case SafeMode.HUD_CLUSTER: return language.text(Text.HUD_CLUSTER_HUD_AND_INSTRUMENT_CLUSTER);
+            case SafeMode.BYD_BATTERY: return language.text(Text.BYD_BATTERY_BYD_BATTERY);
             case SafeMode.DC_CHARGING: return language.text(Text.REPORT_DC_CHARGING_TIMES_FOR_THIS_CAR);
             case SafeMode.ARRIVAL_BAND: return language.text(Text.REPORT_STEADY_BATTERY_ON_ARRIVAL);
-            case SafeMode.BATTERY_ICON: return language.text(Text.REPORT_BATTERY_ICON);
+            case SafeMode.BATTERY_ICON: return language.text(Text.BATTERY_ICON_BATTERY_ICON);
             case SafeMode.CHARGING_DETAILS: return language.text(Text.REPORT_CHARGING_NETWORKS_AND_STATION_DETAILS);
-            case SafeMode.SEND_TO_CAR: return language.text(Text.REPORT_SEND_TO_CAR);
+            case SafeMode.SEND_TO_CAR: return language.text(Text.CAR_NAME_SEND_TO_CAR);
             case SafeMode.MAPS_ACCOUNT: return language.text(Text.REPORT_GOOGLE_ACCOUNT_SWITCH);
             case SafeMode.LOCATION_LOCKOUT_DELAY: return language.text(Text.REPORT_BYD_LOCATION_FLICKER_FIX);
             case SafeMode.GPS_INTERVAL: return language.text(Text.REPORT_BYD_GPS_INTERVAL);
             case SafeMode.MOTION_SENSORS: return language.text(Text.REPORT_BYD_MOTION_SENSORS);
             case SafeMode.WHEEL_SPEED: return language.text(Text.REPORT_BYD_SPEED_FOR_MAPS);
-            case SafeMode.SMOOTH_ARROW: return language.text(Text.REPORT_SMOOTH_ARROW);
+            case SafeMode.SMOOTH_ARROW: return language.text(Text.POSITION_ARROW_SMOOTH_ARROW);
             case SafeMode.EVEN_MOTION: return language.text(Text.REPORT_EVEN_MAP_MOTION);
             case SafeMode.STUCK_POSITION: return language.text(Text.REPORT_STUCK_POSITION_FIX);
             case SafeMode.TUNNEL_ARROW: return language.text(Text.REPORT_TUNNEL_ARROW);
@@ -821,7 +821,7 @@ public final class ReportPatch {
     private static String stateText(ReportStore.Entry entry, AppLanguage.Language language) {
         switch (entry.state) {
             case ReportStore.SENT:
-                return language.text(Text.REPORT_SENT) + entry.id;
+                return language.text(Text.REPORT_SENT) + " · " + entry.id;
             case ReportStore.QUEUED:
                 if (entry.error == null) return language.text(Text.REPORT_WAITING_TO_SEND);
                 if ("network".equals(entry.error)) return language.text(Text.REPORT_WAITING_TO_SEND_NO_INTERNET);
@@ -846,11 +846,10 @@ public final class ReportPatch {
 
     private static String entryDetails(ReportStore.Entry entry, AppLanguage.Language language) {
         SimpleDateFormat local = localFormat(language);
-        String text = language.text(Text.REPORT_MADE) + local.format(new Date(entry.created));
+        String text = language.format(Text.REPORT_MADE, local.format(new Date(entry.created)));
         long expires = ReportBuilder.parseUtc(entry.expiresAt);
         if (ReportStore.SENT.equals(entry.state) && expires != Long.MAX_VALUE) {
-            text += language.text(Text.REPORT_DELETED_AUTOMATICALLY)
-                    + local.format(new Date(expires));
+            text += " · " + language.format(Text.REPORT_DELETED_AUTOMATICALLY, local.format(new Date(expires)));
         }
         return text;
     }
@@ -870,7 +869,7 @@ public final class ReportPatch {
                             }
                             refresh.run();
                         }))
-                .setNegativeButton(language.text(Text.REPORT_CANCEL), null)
+                .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                 .show();
     }
 
@@ -882,7 +881,7 @@ public final class ReportPatch {
         M3.Dialog progress = new M3.Builder(host)
                 .setTitle(getSettingsTitle(host))
                 .setMessage(language.text(Text.REPORT_COLLECTING_THE_REPORT))
-                .setNegativeButton(language.text(Text.REPORT_CANCEL), null)
+                .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                 .show();
         Context app = host.getApplicationContext();
         Utils.runOnBackgroundThread(() -> {
@@ -948,10 +947,11 @@ public final class ReportPatch {
         JSONObject logs = draft.logs();
         JSONArray lines = logs == null ? new JSONArray() : logs.optJSONArray("lines");
         int count = lines == null ? 0 : lines.length(), dropped = logs == null ? 0 : logs.optInt("dropped");
+        String open = " · " + language.text(Text.REPORT_VIEW);
         String droppedText = dropped > 0
-                ? language.format(dropped == 1 ? Text.REPORT_LOG_DROPPED_ONE : Text.REPORT_LOG_DROPPED_MANY, dropped) : "";
-        TextView logRow = views.action(language.format(count == 1 ? Text.REPORT_LOG_LINES_ONE : Text.REPORT_LOG_LINES_MANY,
-                count, droppedText));
+                ? " (" + language.format(dropped == 1 ? Text.REPORT_LOG_DROPPED_ONE : Text.REPORT_LOG_DROPPED_MANY, dropped) + ")" : "";
+        TextView logRow = views.action(language.format(count == 1 ? Text.REPORT_LOG_LINES_ONE : Text.REPORT_LOG_LINES_MANY, count)
+                + droppedText + open);
         logRow.setOnClickListener(view -> showLines(host, language.text(Text.REPORT_LOGS_TO_SEND),
                 strings(lines), language));
         content.addView(logRow);
@@ -964,7 +964,7 @@ public final class ReportPatch {
             String nowText = language.text(now ? Text.REPORT_SYSTEM_LOG_NOW : Text.REPORT_SYSTEM_LOG_LAST_START);
             TextView systemRow = views.action(language.format(
                     systemCount == 1 ? Text.REPORT_SYSTEM_LOG_LINES_ONE : Text.REPORT_SYSTEM_LOG_LINES_MANY,
-                    systemCount, nowText));
+                    systemCount) + " (" + nowText + ")" + open);
             systemRow.setOnClickListener(view -> showLines(host, language.text(Text.REPORT_APP_SYSTEM_LOG_WARNINGS_AND_ERRORS),
                     strings(systemLines), language));
             content.addView(systemRow);
@@ -974,7 +974,7 @@ public final class ReportPatch {
         if (exits != null && exits.length() > 0) {
             int exitCount = exits.length();
             TextView exitRow = views.action(language.format(
-                    exitCount == 1 ? Text.REPORT_EXITS_ONE : Text.REPORT_EXITS_MANY, exitCount));
+                    exitCount == 1 ? Text.REPORT_EXITS_ONE : Text.REPORT_EXITS_MANY, exitCount) + open);
             exitRow.setOnClickListener(view -> showLines(host, language.text(Text.REPORT_WHY_THE_APP_CLOSED), exitLines(exits), language));
             content.addView(exitRow);
         }
@@ -990,8 +990,8 @@ public final class ReportPatch {
                 JSONArray logcat = crash.optJSONArray("logcat");
                 int logcatLines = logcat == null ? 0 : logcat.length();
                 String logcatText = logcatLines == 0 ? ""
-                        : language.format(logcatLines == 1 ? Text.REPORT_CRASH_LOGCAT_ONE : Text.REPORT_CRASH_LOGCAT_MANY, logcatLines);
-                TextView crashRow = views.action(language.format(Text.REPORT_CRASH_FILE, name, logcatText));
+                        : " + " + language.format(logcatLines == 1 ? Text.REPORT_CRASH_LOGCAT_ONE : Text.REPORT_CRASH_LOGCAT_MANY, logcatLines);
+                TextView crashRow = views.action(language.format(Text.REPORT_CRASH_FILE, name) + logcatText + open);
                 crashRow.setOnClickListener(view -> {
                     List<String> shown = new ArrayList<>(Arrays.asList(crash.optString("text").split("\n")));
                     if (logcatLines > 0) {
@@ -1012,7 +1012,7 @@ public final class ReportPatch {
 
         builder.setView(root)
                 .setPositiveButton(language.text(Text.REPORT_SEND), null)
-                .setNegativeButton(language.text(Text.REPORT_CANCEL), null)
+                .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                 .setNeutralButton(language.text(Text.REPORT_VIEW_ALL_DATA), null);
         M3.Dialog dialog = builder.create();
         dialog.setOnShowListener(shown -> {
@@ -1030,26 +1030,25 @@ public final class ReportPatch {
         JSONObject app = object(report, "app"), device = object(report, "device"), byd = report.optJSONObject("byd"),
                 battery = object(report, "battery"), ui = object(report, "ui"), window = object(ui, "window");
         line(text, language.text(Text.REPORT_APP),
-                app.optString("version_name") + language.text(Text.REPORT_PATCHES_2) + app.optString("patches_version"));
+                app.optString("version_name") + " · " + language.format(Text.REPORT_PATCHES_VERSION, app.optString("patches_version")));
         line(text, language.text(Text.REPORT_DEVICE), device.optString("manufacturer") + " " + device.optString("model")
                 + " · Android " + device.optString("android_release"));
         line(text, language.text(Text.REPORT_BYD_CAR), byd == null
                 ? language.text(Text.REPORT_NOT_A_BYD)
-                : byd.isNull("model_id") ? language.text(Text.REPORT_MODEL_ID_UNREADABLE)
-                : language.text(Text.REPORT_MODEL_ID) + byd.optInt("model_id") + ("tested".equals(byd.optString("model_support"))
+                : byd.isNull("model_id") ? language.text(Text.BYD_BATTERY_MODEL_ID_UNREADABLE)
+                : language.format(Text.BYD_BATTERY_MODEL_ID, byd.optInt("model_id")) + " · " + ("tested".equals(byd.optString("model_support"))
                 ? language.text(Text.REPORT_TESTED) : "reported".equals(byd.optString("model_support"))
-                ? language.text(Text.REPORT_REPORTED_WORKING)
-                : language.text(Text.REPORT_UNTESTED)));
+                ? language.text(Text.BYD_BATTERY_REPORTED_WORKING)
+                : language.text(Text.BYD_BATTERY_UNTESTED)));
         String batteryText = report.isNull("battery") ? "–"
-                : !battery.optBoolean("enabled") ? language.text(Text.REPORT_OFF_2)
+                : !battery.optBoolean("enabled") ? language.text(Text.REPORT_OFF)
                 : object(battery, "hybrid").optBoolean("on") ? language.text(Text.REPORT_ON_HYBRID_LEVELS_ONLY)
                 : !battery.optBoolean("active") ? language.text(Text.REPORT_ON_NO_BYD_VEHICLE_SYSTEM)
                 : battery.isNull("soc") ? language.text(Text.REPORT_ON_WAITING_FOR_DATA)
-                : String.format(Locale.ROOT, language.text(Text.REPORT_ON_BATTERY),
-                battery.optDouble("soc"));
-        line(text, language.text(Text.REPORT_BYD_BATTERY), batteryText);
+                : language.format(Text.REPORT_ON_BATTERY, language.number(battery.optDouble("soc"), 0));
+        line(text, language.text(Text.BYD_BATTERY_BYD_BATTERY), batteryText);
         String screen = window.isNull("decor_width_px") ? "–" : window.optInt("decor_width_px") + "×" + window.optInt("decor_height_px");
-        if (window.optBoolean("multi_window")) screen += language.text(Text.REPORT_SPLIT_SCREEN);
+        if (window.optBoolean("multi_window")) screen += " · " + language.text(Text.REPORT_SPLIT_SCREEN);
         if (!ui.isNull("density_applied_dpi")) screen += " · " + ui.optInt("density_applied_dpi") + " dpi";
         line(text, language.text(Text.REPORT_WINDOW), screen);
         JSONObject safeMode = object(report, "safe_mode"), features = object(safeMode, "features");
@@ -1075,7 +1074,7 @@ public final class ReportPatch {
             text.append(redactionName(key, language)).append(' ').append(count);
         }
         if (text.length() == 0) return language.text(Text.REPORT_NO_LOCATIONS_MAP_LINKS_E_MAIL_ADDRESSES);
-        return language.text(Text.REPORT_REMOVED_ON_THIS_DEVICE) + text;
+        return language.format(Text.REPORT_REMOVED_ON_THIS_DEVICE, text);
     }
 
     private static String redactionName(String key, AppLanguage.Language language) {
@@ -1092,7 +1091,9 @@ public final class ReportPatch {
     }
 
     /**
-     * The consent text, version 13: version 12 plus the music apps that are open or played last and whether they play, and the
+     * The consent text. A new version gets a new key (consent_text_v14) and a new {@link ReportBuilder#CONSENT_TEXT_VERSION}, so
+     * a language that has no translation of it shows the English one.
+     * Version 13: version 12 plus the music apps that are open or played last and whether they play, and the
      * car's navigation and media volume. Version 12: version
      * 11 plus the fuel level and range and what the car runs on. Version 11: version
      * 10 plus the older MicroG-RE among the other apps. Version 10: version 9 plus the features Google turns on or off in Maps. Version 9: version 8 plus the setup state for Send to car (battery optimization of the app
@@ -1107,7 +1108,7 @@ public final class ReportPatch {
         String heading = language.text(Text.REPORT_SEND_A_PROBLEM_REPORT_TO_THE_PATCH);
         text.append(heading);
         text.setSpan(new StyleSpan(Typeface.BOLD), 0, heading.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        text.append('\n').append(language.format(Text.REPORT_SENT_APP_AND_PATCH_VERSIONS_DEVICE_AND, reportPlace(context, language)));
+        text.append('\n').append(language.format(Text.REPORT_CONSENT_TEXT_V13, reportPlace(context, language)));
         return text;
     }
 
@@ -1164,7 +1165,7 @@ public final class ReportPatch {
         content.addView(status);
         content.addView(id);
         content.addView(note);
-        builder.setView(content).setPositiveButton(language.text(Text.REPORT_CLOSE), null)
+        builder.setView(content).setPositiveButton(language.text(Text.COMMON_CLOSE_WINDOW), null)
                 .setNeutralButton(language.text(Text.REPORT_QR_CODE_TO_TALK), null);
         M3.Dialog dialog = builder.create();
         // Creates the buttons now, so the QR button is hidden or shown before the first frame.
@@ -1251,12 +1252,12 @@ public final class ReportPatch {
                 return row;
             }
         });
-        builder.setView(list).setPositiveButton(language.text(Text.REPORT_CLOSE), null).show();
+        builder.setView(list).setPositiveButton(language.text(Text.COMMON_CLOSE_WINDOW), null).show();
     }
 
     private static void message(Activity host, String text) {
         new M3.Builder(host).setTitle(getSettingsTitle(host)).setMessage(text)
-                .setPositiveButton(UiDensityPatch.language(host).text(Text.REPORT_OK), null).show();
+                .setPositiveButton(UiDensityPatch.language(host).text(Text.COMMON_OK), null).show();
     }
 
     private static List<String> jsonLines(JSONObject report) {

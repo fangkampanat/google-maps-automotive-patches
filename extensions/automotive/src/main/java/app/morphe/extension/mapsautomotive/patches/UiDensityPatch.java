@@ -295,14 +295,13 @@ public final class UiDensityPatch {
     public static String getSettingsSummary(Context context) {
         AppLanguage.Language language = language(context);
         if (!SafeMode.on(context, SafeMode.UI_DENSITY)) {
-            return language.text(Text.UI_DENSITY_SYSTEM_SIZE_FOR_NOW_BACK_ON_IN)
-                    + ReportPatch.reportPlace(context, language) + ")";
+            return language.format(Text.UI_DENSITY_SYSTEM_SIZE_FOR_NOW_BACK_ON_IN, ReportPatch.reportPlace(context, language));
         }
         String label = describedLabel(context, getTargetDensityDpi(context));
         // Settings shown on a display whose owner set its density (a launcher's): the choice does not apply there.
         int other = ownerDensity(context);
         if (other <= 0) return label;
-        return label + language.format(Text.UI_DENSITY_THIS_SCREEN_USES_ITS_OWN_DPI, other);
+        return label + " · " + language.format(Text.UI_DENSITY_THIS_SCREEN_USES_ITS_OWN_DPI, other);
     }
 
     /**
@@ -327,12 +326,12 @@ public final class UiDensityPatch {
     private static String describedLabel(Context context, int densityDpi) {
         AppLanguage.Language language = language(context);
         int system = systemDpi(), dpi = densityDpi > 0 ? densityDpi : system;
-        String label = dpi == system ? language.text(Text.UI_DENSITY_SYSTEM) + system + " dpi)" : dpi + " dpi";
-        if (dpi == defaultDpi(context, system)) return label + language.text(Text.UI_DENSITY_DEFAULT);
+        String label = dpi == system ? language.format(Text.UI_DENSITY_SYSTEM, system) : dpi + " dpi";
+        if (dpi == defaultDpi(context, system)) return label + " · " + language.text(Text.UI_DENSITY_DEFAULT);
         if (dpi == system) return label;
         return label + " · " + (dpi < system
-                ? language.text(Text.UI_DENSITY_SMALLER_THAN_THE_SYSTEM_BY) + (system - dpi)
-                : language.text(Text.UI_DENSITY_LARGER_THAN_THE_SYSTEM_BY) + (dpi - system));
+                ? language.format(Text.UI_DENSITY_SMALLER_THAN_THE_SYSTEM_BY, system - dpi)
+                : language.format(Text.UI_DENSITY_LARGER_THAN_THE_SYSTEM_BY, dpi - system));
     }
 
     /** The density in use without a stored choice. */
@@ -414,8 +413,8 @@ public final class UiDensityPatch {
                         LinearLayout.LayoutParams.WRAP_CONTENT));
             }
             dialog = builder.setView(content)
-                    .setPositiveButton(on ? language.text(Text.UI_DENSITY_RESTART) : language.text(Text.UI_DENSITY_SAVE), (shown, which) -> save())
-                    .setNegativeButton(language.text(Text.UI_DENSITY_CANCEL), null)
+                    .setPositiveButton(on ? language.text(Text.COMMON_RESTART) : language.text(Text.COMMON_SAVE), (shown, which) -> save())
+                    .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                     .setNeutralButton(language.text(Text.UI_DENSITY_SYSTEM_SIZE), null)
                     .create();
             // In place of the dialog's own listener, which closes it.
@@ -456,10 +455,10 @@ public final class UiDensityPatch {
             chosen = densityDpi;
             value.setText(densityDpi + " dpi");
             String text = densityDpi == system ? language.text(Text.UI_DENSITY_SAME_AS_THE_SYSTEM)
-                    : language.text(Text.UI_DENSITY_SYSTEM_2) + system + " dpi · " + (densityDpi < system
-                    ? language.text(Text.UI_DENSITY_SMALLER_BY) + (system - densityDpi)
-                    : language.text(Text.UI_DENSITY_LARGER_BY) + (densityDpi - system));
-            hint.setText(densityDpi == standard ? text + language.text(Text.UI_DENSITY_DEFAULT) : text);
+                    : language.format(Text.UI_DENSITY_SYSTEM_2, system) + " · " + (densityDpi < system
+                    ? language.format(Text.UI_DENSITY_SMALLER_BY, system - densityDpi)
+                    : language.format(Text.UI_DENSITY_LARGER_BY, densityDpi - system));
+            hint.setText(densityDpi == standard ? text + " · " + language.text(Text.UI_DENSITY_DEFAULT) : text);
             sample.setTextSize(TypedValue.COMPLEX_UNIT_PX, sampleSize(densityDpi));
             // Above the default: 200 on the tested screen, the system's on the others.
             cards.setVisibility(densityDpi > standard ? View.VISIBLE : View.INVISIBLE);
@@ -491,8 +490,7 @@ public final class UiDensityPatch {
         AppLanguage.Language chosen = AppLanguage.language(context);
         if (chosen != null) return chosen;
         try {
-            String tag = context.getResources().getConfiguration().getLocales().get(0).getLanguage();
-            AppLanguage.Language system = AppLanguage.Language.byCode(tag);
+            AppLanguage.Language system = AppLanguage.Language.of(context.getResources().getConfiguration().getLocales().get(0));
             if (system != null) return system;
         } catch (RuntimeException exception) {
             // English below.

@@ -180,8 +180,8 @@ public final class MicroGNotice {
 
     /** Send to car's line for the problem. */
     static String fixLine(UpdateCheck.State s, String version, AppLanguage.Language language) {
-        return language.format(Text.MICRO_G_NOTICE_MORPHE_MICROG_HAS_A_PROBLEM_WITH_MAPS, version)
-                + (s.microgUse == null ? "" : language.format(Text.MICRO_G_NOTICE_USE_INSTEAD, s.microgUse));
+        return s.microgUse == null ? language.format(Text.MICRO_G_NOTICE_MORPHE_MICROG_HAS_A_PROBLEM_WITH_MAPS, version)
+                : language.format(Text.MICRO_G_NOTICE_MORPHE_MICROG_HAS_A_PROBLEM_USE, version, s.microgUse);
     }
 
     /** For the problem report (provider.microg_notice). */
@@ -281,7 +281,7 @@ public final class MicroGNotice {
                 Dialog dialog = new M3.Builder(activity)
                         .setTitle(title)
                         .setMessage(message)
-                        .setPositiveButton(language.text(Text.MICRO_G_NOTICE_OK), null)
+                        .setPositiveButton(language.text(Text.COMMON_OK), null)
                         .setCancelable(true)
                         .create();
                 Utils.showDialog(activity, dialog, true, shown -> markShown(app, key, version));

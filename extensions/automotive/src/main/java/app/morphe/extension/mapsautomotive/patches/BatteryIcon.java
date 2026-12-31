@@ -296,8 +296,7 @@ public final class BatteryIcon {
     public static String getSettingsSummary(Context context) {
         AppLanguage.Language language = UiDensityPatch.language(context);
         if (!SafeMode.on(context, SafeMode.BATTERY_ICON)) {
-            return language.text(Text.BATTERY_ICON_MAPS_ICON_FOR_NOW_BACK_ON_IN)
-                    + ReportPatch.reportPlace(context, language) + ")";
+            return language.format(Text.BATTERY_ICON_MAPS_ICON_FOR_NOW_BACK_ON_IN, ReportPatch.reportPlace(context, language));
         }
         return choiceLabel(stored(context), language);
     }
@@ -327,7 +326,7 @@ public final class BatteryIcon {
         M3.Builder builder = new M3.Builder(host).setTitle(getSettingsTitle(host));
         // The builder's context and colors (Maps' night or day), so the views match the dialog.
         Settings views = new Settings(host, builder.getContext(), builder.colors(), language);
-        M3.Dialog dialog = builder.setView(views.root).setPositiveButton(language.text(Text.BATTERY_ICON_CLOSE), null).create();
+        M3.Dialog dialog = builder.setView(views.root).setPositiveButton(language.text(Text.COMMON_CLOSE_WINDOW), null).create();
         views.dialog = dialog;
         dialog.show();
     }
@@ -360,7 +359,7 @@ public final class BatteryIcon {
             root = new ScrollView(themed);
             root.addView(content);
 
-            TextView label = M3.label(themed, colors, language.text(Text.BATTERY_ICON_BATTERY_ON_ARRIVAL));
+            TextView label = M3.label(themed, colors, language.text(Text.COMMON_BATTERY_ON_ARRIVAL));
             label.setPadding(0, 0, 0, px(8));
             content.addView(label);
             String current = stored(host);
@@ -459,8 +458,7 @@ public final class BatteryIcon {
             // Where the pill can never show, the row says why and does not switch.
             String unavailable = null;
             if (!SafeMode.on(host, SafeMode.BATTERY_ICON) || !MapChip.installed()) {
-                unavailable = language.text(Text.BATTERY_ICON_OFF_FOR_NOW_BACK_ON_IN)
-                        + ReportPatch.reportPlace(host, language) + ")";
+                unavailable = language.format(Text.COMMON_OFF_FOR_NOW, ReportPatch.reportPlace(host, language));
             } else if (!BydBatteryPatch.reads()) {
                 unavailable = language.text(Text.BATTERY_ICON_NEEDS_BYD_BATTERY_RUNNING);
             }
@@ -469,7 +467,7 @@ public final class BatteryIcon {
             if (unavailable != null) {
                 mapStatus.setText(unavailable);
             } else if (!on) {
-                mapStatus.setText(language.text(Text.BATTERY_ICON_OFF));
+                mapStatus.setText(language.text(Text.COMMON_IS_OFF));
             } else {
                 mapStatus.setText(language.text(Text.BATTERY_ICON_NO_SPEED_IN_P_TAP_IT_FOR));
             }
@@ -502,14 +500,14 @@ public final class BatteryIcon {
         new M3.Builder(activity)
                 .setTitle(getSettingsTitle(activity))
                 .setMessage(language.format(Text.BATTERY_ICON_MAPS_RESTARTS_TO_USE_ACTIVE_NAVIGATION_STOPS, label))
-                .setPositiveButton(language.text(Text.BATTERY_ICON_RESTART), (dialog, which) -> {
+                .setPositiveButton(language.text(Text.COMMON_RESTART), (dialog, which) -> {
                     // commit, not apply: the process exits right after.
                     boolean saved = activity.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
                             .edit().putString(KEY_STYLE, choice).commit();
                     ReportLog.i(TAG, "Battery icon set to " + choice + " (saved " + saved + "), restarting");
                     Utils.restartApp(activity);
                 })
-                .setNegativeButton(language.text(Text.BATTERY_ICON_CANCEL), null)
+                .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                 .show();
     }
 
@@ -525,7 +523,7 @@ public final class BatteryIcon {
         new M3.Builder(activity)
                 .setTitle(getSettingsTitle(activity))
                 .setMessage(language.format(Text.BATTERY_ICON_SAVED_IS_USED_ONCE_BATTERY_ICON_IS, choiceLabel(choice, language), ReportPatch.reportPlace(activity, language)))
-                .setPositiveButton(language.text(Text.BATTERY_ICON_OK), null)
+                .setPositiveButton(language.text(Text.COMMON_OK), null)
                 .show();
     }
 

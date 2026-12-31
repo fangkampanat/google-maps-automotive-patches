@@ -201,7 +201,7 @@ final class ApkInstaller {
             }
         }
         listener.show(language.text(Text.APK_INSTALLER_MAPS_HAS_NO_PERMISSION_TO_INSTALL_APPS)
-                + adbCommand(app.getPackageName()), false);
+                + "\n" + adbCommand(app.getPackageName()), false);
     }
 
     /** A reason for the log, and the dialog's text. */
@@ -214,8 +214,9 @@ final class ApkInstaller {
         }
     }
 
+    // After the reason, with the space between the two sentences.
     private static String tryAgain(AppLanguage.Language language) {
-        return language.text(Text.APK_INSTALLER_TAP_DOWNLOAD_AND_INSTALL_TO_TRY_AGAIN);
+        return " " + language.text(Text.APK_INSTALLER_TAP_DOWNLOAD_AND_INSTALL_TO_TRY_AGAIN);
     }
 
     private static void run(Context app, Job job, UpdateCheck.Offer offer) {
@@ -485,7 +486,7 @@ final class ApkInstaller {
 
     /** Android's answer as the dialog says it; [message] is Android's (INSTALL_FAILED_…), shown when it explains more. */
     static String statusText(int status, String message, AppLanguage.Language language) {
-        String detail = message == null || message.trim().isEmpty() ? "" : " (" + (message.length() > 120 ? message.substring(0, 120) + "…" : message.trim()) + ")";
+        String detail = message == null || message.trim().isEmpty() ? "" : message.length() > 120 ? message.substring(0, 120) + "…" : message.trim();
         switch (status) {
             case PackageInstaller.STATUS_FAILURE_ABORTED:
                 return language.text(Text.APK_INSTALLER_THE_INSTALL_WAS_CANCELLED);
@@ -494,16 +495,20 @@ final class ApkInstaller {
                 if (message != null && (message.contains("UPDATE_INCOMPATIBLE") || message.toLowerCase(Locale.ROOT).contains("signature"))) {
                     return language.text(Text.APK_INSTALLER_ANDROID_REFUSED_TO_INSTALL_OVER_THIS_APP);
                 }
-                return language.format(Text.APK_INSTALLER_ANDROID_REFUSED_THE_INSTALL, detail);
+                return withDetail(Text.APK_INSTALLER_ANDROID_REFUSED_THE_INSTALL, Text.APK_INSTALLER_ANDROID_REFUSED_THE_INSTALL_DETAIL, detail, language);
             case PackageInstaller.STATUS_FAILURE_STORAGE:
                 return language.text(Text.APK_INSTALLER_NOT_ENOUGH_SPACE_TO_INSTALL);
             case PackageInstaller.STATUS_FAILURE_BLOCKED:
                 return language.text(Text.APK_INSTALLER_ANDROID_BLOCKED_THE_INSTALL);
             case PackageInstaller.STATUS_FAILURE_INVALID:
-                return language.format(Text.APK_INSTALLER_ANDROID_SAYS_THE_FILE_IS_INVALID, detail);
+                return withDetail(Text.APK_INSTALLER_ANDROID_SAYS_THE_FILE_IS_INVALID, Text.APK_INSTALLER_ANDROID_SAYS_THE_FILE_IS_INVALID_DETAIL, detail, language);
             default:
-                return language.format(Text.APK_INSTALLER_THE_INSTALL_FAILED, detail) + tryAgain(language);
+                return withDetail(Text.APK_INSTALLER_THE_INSTALL_FAILED, Text.APK_INSTALLER_THE_INSTALL_FAILED_DETAIL, detail, language) + tryAgain(language);
         }
+    }
+
+    private static String withDetail(Text plain, Text detailed, String detail, AppLanguage.Language language) {
+        return detail.isEmpty() ? language.text(plain) : language.format(detailed, detail);
     }
 
     /** Every end of a job: the receiver goes, the file goes, the session is abandoned when asked, the job clears. */

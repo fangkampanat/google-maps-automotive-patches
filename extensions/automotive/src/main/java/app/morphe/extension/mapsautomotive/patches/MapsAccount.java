@@ -299,8 +299,7 @@ public final class MapsAccount {
     public static String getSettingsSummary(Context context) {
         AppLanguage.Language language = UiDensityPatch.language(context);
         if (!on()) {
-            return language.text(Text.MAPS_ACCOUNT_THE_FIRST_ACCOUNT_FOR_NOW_BACK_ON)
-                    + ReportPatch.reportPlace(context, language) + ")";
+            return language.format(Text.MAPS_ACCOUNT_THE_FIRST_ACCOUNT_FOR_NOW_BACK_ON, ReportPatch.reportPlace(context, language));
         }
         return summary(language, preferred(context));
     }
@@ -308,10 +307,10 @@ public final class MapsAccount {
     // The row's own text (the row is found by it to change it in place, so never a bare address, which Maps' own
     // views could show): the chosen account, else the one in use.
     private static String summary(AppLanguage.Language language, String preferred) {
-        if (preferred != null && !preferred.isEmpty()) return preferred + language.text(Text.MAPS_ACCOUNT_CHOSEN);
+        if (preferred != null && !preferred.isEmpty()) return language.format(Text.MAPS_ACCOUNT_CHOSEN, preferred);
         String used = inUse, first = naturalFirst;
         if (used != null && first != null) {
-            if (used.equalsIgnoreCase(first)) return used + language.text(Text.MAPS_ACCOUNT_THE_FIRST_ACCOUNT);
+            if (used.equalsIgnoreCase(first)) return language.format(Text.MAPS_ACCOUNT_THE_FIRST_ACCOUNT, used);
             // Switched to another account, then back to "the first account" without a live switch.
             return language.text(Text.MAPS_ACCOUNT_THE_FIRST_ACCOUNT_FROM_THE_NEXT_START);
         }
@@ -336,7 +335,7 @@ public final class MapsAccount {
             new M3.Builder(host)
                     .setTitle(getSettingsTitle(host))
                     .setMessage(language.format(Text.MAPS_ACCOUNT_SWITCHED_OFF_IN_MAPS_USES_THE_FIRST, ReportPatch.reportPlace(host, language)))
-                    .setPositiveButton(language.text(Text.MAPS_ACCOUNT_OK), null)
+                    .setPositiveButton(language.text(Text.COMMON_OK), null)
                     .show();
             return;
         }
@@ -371,11 +370,11 @@ public final class MapsAccount {
                         new M3.Builder(host)
                                 .setTitle(getSettingsTitle(host))
                                 .setMessage(language.text(Text.MAPS_ACCOUNT_SAVED_MAPS_USES_THIS_ACCOUNT_THE_NEXT))
-                                .setPositiveButton(language.text(Text.MAPS_ACCOUNT_OK), null)
+                                .setPositiveButton(language.text(Text.COMMON_OK), null)
                                 .show();
                     }
                 })
-                .setNegativeButton(language.text(Text.MAPS_ACCOUNT_CANCEL), null)
+                .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                 .show();
     }
 

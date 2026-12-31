@@ -290,8 +290,7 @@ public final class VehicleIcon {
     public static String getSettingsSummary(Context context) {
         AppLanguage.Language language = UiDensityPatch.language(context);
         if (!SafeMode.on(context, SafeMode.VEHICLE_ICON)) {
-            return language.text(Text.VEHICLE_ICON_ARROW_FOR_NOW_BACK_ON_IN)
-                    + ReportPatch.reportPlace(context, language) + ")";
+            return language.format(Text.VEHICLE_ICON_ARROW_FOR_NOW_BACK_ON_IN, ReportPatch.reportPlace(context, language));
         }
         return choice(context).label(language);
     }
@@ -362,10 +361,10 @@ public final class VehicleIcon {
         String message = !VehicleModels.hasServer()
                 ? language.text(Text.VEHICLE_ICON_AN_ICON_IS_DOWNLOADED_FROM_GOOGLE_ONCE)
                 : language.text(Text.VEHICLE_ICON_THE_ICON_YOU_CHOOSE_IS_DOWNLOADED_ONCE);
-        message += language.text(Text.VEHICLE_ICON_UNTIL_THEN_YOU_SEE_THE_ONE_YOU);
-        if (Boolean.TRUE.equals(asking)) message += language.text(Text.VEHICLE_ICON_LOOKING_FOR_OTHER_CARS);
+        message += " " + language.text(Text.VEHICLE_ICON_UNTIL_THEN_YOU_SEE_THE_ONE_YOU);
+        if (Boolean.TRUE.equals(asking)) message += "\n\n" + language.text(Text.VEHICLE_ICON_LOOKING_FOR_OTHER_CARS);
         if (Boolean.FALSE.equals(asking)) {
-            message += language.text(Text.VEHICLE_ICON_OTHER_CARS_CAN_T_BE_LISTED_NOW);
+            message += "\n\n" + language.text(Text.VEHICLE_ICON_OTHER_CARS_CAN_T_BE_LISTED_NOW);
         }
         return new M3.Builder(host)
                 .setTitle(getSettingsTitle(host))
@@ -374,7 +373,7 @@ public final class VehicleIcon {
                     dialog.dismiss();
                     if (which != selected) choose(host, choices.get(which), container, subtitle);
                 })
-                .setNegativeButton(language.text(Text.VEHICLE_ICON_CANCEL), null)
+                .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                 .show();
     }
 

@@ -2173,10 +2173,9 @@ public final class FloatingMaps {
     public static String getSettingsSummary(Context context) {
         AppLanguage.Language language = UiDensityPatch.language(context);
         if (!SafeMode.on(context, SafeMode.FLOATING_MAPS)) {
-            return language.text(Text.FLOATING_MAPS_OFF_FOR_NOW_BACK_ON_IN)
-                    + ReportPatch.reportPlace(context, language) + ")";
+            return language.format(Text.COMMON_OFF_FOR_NOW, ReportPatch.reportPlace(context, language));
         }
-        if (!userOn(context)) return language.text(Text.FLOATING_MAPS_OFF);
+        if (!userOn(context)) return language.text(Text.COMMON_OFF);
         if (pipChosen(context)) return language.text(Text.FLOATING_MAPS_ON_PICTURE_IN_PICTURE);
         if (refusal(context) != null) {
             return pipAvailable(context)
@@ -2186,7 +2185,7 @@ public final class FloatingMaps {
         if (!Settings.canDrawOverlays(context)) {
             return language.text(Text.FLOATING_MAPS_ON_NOT_ALLOWED_YET);
         }
-        return language.text(Text.FLOATING_MAPS_ON);
+        return language.text(Text.COMMON_ON);
     }
 
     /** Injection point: the row's click action. */
@@ -2205,16 +2204,15 @@ public final class FloatingMaps {
         AppLanguage.Language language = UiDensityPatch.language(host);
         M3.Builder builder = new M3.Builder(host).setTitle(getSettingsTitle(host));
         if (!SafeMode.on(host, SafeMode.FLOATING_MAPS)) {
-            builder.setMessage(language.text(Text.FLOATING_MAPS_IT_IS_SWITCHED_OFF_IN)
-                            + ReportPatch.reportPlace(host, language) + language.text(Text.FLOATING_MAPS_TEXT))
-                    .setPositiveButton(language.text(Text.FLOATING_MAPS_CLOSE), null)
+            builder.setMessage(language.format(Text.FLOATING_MAPS_IT_IS_SWITCHED_OFF_IN, ReportPatch.reportPlace(host, language)))
+                    .setPositiveButton(language.text(Text.COMMON_CLOSE_WINDOW), null)
                     .show();
             return;
         }
         // The builder's context and colors (Maps' night or day), so the views match the dialog.
         SettingsViews views = new SettingsViews(host, builder.getContext(), builder.colors());
         M3.Dialog dialog = builder.setView(views.root)
-                .setPositiveButton(language.text(Text.FLOATING_MAPS_CLOSE), null).create();
+                .setPositiveButton(language.text(Text.COMMON_CLOSE_WINDOW), null).create();
         views.dialog = dialog;
         views.update();
         dialog.show();
@@ -2291,7 +2289,7 @@ public final class FloatingMaps {
             if (hasPage) {
                 permissionText.setText(language.text(Text.FLOATING_MAPS_THE_WINDOW_NEEDS_DISPLAY_OVER_OTHER_APPS));
                 TextView allow = text(16, accent, true);
-                allow.setText(language.text(Text.FLOATING_MAPS_ALLOW));
+                allow.setText(language.text(Text.COMMON_ALLOW));
                 allow.setMinHeight(px(48));
                 allow.setGravity(Gravity.CENTER_VERTICAL);
                 selectable(allow);
@@ -2299,7 +2297,7 @@ public final class FloatingMaps {
                 permission.addView(allow);
             } else {
                 permissionText.setText(language.text(Text.FLOATING_MAPS_THE_WINDOW_NEEDS_DISPLAY_OVER_OTHER_APPS_2)
-                        + "adb shell appops set " + host.getPackageName() + " SYSTEM_ALERT_WINDOW allow");
+                        + "\nadb shell appops set " + host.getPackageName() + " SYSTEM_ALERT_WINDOW allow");
                 permissionText.setTextIsSelectable(true);
             }
             content.addView(permission);
@@ -2348,7 +2346,7 @@ public final class FloatingMaps {
             homeRow.setPadding(0, px(4), 0, px(4));
             windowSection.addView(homeRow);
 
-            String[] sizeNames = language.texts(Text.FLOATING_MAPS_SMALL_MEDIUM);
+            String[] sizeNames = language.texts(TextList.FLOATING_MAPS_SMALL_MEDIUM);
             sizeChips = chipRow(language.text(Text.FLOATING_MAPS_SIZE), sizeNames, choice -> setSize(host, choice));
             sizeTitle = (TextView) windowSection.getChildAt(windowSection.getChildCount() - 2);
             String[] opacityNames = new String[OPACITIES.length];
@@ -2392,7 +2390,7 @@ public final class FloatingMaps {
             boolean noGear = pip && only && byd && !gearReadable;
             String version = "(Android " + Build.VERSION.RELEASE + ")";
             toggle.setChecked(on);
-            status.setText(!on ? language.text(Text.FLOATING_MAPS_OFF)
+            status.setText(!on ? language.text(Text.COMMON_OFF)
                     : refused && pipSupported ? language.format(Text.FLOATING_MAPS_THIS_SYSTEM_REFUSES_THE_FLOATING_WINDOW_USE, version)
                     : refused ? language.format(Text.FLOATING_MAPS_THIS_SYSTEM_REFUSES_THE_FLOATING_WINDOW_TURN, version)
                     : allowed ? language.text(Text.FLOATING_MAPS_ON_SHOWS_WHEN_ANOTHER_SCREEN_COVERS_MAPS)

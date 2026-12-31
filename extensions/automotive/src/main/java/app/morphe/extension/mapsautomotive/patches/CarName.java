@@ -211,11 +211,10 @@ public final class CarName {
     public static String getSettingsSummary(Context context) {
         AppLanguage.Language language = UiDensityPatch.language(context);
         if (!SafeMode.on(context, SafeMode.SEND_TO_CAR)) {
-            return language.text(Text.CAR_NAME_MAPS_NAME_FOR_NOW_BACK_ON_IN)
-                    + ReportPatch.reportPlace(context, language) + ")";
+            return language.format(Text.CAR_NAME_MAPS_NAME_FOR_NOW_BACK_ON_IN, ReportPatch.reportPlace(context, language));
         }
         String name = storedName(context);
-        String shown = name != null ? name : mapsName(context) + language.text(Text.CAR_NAME_MAPS_NAME);
+        String shown = name != null ? name : language.format(Text.CAR_NAME_MAPS_NAME, mapsName(context));
         // The status first: a long name is cut at the row's end.
         return SendToCarStatus.rowStatus(context, language) + " · " + shown;
     }
@@ -260,8 +259,8 @@ public final class CarName {
         builder.setTitle(editorTitle(host))
                 .setMessage(language.text(Text.CAR_NAME_PHONE_GOOGLE_MAPS_SHOWS_THIS_NAME_FOR))
                 .setView(frame)
-                .setPositiveButton(language.text(Text.CAR_NAME_SAVE), (dialog, which) -> saveTyped(host, input.getText().toString(), current))
-                .setNegativeButton(language.text(Text.CAR_NAME_CANCEL), null);
+                .setPositiveButton(language.text(Text.COMMON_SAVE), (dialog, which) -> saveTyped(host, input.getText().toString(), current))
+                .setNegativeButton(language.text(Text.COMMON_CANCEL), null);
         if (current != null) {
             builder.setNeutralButton(language.text(Text.CAR_NAME_USE_MAPS_NAME),
                     (dialog, which) -> save(host, null, current));
@@ -307,7 +306,7 @@ public final class CarName {
             new M3.Builder(activity)
                     .setTitle(editorTitle(activity))
                     .setMessage(language.format(Text.CAR_NAME_SAVED_THIS_NAME_IS_USED_ONCE_SEND, ReportPatch.reportPlace(activity, language)))
-                    .setPositiveButton(language.text(Text.CAR_NAME_OK), null)
+                    .setPositiveButton(language.text(Text.COMMON_OK), null)
                     .show();
         }
     }
@@ -319,7 +318,7 @@ public final class CarName {
         new M3.Builder(activity)
                 .setTitle(editorTitle(activity))
                 .setMessage(language.text(Text.CAR_NAME_SAVED_THE_APP_SENDS_THE_NAME_TO))
-                .setPositiveButton(language.text(Text.CAR_NAME_RESTART), (dialog, which) -> {
+                .setPositiveButton(language.text(Text.COMMON_RESTART), (dialog, which) -> {
                     ReportLog.i(TAG, "restarting for the car name");
                     Utils.restartApp(activity);
                 })

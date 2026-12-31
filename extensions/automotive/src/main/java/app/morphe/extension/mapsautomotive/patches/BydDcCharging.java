@@ -130,7 +130,7 @@ final class BydDcCharging {
      * why. A new choice reaches Maps at the next reading (10 s).
      */
     static synchronized String caption(AppLanguage.Language language, BydDcCurve.Plan sent, int none) {
-        String learning = learner.charging() ? language.text(Text.BYD_DC_CHARGING_LEARNING_THIS_CHARGE) : "";
+        String learning = learner.charging() ? " · " + language.text(Text.BYD_DC_CHARGING_LEARNING_THIS_CHARGE) : "";
         if (sent == null && none == NONE_TABLE) {
             return (language.text(Text.BYD_DC_CHARGING_THIS_CAR_S_TABLE_HAS_BYD_S)) + learning;
         }
@@ -139,7 +139,7 @@ final class BydDcCharging {
         }
         if (choiceKw != AUTO) {
             boolean sentNow = sent != null && BydDcCurve.Plan.SET.equals(sent.source) && sent.peakW == choiceKw * 1000;
-            return (sentNow ? language.text(Text.BYD_DC_CHARGING_MAPS_TIMES_CHARGING_STOPS_FROM) + choiceKw + "\u00a0kW"
+            return (sentNow ? language.format(Text.BYD_DC_CHARGING_MAPS_TIMES_CHARGING_STOPS_FROM, choiceKw)
                     : language.format(Text.BYD_DC_CHARGING_MAPS_GETS_KW_IN_A_FEW_SECONDS, choiceKw)) + learning;
         }
         if (sent != null && !BydDcCurve.Plan.LEARNED.equals(sent.source)) {
@@ -148,13 +148,13 @@ final class BydDcCharging {
         if (learner.sessions > 0 && sent == null) {
             return (learnedPeakW == 0
                     ? language.text(Text.BYD_DC_CHARGING_AUTO_NO_DC_CHARGE_BETWEEN_AND_WITH)
-                    : String.format(java.util.Locale.ROOT, language.text(Text.BYD_DC_CHARGING_AUTO_THE_LEARNED_KW_IS_OUTSIDE_KW),
+                    : language.format(Text.BYD_DC_CHARGING_AUTO_THE_LEARNED_KW_IS_OUTSIDE_KW,
                     Math.round(learnedPeakW / 1000.0), BydDcCurve.MIN_PEAK_KW, BydDcCurve.MAX_PEAK_KW)) + learning;
         }
         if (sent != null) {
             // The fastest band as the battery took it, averaged over the fast charges; the peak sent is the charger-side
             // figure the curves scale from.
-            return String.format(java.util.Locale.ROOT, language.text(Text.BYD_DC_CHARGING_AUTO_FROM_DC_CHARGES_WITH_MAPS_OPEN),
+            return language.format(Text.BYD_DC_CHARGING_AUTO_FROM_DC_CHARGES_WITH_MAPS_OPEN,
                     learner.sessions, Math.round(learner.bestBandW() / 1000.0)) + learning;
         }
         return (language.text(Text.BYD_DC_CHARGING_AUTO_LEARNED_FROM_DC_CHARGES_WITH_MAPS)) + learning;

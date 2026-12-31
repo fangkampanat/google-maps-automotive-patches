@@ -1,0 +1,20 @@
+name: Translation
+description: Add your language, or fix a text in the app
+body:
+  - type: markdown
+    attributes:
+      value: "How to translate: [docs/translations.md](https://github.com/fangkampanat/google-maps-automotive-patches/blob/main/docs/translations.md)"
+  - type: input
+    id: language
+    attributes:
+      label: Language
+      placeholder: Portuguese (Brazil)
+    validations:
+      required: true
+  - type: textarea
+    id: translation
+    attributes:
+      label: Translation
+      description: Drop your translated file here. To fix only a few texts, write what the app shows now and what it should say.
+    validations:
+      required: true

@@ -304,12 +304,11 @@ final class SendToCarStatus {
         List<String> fixes = new ArrayList<>(), unknown = new ArrayList<>(), passed = new ArrayList<>();
         if (!s.switchedOn) {
             String place = s.switchPlace;
-            fixes.add(language.text(Text.SEND_TO_CAR_STATUS_SEND_TO_CAR_IS_SWITCHED_OFF_ITS)
-                    + (place == null ? language.text(Text.SEND_TO_CAR_STATUS_THE_REPORT_SCREEN) : place)
-                    + language.text(Text.SEND_TO_CAR_STATUS_TEXT));
+            fixes.add(language.format(Text.SEND_TO_CAR_STATUS_SEND_TO_CAR_IS_SWITCHED_OFF_ITS,
+                    place == null ? language.text(Text.SEND_TO_CAR_STATUS_THE_REPORT_SCREEN) : place));
         }
         if (!s.microgInstalled) {
-            fixes.add(language.text(Text.SEND_TO_CAR_STATUS_MORPHE_MICROG_IS_NOT_INSTALLED));
+            fixes.add(language.text(Text.MICRO_G_MORPHE_MICROG_IS_NOT_INSTALLED));
         } else {
             if (s.microgNotice != null) fixes.add(MicroGNotice.fixLine(s.microgNotice, s.microgNoticeVersion, language));
             else passed.add(("Morphe MicroG " + (s.microgVersion == null ? "" : s.microgVersion)).trim());
@@ -359,9 +358,7 @@ final class SendToCarStatus {
         }
         lines.add(ownChecks(language));
         if (!passed.isEmpty()) {
-            StringBuilder ok = new StringBuilder(language.text(Text.SEND_TO_CAR_STATUS_OK));
-            for (int i = 0; i < passed.size(); i++) ok.append(i == 0 ? "" : " · ").append(passed.get(i));
-            lines.add(ok.toString());
+            lines.add(language.format(Text.SEND_TO_CAR_STATUS_PASSED, String.join(" · ", passed)));
         }
         return lines;
     }
@@ -374,14 +371,14 @@ final class SendToCarStatus {
     /** The name phone Maps should list; what Maps last tried to send only while that is not this name. */
     static String carNameLine(Snapshot s, AppLanguage.Language language, long nowMs, TimeZone zone) {
         String name = s.carName == null ? "Vehicle 1" : s.carName;
-        StringBuilder line = new StringBuilder(language.format(Text.SEND_TO_CAR_STATUS_CAR_NAME_ON_THE_PHONE, name));
-        if (s.mapsName) line.append(language.text(Text.SEND_TO_CAR_STATUS_MAPS_NAME));
+        String line = language.format(s.mapsName ? Text.SEND_TO_CAR_STATUS_CAR_NAME_ON_THE_PHONE_MAPS_NAME
+                : Text.SEND_TO_CAR_STATUS_CAR_NAME_ON_THE_PHONE, name);
         if (s.uploadAt <= 0) {
-            line.append(language.text(Text.SEND_TO_CAR_STATUS_MAPS_HAS_NOT_TRIED_TO_SEND_IT));
+            line = language.format(Text.SEND_TO_CAR_STATUS_MAPS_HAS_NOT_TRIED_TO_SEND_IT, line);
         } else if (s.uploadName != null && !s.uploadName.equals(name)) {
-            line.append(language.format(Text.SEND_TO_CAR_STATUS_MAPS_LAST_TRIED_TO_SEND_AT_THE, s.uploadName, clock(s.uploadAt, nowMs, zone, language)));
+            line = language.format(Text.SEND_TO_CAR_STATUS_MAPS_LAST_TRIED_TO_SEND_AT_THE, line, s.uploadName, clock(s.uploadAt, nowMs, zone, language));
         }
-        return line.toString();
+        return line;
     }
 
     /**
@@ -477,8 +474,7 @@ final class SendToCarStatus {
         if (minutes < 120) return language.format(Text.SEND_TO_CAR_STATUS_MIN, minutes);
         long hours = minutes / 60;
         if (hours < 48) return language.format(Text.SEND_TO_CAR_STATUS_H, hours);
-        long days = hours / 24;
-        return language.format(days == 1 ? Text.SEND_TO_CAR_STATUS_AGE_DAYS_ONE : Text.SEND_TO_CAR_STATUS_AGE_DAYS_MANY, days);
+        return language.format(Text.SEND_TO_CAR_STATUS_DAYS, hours / 24);
     }
 
     /** "13:36" today, else "8 Nov 13:36" (Thai month names on a Thai system), in the head unit's time zone. */
@@ -545,7 +541,7 @@ final class SendToCarStatus {
             M3.Builder builder = new M3.Builder(host);
             M3.Dialog dialog = builder.setTitle(CarName.getSettingsTitle(host))
                     .setView(content(host, builder.getContext(), builder.colors(), message, snapshot.switchedOn, language))
-                    .setPositiveButton(language.text(Text.SEND_TO_CAR_STATUS_CLOSE), null)
+                    .setPositiveButton(language.text(Text.COMMON_CLOSE), null)
                     .setNegativeButton(language.text(Text.SEND_TO_CAR_STATUS_CAR_NAME),
                             (shown, which) -> CarName.showEditor(host, container))
                     .setNeutralButton(language.text(Text.SEND_TO_CAR_STATUS_RESTART), (shown, which) -> confirmRestart(host))
@@ -586,11 +582,11 @@ final class SendToCarStatus {
             new M3.Builder(host)
                     .setTitle(CarName.getSettingsTitle(host))
                     .setMessage(language.text(Text.SEND_TO_CAR_STATUS_RESTART_THE_APP_NOW_IT_SENDS_THE))
-                    .setPositiveButton(language.text(Text.SEND_TO_CAR_STATUS_RESTART_2), (dialog, which) -> {
+                    .setPositiveButton(language.text(Text.COMMON_RESTART), (dialog, which) -> {
                         ReportLog.i(TAG, "restarting for Send to car");
                         Utils.restartApp(host);
                     })
-                    .setNegativeButton(language.text(Text.SEND_TO_CAR_STATUS_CANCEL), null)
+                    .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                     .show();
         } catch (RuntimeException error) {
             ReportLog.w(TAG, "restart not offered", error);

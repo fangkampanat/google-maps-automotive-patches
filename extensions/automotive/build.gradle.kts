@@ -1,13 +1,13 @@
 import com.android.build.api.dsl.ApplicationExtension
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+import groovy.json.JsonException
 import groovy.json.JsonSlurper
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
-import org.gradle.api.tasks.compile.JavaCompile
-
-
+import java.util.Locale
 
 // The extension's texts live in src/main/translations: one JSON file per language, keyed by message, and
 // languages.json with the list, names, locales and case-folding of the languages. This task checks them and generates
@@ -37,12 +37,28 @@ abstract class GenerateTranslations : DefaultTask() {
         return out.append('"').toString()
     }
 
-    private fun enumName(key: String): String = key.uppercase().replace('.', '_').replace('-', '_')
+    private fun enumName(key: String): String = key.uppercase().replace('.', '_')
+
+    private fun readJson(file: File): Map<*, *> {
+        if (!file.isFile) throw GradleException("Missing translation file ${file.name}")
+        // Some editors start a file with a byte order mark.
+        val content = file.readText().removePrefix("\uFEFF")
+        val json = try {
+            JsonSlurper().parseText(content)
+        } catch (error: JsonException) {
+            throw GradleException("${file.name} is not valid JSON: ${error.message}", error)
+        }
+        // The reader keeps the last of two equal keys without a word.
+        val twice = Regex("(?m)^\\s*\"([a-z0-9_.]+)\"\\s*:").findAll(content).map { it.groupValues[1] }.groupingBy { it }.eachCount()
+            .filter { it.value > 1 && '.' in it.key }.keys
+        if (twice.isNotEmpty()) throw GradleException("${file.name}: more than one ${twice.take(5).joinToString()}")
+        return json as? Map<*, *> ?: throw GradleException("${file.name} must be a JSON object")
+    }
 
     @TaskAction
     fun generate() {
         val dir = translationsDir.get().asFile
-        val root = JsonSlurper().parse(dir.resolve("languages.json")) as Map<*, *>
+        val root = readJson(dir.resolve("languages.json"))
         val source = root["source"] as? String ?: throw GradleException("languages.json needs a source language")
         if (source != "en") throw GradleException("languages.json: source must be en")
         val languageList = root["languages"] as? List<*> ?: throw GradleException("languages.json needs languages")
@@ -50,21 +66,27 @@ abstract class GenerateTranslations : DefaultTask() {
         val languages = languageList.map { raw ->
             val entry = raw as? Map<*, *> ?: throw GradleException("languages.json: each language must be an object")
             val code = entry["code"] as? String ?: throw GradleException("languages.json: a language has no code")
-            if (!Regex("[a-z]{2,3}(-[A-Za-z0-9]+)*").matches(code)) throw GradleException("languages.json: bad code $code")
+            // The app compares it with the head unit's language, which Android gives in its shortest form, and adds the head unit's region.
+            if (!Regex("[a-z]{2,3}").matches(code)) throw GradleException("languages.json: code $code must be 2 or 3 small letters, such as pt")
+            Locale.getISOLanguages().firstOrNull { code.length == 3 && Locale.forLanguageTag(it).isO3Language == code }
+                ?.let { throw GradleException("languages.json: code $code must be its two-letter form $it") }
             val name = entry["name"] as? String ?: throw GradleException("languages.json: $code has no name")
             val locale = entry["locale"] as? String ?: throw GradleException("languages.json: $code has no locale")
+            if (Locale.forLanguageTag(locale).language != Locale.forLanguageTag(code).language) {
+                throw GradleException("languages.json: locale $locale must be $code or $code and a region, such as pt-BR")
+            }
             val lowercase = entry["lowercase"] as? Boolean ?: throw GradleException("languages.json: $code has no lowercase")
             mapOf("code" to code, "name" to name, "locale" to locale, "lowercase" to lowercase)
         }
         val codes = languages.map { it["code"] as String }
         if (codes.toSet().size != codes.size) throw GradleException("languages.json: duplicate language code")
         if (!codes.contains(source)) throw GradleException("languages.json: source language $source is not listed")
-        if (!codes.contains("en")) throw GradleException("languages.json: English en is required as the fallback")
+
+        fun parts(value: Any): List<String> = if (value is List<*>) value.map { it as String } else listOf(value as String)
 
         fun readLanguage(code: String): Map<String, Any> {
             val file = dir.resolve("$code.json")
-            if (!file.isFile) throw GradleException("Missing translation file ${file.name}")
-            val map = JsonSlurper().parse(file) as? Map<*, *> ?: throw GradleException("${file.name} must be a JSON object")
+            val map = readJson(file)
             val out = LinkedHashMap<String, Any>()
             for ((rawKey, rawValue) in map) {
                 val key = rawKey as? String ?: throw GradleException("${file.name}: a key is not a string")
@@ -74,19 +96,22 @@ abstract class GenerateTranslations : DefaultTask() {
                     is List<*> -> rawValue.map { it as? String ?: throw GradleException("${file.name}: $key list has a non-string") }
                     else -> throw GradleException("${file.name}: $key must be a string or an array of strings")
                 }
+                // Whole sentences: a text with a space or line break at an end is a part of one, which another language may
+                // need to put elsewhere.
+                if (parts(out.getValue(key)).any { it != it.trim() }) {
+                    throw GradleException("${file.name}: $key starts or ends with a space or a line break")
+                }
             }
             return out
         }
 
         val sourceTexts = readLanguage(source)
         if (sourceTexts.isEmpty()) throw GradleException("$source.json has no texts")
+        sourceTexts.entries.firstOrNull { "" in parts(it.value) }?.let { throw GradleException("$source.json: ${it.key} is empty") }
         val keys = sourceTexts.keys.sorted()
         val placeholders = Regex("\\{([0-9]+)\\}")
-        fun placeholderSet(value: Any): Set<String> = when (value) {
-            is String -> placeholders.findAll(value).map { it.groupValues[1] }.toSet()
-            is List<*> -> value.flatMap { placeholderSet(it as String) }.toSet()
-            else -> emptySet()
-        }
+        fun placeholderSet(value: Any): Set<String> =
+            parts(value).flatMap { text -> placeholders.findAll(text).map { it.groupValues[1] } }.toSet()
 
         val textsByLanguage = LinkedHashMap<String, Map<String, Any>>()
         textsByLanguage[source] = sourceTexts
@@ -100,7 +125,8 @@ abstract class GenerateTranslations : DefaultTask() {
             for (key in keys) {
                 val fallback = sourceTexts.getValue(key)
                 val value = texts[key]
-                if (value == null) {
+                // An empty text is one not translated yet.
+                if (value == null || "" in parts(value)) {
                     missingCount++
                     complete[key] = fallback
                     continue
@@ -123,105 +149,59 @@ abstract class GenerateTranslations : DefaultTask() {
         outDir.mkdirs()
 
         val enumNames = HashMap<String, String>()
-        val text = StringBuilder()
-        text.append("package app.morphe.extension.mapsautomotive.patches;\n\n")
-        text.append("/** Generated from src/main/translations by generateTranslations. Do not edit. */\n")
-        text.append("public enum Text {\n")
-        for ((index, key) in keys.withIndex()) {
-            val name = enumName(key)
-            val previous = enumNames.put(name, key)
-            if (previous != null) throw GradleException("Keys $previous and $key map to the same Java name $name")
-            text.append("    ").append(name).append("(").append(javaString(key))
-            val isList = sourceTexts.getValue(key) is List<*>
-            if (!isList) {
-                text.append(", new String[]{")
-                text.append(codes.joinToString(", ") { javaString(textsByLanguage.getValue(it).getValue(key) as String) })
-                text.append("}")
-            } else {
-                text.append(", null, new String[][]{")
-                text.append(codes.joinToString(", ") { code ->
-                    val list = textsByLanguage.getValue(code).getValue(key) as List<*>
-                    "{" + list.joinToString(", ") { javaString(it as String) } + "}"
-                })
-                text.append("}")
-            }
-            text.append(")").append(if (index == keys.lastIndex) ";" else ",").append("\n")
+        for (key in keys) {
+            val previous = enumNames.put(enumName(key), key)
+            if (previous != null) throw GradleException("Keys $previous and $key map to the same Java name ${enumName(key)}")
         }
-        text.append("""
-    private final String key;
-    private final String[] values;
-    private final String[][] lists;
+        val header = "package app.morphe.extension.mapsautomotive.patches;\n\n" +
+            "/** Generated from src/main/translations by generateTranslations. Do not edit. */\n"
 
-    Text(String key, String[] values) {
-        this(key, values, null);
-    }
+        // Texts and lists have a type each, so a list asked for as a text does not compile.
+        fun keyClass(name: String, values: List<String>, type: String, table: String) = buildString {
+            append(header).append("public enum ").append(name).append(" {\n")
+            append(values.joinToString(",\n", postfix = ";\n") { "    " + enumName(it) })
+            append("\n    ").append(type).append(" get(AppLanguage.Language language) {\n")
+            append("        return LanguageCatalog.").append(table).append("(language.index())[ordinal()];\n    }\n}\n")
+        }
+        val (listKeys, textKeys) = keys.partition { sourceTexts.getValue(it) is List<*> }
+        outDir.resolve("Text.java").writeText(keyClass("Text", textKeys, "String", "texts"))
+        outDir.resolve("TextList.java").writeText(keyClass("TextList", listKeys, "String[]", "lists"))
 
-    Text(String key, String[] values, String[][] lists) {
-        this.key = key;
-        this.values = values;
-        this.lists = lists;
-    }
-
-    public String key() {
-        return key;
-    }
-
-    public String get(AppLanguage.Language language) {
-        if (values == null) throw new IllegalArgumentException(key + " is a text list");
-        return values[language.index()];
-    }
-
-    /** Replaces {0}, {1}... with the arguments, keeping printf placeholders for a later String.format. */
-    public String format(AppLanguage.Language language, Object... args) {
-        String text = get(language);
-        if (args == null || args.length == 0 || text.indexOf('{') < 0) return text;
-        StringBuilder out = new StringBuilder(text.length() + 16);
-        for (int index = 0; index < text.length(); index++) {
-            char c = text.charAt(index);
-            if (c == '{') {
-                int end = index + 1;
-                while (end < text.length() && end - index <= 4 && text.charAt(end) >= '0' && text.charAt(end) <= '9') end++;
-                if (end > index + 1 && end < text.length() && text.charAt(end) == '}') {
-                    int arg = 0;
-                    for (int pos = index + 1; pos < end; pos++) arg = arg * 10 + (text.charAt(pos) - '0');
-                    if (arg < args.length) {
-                        out.append(args[arg]);
-                        index = end;
-                        continue;
-                    }
+        // One class per language, in the order of the keys: Android loads only the language in use, and the number of
+        // languages does not reach Java's size limit for one method.
+        fun languageClass(code: String) = "Texts" + code.replaceFirstChar { it.uppercase() }
+        for (code in codes) {
+            val texts = textsByLanguage.getValue(code)
+            outDir.resolve(languageClass(code) + ".java").writeText(buildString {
+                append(header).append("final class ").append(languageClass(code)).append(" {\n    static final String[] TEXTS = {\n")
+                for (key in textKeys) append("        ").append(javaString(texts.getValue(key) as String)).append(",\n")
+                append("    };\n    static final String[][] LISTS = {\n")
+                for (key in listKeys) {
+                    append((texts.getValue(key) as List<*>).joinToString(", ", "        {", "},\n") { javaString(it as String) })
                 }
-            }
-            out.append(c);
+                append("    };\n}\n")
+            })
         }
-        return out.toString();
-    }
-
-    public String[] lines(AppLanguage.Language language) {
-        if (lists == null) throw new IllegalArgumentException(key + " is not a text list");
-        return lists[language.index()].clone();
-    }
-}
-""".trimIndent())
-        outDir.resolve("Text.java").writeText(text.toString())
 
         val catalog = buildString {
-            append("package app.morphe.extension.mapsautomotive.patches;\n\n")
-            append("/** Generated from src/main/translations by generateTranslations. Do not edit. */\n")
-            append("final class LanguageCatalog {\n")
+            append(header).append("final class LanguageCatalog {\n")
             append("    static final String[] CODES = {").append(codes.joinToString(", ") { javaString(it) }).append("};\n")
             append("    static final String[] NAMES = {").append(languages.joinToString(", ") { javaString(it["name"] as String) }).append("};\n")
             append("    static final String[] LOCALES = {").append(languages.joinToString(", ") { javaString(it["locale"] as String) }).append("};\n")
             append("    static final boolean[] LOWERCASE = {").append(languages.joinToString(", ") { (it["lowercase"] as Boolean).toString() }).append("};\n")
+            for ((name, field, type) in listOf(Triple("texts", "TEXTS", "String[]"), Triple("lists", "LISTS", "String[][]"))) {
+                append("\n    static ").append(type).append(" ").append(name).append("(int language) {\n        switch (language) {\n")
+                codes.forEachIndexed { index, code -> append("            case $index: return ${languageClass(code)}.$field;\n") }
+                append("            default: throw new IllegalArgumentException(\"No language \" + language);\n        }\n    }\n")
+            }
             append("\n    private LanguageCatalog() {\n    }\n}\n")
         }
         outDir.resolve("LanguageCatalog.java").writeText(catalog)
     }
 }
 
-val generatedTranslationsDir = layout.buildDirectory.dir("generated/source/translations")
 val generateTranslations = tasks.register<GenerateTranslations>("generateTranslations") {
     translationsDir.set(layout.projectDirectory.dir("src/main/translations"))
-    outputDir.set(generatedTranslationsDir)
 }
 
 dependencies {
@@ -300,10 +280,11 @@ configure<ApplicationExtension> {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
-    sourceSets.getByName("main").java.srcDir(generatedTranslationsDir)
 }
 
-tasks.withType<JavaCompile>().configureEach {
-    dependsOn(generateTranslations)
+// The generated classes join each variant's Java sources; the Android plugin sets the task's output folder and order.
+configure<ApplicationAndroidComponentsExtension> {
+    onVariants { variant ->
+        variant.sources.java?.addGeneratedSourceDirectory(generateTranslations, GenerateTranslations::outputDir)
+    }
 }

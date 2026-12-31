@@ -149,6 +149,13 @@ final class ReportBuilder {
         return new Draft(report, redactor, crash, maxBytes);
     }
 
+    /** The language of the consent text that was shown: English when [language] has no translation of this version. */
+    private static String consentLanguage(AppLanguage.Language language) {
+        String shown = language.text(Text.REPORT_CONSENT_TEXT_V13);
+        AppLanguage.Language english = AppLanguage.Language.ENGLISH;
+        return shown.equals(english.text(Text.REPORT_CONSENT_TEXT_V13)) ? english.code() : language.code();
+    }
+
     /**
      * The body to queue: the draft with the redacted comment, the consent (now) and the redaction
      * counts. Null when it cannot fit without the comment or every crash.
@@ -162,7 +169,7 @@ final class ReportBuilder {
         report.put("comment", text.isEmpty() ? JSONObject.NULL : draft.redactor.redact(text));
         report.put("consent", new JSONObject()
                 .put("text_version", CONSENT_TEXT_VERSION)
-                .put("language", language.code())
+                .put("language", consentLanguage(language))
                 .put("accepted_at", formatUtc(System.currentTimeMillis())));
         JSONObject counts = new JSONObject();
         for (Map.Entry<String, Integer> count : draft.redactor.counts().entrySet()) {

@@ -2125,18 +2125,18 @@ public final class BydBatteryPatch {
         String error = tripLogError;
         StringBuilder text = new StringBuilder();
         if (s != null && s.km > 0) {
-            text.append(String.format(Locale.ROOT, language.format(Text.BYD_BATTERY_OVER_TRIPS_IN_DAYS, NBSP, u.per100, u.distance),
-                    u.consumption(s.consumption()), s.trips, u.of(s.km)));
+            text.append(language.format(Text.BYD_BATTERY_OVER_TRIPS_IN_DAYS, language.number(u.consumption(s.consumption()), 1), u.per100,
+                    s.trips, language.number(u.of(s.km), 0), u.distance));
             if (!Double.isNaN(s.ratio)) {
-                text.append(String.format(Locale.ROOT, language.format(Text.BYD_BATTERY_TRIPS_AVERAGING_OR_MORE_USED_OF_BYD, NBSP, u.speed),
-                        Math.round(u.of(20)), s.ratio));
+                text.append('\n').append(language.format(Text.BYD_BATTERY_TRIPS_AVERAGING_OR_MORE_USED_OF_BYD,
+                        Math.round(u.of(20)), u.speed, language.number(s.ratio, 2)));
             }
         } else if (s != null) {
             text.append(language.text(Text.BYD_BATTERY_NO_TRIPS_IN_DAYS));
         }
         if (error != null) {
             if (text.length() > 0) text.append('\n');
-            text.append(language.text(Text.BYD_BATTERY_NOT_READ)).append(error);
+            text.append(language.format(Text.BYD_BATTERY_NOT_READ, error));
         }
         if (text.length() > 0) return text.toString();
         return language.text(Text.BYD_BATTERY_NOT_READ_YET);
@@ -2148,10 +2148,10 @@ public final class BydBatteryPatch {
         StringBuilder text = new StringBuilder(language.text(Text.BYD_BATTERY_LET_MAPS_READ_THE_CAR_S_TRIP));
         boolean storage = BydTripLogReader.storageRoute() && !BydTripLogReader.permitted(context) && !tripLogPermissionAsked;
         if (!storage) {
-            text.append(language.text(Text.BYD_BATTERY_MAPS_READS_IT_THROUGH_THE_CAR_S));
+            text.append(' ').append(language.text(Text.BYD_BATTERY_MAPS_READS_IT_THROUGH_THE_CAR_S));
         }
         String error = tripLogError;
-        if (error != null) text.append(language.text(Text.BYD_BATTERY_NOT_READ_2)).append(error);
+        if (error != null) text.append('\n').append(language.format(Text.BYD_BATTERY_NOT_READ, error));
         return text.toString();
     }
 
@@ -2235,14 +2235,13 @@ public final class BydBatteryPatch {
     public static String getSettingsSummary(Context context) {
         AppLanguage.Language language = UiDensityPatch.language(context);
         if (!SafeMode.on(context, SafeMode.BYD_BATTERY)) {
-            return language.text(Text.BYD_BATTERY_OFF_FOR_NOW_BACK_ON_IN)
-                    + ReportPatch.reportPlace(context, language) + ")";
+            return language.format(Text.COMMON_OFF_FOR_NOW, ReportPatch.reportPlace(context, language));
         }
         if (!isEnabled(context)) {
             if (isByd() && hasBydSdk() && denied(context)) return language.text(Text.BYD_BATTERY_OFF_THE_CAR_REFUSES_BATTERY_READS);
             if (untestedByd(context) && mismatch(context)) return language.text(Text.BYD_BATTERY_OFF_CAR_DATA_DOES_NOT_FIT);
             if (untestedByd(context)) return language.text(Text.BYD_BATTERY_OFF_MODEL_NOT_TESTED);
-            return language.text(Text.BYD_BATTERY_OFF);
+            return language.text(Text.COMMON_OFF);
         }
         if (deniedNow) return language.text(Text.BYD_BATTERY_ON_THE_CAR_REFUSES_BATTERY_READS);
         if (BydHybrid.on()) return language.text(Text.BYD_BATTERY_ON_HYBRID_LEVELS_ONLY);
@@ -2251,13 +2250,13 @@ public final class BydBatteryPatch {
         if (Double.isNaN(soc)) return language.text(Text.BYD_BATTERY_ON_WAITING_FOR_THE_BATTERY);
         // With BYD's table the load preset, which the user changes before a trip.
         if (energyFile != null) {
-            return String.format(Locale.ROOT, language.text(Text.BYD_BATTERY_ON), soc,
-                    loadName(loadKg, language).toLowerCase(Locale.ROOT));
+            return String.format(Locale.ROOT, "%s · %.0f%% · %s", language.text(Text.COMMON_ON), soc,
+                    language.inLine(loadName(loadKg, language)));
         }
         BydVehicleModel.Status status = BydVehicleModel.status();
         MapsUnits.Shown u = MapsUnits.shown(language);
         return String.format(Locale.ROOT, "%s · %.0f%% · %.1f " + u.per100Plain,
-                language.text(Text.BYD_BATTERY_ON_2), soc, u.consumption(status.consumption));
+                language.text(Text.COMMON_ON), soc, u.consumption(status.consumption));
     }
 
     /**
@@ -2283,7 +2282,7 @@ public final class BydBatteryPatch {
         M3.Builder builder = new M3.Builder(host).setTitle(getSettingsTitle(host));
         // The builder's context and colors (Maps' night or day), so the views match the dialog.
         BatteryDialog views = new BatteryDialog(host, builder.getContext(), builder.colors());
-        builder.setView(views.root).setPositiveButton(views.language.text(Text.BYD_BATTERY_CLOSE), null);
+        builder.setView(views.root).setPositiveButton(views.language.text(Text.COMMON_CLOSE_WINDOW), null);
         M3.Dialog dialog = builder.create();
         Handler main = new Handler(Looper.getMainLooper());
         Runnable refresh = new Runnable() {
@@ -2583,7 +2582,7 @@ public final class BydBatteryPatch {
                 update();
             });
             cardButtons.addView(notNow, wrap());
-            Button allow = M3.button(themed, colors, language.text(Text.BYD_BATTERY_ALLOW), M3.FILLED);
+            Button allow = M3.button(themed, colors, language.text(Text.COMMON_ALLOW), M3.FILLED);
             allow.setOnClickListener(view -> {
                 requestTripLog(host);
                 update();
@@ -2604,7 +2603,7 @@ public final class BydBatteryPatch {
             content.addView(modelNotice);
 
             // Battery on arrival: the levels Maps plans its charging stops for, one tap per choice.
-            arrival = section(language.text(Text.BYD_BATTERY_BATTERY_ON_ARRIVAL));
+            arrival = section(language.text(Text.COMMON_BATTERY_ON_ARRIVAL));
             arrivalChips(ArrivalBattery.CHARGING_STOP, chargingStopChips,
                     language.text(Text.BYD_BATTERY_AT_CHARGING_STOPS_AT_LEAST));
             arrivalChips(ArrivalBattery.DESTINATION, destinationChips,
@@ -2688,17 +2687,17 @@ public final class BydBatteryPatch {
             bandTable = vertical();
             LinearLayout heading = horizontal();
             heading.addView(cell(u.per100Plain, Gravity.START), weight(NAME_WEIGHT));
-            heading.addView(cell(language.text(Text.BYD_BATTERY_MEASURED), Gravity.END), weight(1));
+            heading.addView(cell(language.text(Text.BYD_BATTERY_MEASURED_CONSUMPTION), Gravity.END), weight(1));
             heading.addView(cell(language.text(Text.BYD_BATTERY_BYD_TABLE), Gravity.END), weight(1));
             heading.addView(cell(language.text(Text.BYD_BATTERY_DIFFERENCE), Gravity.END), weight(1));
             bandTable.addView(heading);
             rows[0] = row(bandTable, language.text(Text.BYD_BATTERY_ALL_SPEEDS), "");
             long mixed = Math.round(u.of(60)), highway = Math.round(u.of(80));
             rows[1] = row(bandTable, language.text(Text.BYD_BATTERY_CITY),
-                    language.text(Text.BYD_BATTERY_BELOW) + mixed + " " + u.speed);
+                    language.format(Text.BYD_BATTERY_BELOW, mixed, u.speed));
             rows[2] = row(bandTable, language.text(Text.BYD_BATTERY_MIXED), mixed + "–" + highway + " " + u.speed);
             rows[3] = row(bandTable, language.text(Text.BYD_BATTERY_HIGHWAY),
-                    highway + " " + u.speed + language.text(Text.BYD_BATTERY_AND_ABOVE));
+                    language.format(Text.BYD_BATTERY_AND_ABOVE, highway, u.speed));
             rows[4] = row(bandTable, language.text(Text.BYD_BATTERY_BATTERY_ABOVE),
                     language.text(Text.BYD_BATTERY_ANY_SPEED_KEPT_OUT_OF_THE_ROWS));
             usage.addView(bandTable);
@@ -2709,7 +2708,7 @@ public final class BydBatteryPatch {
             levelHeading.addView(cell(language.text(Text.BYD_BATTERY_PER_OF_BATTERY), Gravity.START), weight(NAME_WEIGHT));
             levelHeading.addView(cell(u.distance, Gravity.END), weight(1));
             levelHeading.addView(cell("kWh", Gravity.END), weight(1));
-            levelHeading.addView(cell(language.text(Text.BYD_BATTERY_MEASURED_2), Gravity.END), weight(1));
+            levelHeading.addView(cell(language.text(Text.BYD_BATTERY_MEASURED_TIMES), Gravity.END), weight(1));
             levelTable.addView(levelHeading);
             levelRows[0] = row(levelTable, language.text(Text.BYD_BATTERY_ABOVE), null);
             levelRows[1] = row(levelTable, language.text(Text.BYD_BATTERY_AND_BELOW), null);
@@ -2783,15 +2782,15 @@ public final class BydBatteryPatch {
                 status.setText(!enabled ? (refused ? language.text(Text.BYD_BATTERY_OFF_THE_CAR_REFUSES_BATTERY_READS)
                         : far ? language.text(Text.BYD_BATTERY_OFF_THE_CAR_S_DATA_DOES_NOT)
                         : untested ? language.text(Text.BYD_BATTERY_OFF_NOT_TESTED_ON_THIS_CAR_MODEL)
-                        : language.text(Text.BYD_BATTERY_OFF))
+                        : language.text(Text.COMMON_OFF))
                         : language.text(Text.BYD_BATTERY_ON_NO_BYD_VEHICLE_SYSTEM_BYD_SDK));
                 intro.setText(!enabled
                         ? (hybrid ? language.text(Text.BYD_BATTERY_TURN_ON_TO_SEE_THE_BATTERY_AND)
                         : language.text(Text.BYD_BATTERY_TURN_ON_SO_MAPS_KNOWS_THE_BATTERY))
-                        + (!refused ? "" : language.text(Text.BYD_BATTERY_THIS_CAR_S_SYSTEM_DID_NOT_LET))
-                        + (!far ? "" : language.format(Text.BYD_BATTERY_THIS_CAR_S_OWN_DATA_DOES_NOT, mismatchShown(host, language)))
-                        + (!untested || far ? "" : language.format(Text.BYD_BATTERY_UNTESTED_MODEL, modelText(host, language))
-                        + language.text(hasBydSdk() ? Text.BYD_BATTERY_PLUGIN_HYBRID_KNOWN : Text.BYD_BATTERY_PLUGIN_HYBRID_UNSUPPORTED))
+                        + (!refused ? "" : "\n\n" + language.text(Text.BYD_BATTERY_THIS_CAR_S_SYSTEM_DID_NOT_LET))
+                        + (!far ? "" : "\n\n" + language.format(Text.BYD_BATTERY_THIS_CAR_S_OWN_DATA_DOES_NOT, mismatchShown(host, language)))
+                        + (!untested || far ? "" : "\n\n" + language.format(hasBydSdk() ? Text.BYD_BATTERY_UNTESTED_MODEL_HYBRID_KNOWN
+                        : Text.BYD_BATTERY_UNTESTED_MODEL_HYBRID_UNSUPPORTED, modelText(host, language)))
                         : language.text(Text.BYD_BATTERY_NO_BYD_VEHICLE_SYSTEM_FOUND_SO_MAPS));
                 show(intro, true);
                 showOnly();
@@ -2826,7 +2825,7 @@ public final class BydBatteryPatch {
                 levelBar.setLevel((float) (sampleSoc / 100), colors);
                 energy.setText(BydCapacityText.energyLine(sampleEnergyWh, sampleCapacityWh, sampleCapacityFrom, language));
                 // How old the reading is once Maps no longer has it; every badge is gray then.
-                if (!fresh) batteryNote.setText(language.text(Text.BYD_BATTERY_READ) + ago(now - sampledAt, language));
+                if (!fresh) batteryNote.setText(language.format(Text.BYD_BATTERY_READ, ago(now - sampledAt, language)));
                 show(batteryNote, !fresh);
                 // The distance per 1%, the user's own rule of thumb: measured on this car (kmPerPercent), "learning" before.
                 double km = kmPerPercent(sampleSoc, sampleEnergyWh, model);
@@ -2861,11 +2860,8 @@ public final class BydBatteryPatch {
                         loadName(loadKg, language), loadOpen);
                 show(loadChoices, loadOpen);
                 if (loadOpen && paintedLoad != loadKg) paintChips();
-                String kg = language.format(Text.BYD_BATTERY_KG, NBSP);
-                loadCaption.setText(language.text(Text.BYD_BATTERY_MAPS_PLANS_WITH)
-                        + grouped(massKg(file)) + kg
-                        + (loadKg == 0 ? language.text(Text.BYD_BATTERY_DRIVER_INCLUDED)
-                        : " (" + grouped(file.fileMassKg) + " + " + loadKg + ")"));
+                loadCaption.setText(loadKg == 0 ? language.format(Text.BYD_BATTERY_MAPS_PLANS_WITH_DRIVER, grouped(massKg(file)))
+                        : language.format(Text.BYD_BATTERY_MAPS_PLANS_WITH, grouped(massKg(file)), grouped(file.fileMassKg), loadKg));
             }
 
             // The table is chosen with the first reading; until then nothing is known about the model.
@@ -2877,10 +2873,10 @@ public final class BydBatteryPatch {
                 BydVehicleModel.Curve curve = fallbackCurve;
                 BydCalibration.Status s = fallbackAdjusted && c != null && curve != null ? c.status() : null;
                 fallbackUsage.setText(s != null && s.tractionWh > 0
-                        ? String.format(Locale.ROOT, language.format(Text.BYD_BATTERY_CONSUMPTION_MAPS_USES_FROM_MAPS_FORECASTS_ROUTES, NBSP, u.per100),
-                        u.consumption(curve.consumption), s.factor, s.routes)
-                        : String.format(Locale.ROOT, language.text(Text.BYD_BATTERY_CONSUMPTION_MAPS_USES) + "%.1f" + NBSP + u.per100 + " · %s",
-                        u.consumption(model.consumption), sourceText(model, language)));
+                        ? language.format(Text.BYD_BATTERY_CONSUMPTION_MAPS_USES_FROM_MAPS_FORECASTS_ROUTES,
+                        language.number(u.consumption(curve.consumption), 1), u.per100, language.number(s.factor, 2), s.routes)
+                        : language.format(Text.BYD_BATTERY_CONSUMPTION_MAPS_USES, language.number(u.consumption(model.consumption), 1), u.per100)
+                        + " · " + sourceText(model, language));
             }
             String notice = file != null ? modelNotice(language) : null;
             modelNotice.setText(notice);
@@ -2965,8 +2961,7 @@ public final class BydBatteryPatch {
                                 : String.format(Locale.ROOT, "%+.0f%%", (ratio - 1) * 100));
                     } else {
                         pending(rows[i + 1], band.poolKm > 0
-                                ? String.format(Locale.ROOT, language.format(Text.BYD_BATTERY_OF, NBSP, u.distance),
-                                u.of(band.poolKm), tenKm())
+                                ? language.format(Text.BYD_BATTERY_OF, language.number(u.of(band.poolKm), 1), tenKm(), u.distance)
                                 : language.text(Text.BYD_BATTERY_NO_DATA_YET));
                     }
                 }
@@ -2975,8 +2970,7 @@ public final class BydBatteryPatch {
                 // The value itself is on the main view; here how it is learned, and the reset.
                 usageHeader.setText(language.text(Text.BYD_BATTERY_CONSUMPTION_MAPS_USES_2));
                 show(bandTable, false);
-                // No-break spaces keep "5% per segment" on one line.
-                usageCaption.setText(language.format(Text.BYD_BATTERY_ADJUSTED_FROM_CONTINUOUS_DRIVING_SEGMENTS_OF_AND, tenKm(), u.distance, NBSP));
+                usageCaption.setText(language.format(Text.BYD_BATTERY_ADJUSTED_FROM_CONTINUOUS_DRIVING_SEGMENTS_OF_AND, tenKm(), u.distance));
             }
             // The whole percents need no table (DiLink 5 too).
             show(levelTable, true);
@@ -2986,7 +2980,7 @@ public final class BydBatteryPatch {
                 if (level.count > 0) {
                     values(levelRows[i], String.format(Locale.ROOT, "%.1f", u.of(level.kmPerPercent)),
                             String.format(Locale.ROOT, "%.2f", level.kwhPerPercent),
-                            language.format(Text.BYD_BATTERY_TEXT, level.count));
+                            language.format(Text.BYD_BATTERY_TIMES, level.count));
                 } else {
                     pending(levelRows[i], language.text(Text.BYD_BATTERY_NO_DATA_YET));
                 }
@@ -2999,7 +2993,7 @@ public final class BydBatteryPatch {
             } else {
                 values(levelRows[2], String.format(Locale.ROOT, "%.1f", u.of(wholeKm)),
                         Double.isNaN(wholeKwh) ? "–" : String.format(Locale.ROOT, "%.2f", wholeKwh),
-                        language.format(Text.BYD_BATTERY_TEXT, counted));
+                        language.format(Text.BYD_BATTERY_TIMES, counted));
             }
 
             show(carSection, detailsOpen);
@@ -3035,35 +3029,31 @@ public final class BydBatteryPatch {
         private String driveText(BydForecast.Guided drive, AppLanguage.Language language, boolean brief) {
             StringBuilder out = new StringBuilder();
             boolean open = "open".equals(drive.endReason), paused = drive.pausedWall != 0;
-            out.append(dayClock(drive.startWall)).append(open ? language.text(Text.BYD_BATTERY_GUIDING)
-                    : paused ? " – " + clock(drive.endWall) + language.text(Text.BYD_BATTERY_GUIDANCE_PAUSED)
+            out.append(dayClock(drive.startWall)).append(open ? " · " + language.text(Text.BYD_BATTERY_GUIDING)
+                    : paused ? " – " + clock(drive.endWall) + " · " + language.text(Text.BYD_BATTERY_GUIDANCE_PAUSED)
                     : " – " + clock(drive.endWall) + " · " + endReasonText(drive.endReason, language));
             double km = drive.km();
             if (km > 0) out.append(String.format(Locale.ROOT, " · %.0f" + NBSP + u.distance, u.of(km)));
             int waypoints = drive.waypoints();
             if (waypoints > 0) {
-                out.append(language.format(waypoints == 1 ? Text.BYD_BATTERY_WAYPOINT_ONE : Text.BYD_BATTERY_WAYPOINT_MANY,
-                        waypoints, NBSP));
+                out.append(" · ").append(language.format(waypoints == 1 ? Text.BYD_BATTERY_WAYPOINT_ONE : Text.BYD_BATTERY_WAYPOINT_MANY, waypoints));
             }
-            if (drive.chargeStop) out.append(language.text(Text.BYD_BATTERY_CHARGING_STOP_ON_THE_ROUTE));
-            else if (drive.charged) out.append(language.text(Text.BYD_BATTERY_CHARGED_ON_THE_WAY));
+            if (drive.chargeStop) out.append(" · ").append(language.text(Text.BYD_BATTERY_CHARGING_STOP_ON_THE_ROUTE));
+            else if (drive.charged) out.append(" · ").append(language.text(Text.BYD_BATTERY_CHARGED_ON_THE_WAY));
             if (!brief && drive.resumes > 0) {
-                out.append(String.format(Locale.ROOT, language.text(Text.BYD_BATTERY_GUIDANCE_RESTARTED), drive.resumes));
+                out.append(" · ").append(language.format(Text.BYD_BATTERY_GUIDANCE_RESTARTED, drive.resumes));
             }
             String first = levelText(drive.firstArrivalWh, drive.firstShownPercent, drive.capacityWh, brief);
-            out.append('\n').append(brief ? language.text(Text.BYD_BATTERY_MAPS_FORECAST)
-                            : language.text(Text.BYD_BATTERY_MAPS_AT_THE_START))
-                    .append(first);
+            out.append('\n').append(language.format(brief ? Text.BYD_BATTERY_MAPS_FORECAST : Text.BYD_BATTERY_MAPS_AT_THE_START, first));
             // Maps' figure 2 min later, where a long route's start factor shows (brief: only when it reads otherwise).
             if (drive.twoMinWall != 0 && drive.twoMinArrivalWh != BydForecast.NO_ENERGY) {
                 String later = levelText(drive.twoMinArrivalWh, drive.twoMinShownPercent, drive.capacityWh, brief);
-                if (!brief || !later.equals(first)) out.append(language.text(Text.BYD_BATTERY_MIN_LATER))
-                        .append(later);
+                if (!brief || !later.equals(first)) out.append(" · ").append(language.format(Text.BYD_BATTERY_MIN_LATER, later));
             }
             if (open) {
-                out.append(language.text(Text.BYD_BATTERY_LATEST))
-                        .append(levelText(drive.lastArrivalWh, drive.lastShownPercent, drive.capacityWh, brief));
-                if (!brief) out.append(String.format(Locale.ROOT, language.text(Text.BYD_BATTERY_UPDATES), drive.updates));
+                out.append(" · ").append(language.format(Text.BYD_BATTERY_LATEST,
+                        levelText(drive.lastArrivalWh, drive.lastShownPercent, drive.capacityWh, brief)));
+                if (!brief) out.append(" · ").append(language.format(Text.BYD_BATTERY_UPDATES, drive.updates));
             } else if (drive.endBatteryWh >= 0) {
                 boolean arrived = BydForecast.ARRIVED.equals(drive.endReason);
                 // The dashboard's whole percent when known, else the energy floored as Maps shows it.
@@ -3071,9 +3061,7 @@ public final class BydBatteryPatch {
                         ? brief ? String.format(Locale.ROOT, "%.0f%%", Math.floor(drive.endSoc))
                         : String.format(Locale.ROOT, "%.0f%% (%.1f" + NBSP + "kWh)", Math.floor(drive.endSoc), drive.endBatteryWh / 1000.0)
                         : levelText(drive.endBatteryWh, -1, drive.capacityWh, brief);
-                out.append(arrived ? language.text(Text.BYD_BATTERY_ARRIVED_WITH)
-                                : language.text(Text.BYD_BATTERY_BATTERY_AT_THE_END))
-                        .append(end);
+                out.append(" · ").append(language.format(arrived ? Text.BYD_BATTERY_ARRIVED_WITH : Text.BYD_BATTERY_BATTERY_AT_THE_END, end));
                 int error = drive.errorWh();
                 if (arrived && error != BydForecast.NO_ENERGY) {
                     long tenths = Math.round(error / 100.0);
@@ -3082,10 +3070,8 @@ public final class BydBatteryPatch {
                 }
             }
             if (drive.previewWall != 0 && drive.previewArrivalWh != BydForecast.NO_ENERGY) {
-                out.append('\n').append(language.text(Text.BYD_BATTERY_ROUTE_PREVIEW))
-                        .append(clock(drive.previewWall))
-                        .append(language.text(Text.BYD_BATTERY_TEXT_2))
-                        .append(levelText(drive.previewArrivalWh, drive.previewShownPercent, drive.capacityWh, brief));
+                out.append('\n').append(language.format(Text.BYD_BATTERY_ROUTE_PREVIEW, clock(drive.previewWall),
+                        levelText(drive.previewArrivalWh, drive.previewShownPercent, drive.capacityWh, brief)));
             }
             return out.toString();
         }
@@ -3119,10 +3105,10 @@ public final class BydBatteryPatch {
             Runnable job = () -> {
                 String result;
                 try {
-                    result = language.text(Text.BYD_BATTERY_EXPORTED_TO) + BydDriveLog.export(application);
+                    result = language.format(Text.BYD_BATTERY_EXPORTED_TO, BydDriveLog.export(application));
                 } catch (Throwable error) {
                     ReportLog.w(TAG, "drive records export failed: " + BydEnergyReader.describe(error));
-                    result = language.text(Text.BYD_BATTERY_EXPORT_FAILED) + BydEnergyReader.describe(error);
+                    result = language.format(Text.BYD_BATTERY_EXPORT_FAILED, BydEnergyReader.describe(error));
                 }
                 ReportLog.i(TAG, "drive records export: " + result);
                 String text = result;
@@ -3152,8 +3138,7 @@ public final class BydBatteryPatch {
             line.append(value);
             line.setSpan(new ForegroundColorSpan(secondary), start, line.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             row.setText(line);
-            row.setContentDescription(line + (open ? language.text(Text.BYD_BATTERY_COLLAPSE)
-                    : language.text(Text.BYD_BATTERY_EXPAND)));
+            row.setContentDescription(language.format(open ? Text.BYD_BATTERY_COLLAPSE : Text.BYD_BATTERY_EXPAND, line));
             row.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, new M3.Chevron(px(24), secondary, open), null);
         }
 
@@ -3246,14 +3231,11 @@ public final class BydBatteryPatch {
 
         private void updateRange(BydVehicleEnergyFile file, long now) {
             long soc = Math.round(sampleSoc);
-            rangeToggle.setContentDescription(rangeToggle.getText()
-                    + (rangeOpen ? language.text(Text.BYD_BATTERY_COLLAPSE)
-                    : language.text(Text.BYD_BATTERY_EXPAND)));
+            rangeToggle.setContentDescription(language.format(rangeOpen ? Text.BYD_BATTERY_COLLAPSE : Text.BYD_BATTERY_EXPAND, rangeToggle.getText()));
             rangeToggle.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, new M3.Chevron(px(22), accent, rangeOpen), null);
             rangeStart.setText(soc + "% →");
             rangeTarget.setText(targetPercent + "%");
-            rangeTarget.setContentDescription(language.text(Text.BYD_BATTERY_BATTERY_TO_KEEP_2)
-                    + targetPercent + "%");
+            rangeTarget.setContentDescription(language.format(Text.BYD_BATTERY_BATTERY_TO_KEEP_PERCENT, targetPercent));
             targetArrow(rangeMenu != null);
             int energyWh = sampleEnergyWh, capacityWh = sampleCapacityWh;
             int availableWh = BydSpeedRange.availableWh(energyWh, capacityWh, soc, targetPercent);
@@ -3305,7 +3287,7 @@ public final class BydBatteryPatch {
                 distances[i].setText(model && distance >= 0 ? value + "*" : value);
                 distances[i].setContentDescription(BydSpeedRange.shownSpeed(i, u.miles) + " " + u.speed + " "
                         + (distance < 0 ? language.text(Text.BYD_BATTERY_UNAVAILABLE)
-                        : value + " " + u.distance + (model ? language.text(Text.BYD_BATTERY_FROM_THE_BYD_MODEL) : "")));
+                        : model ? language.format(Text.BYD_BATTERY_FROM_THE_BYD_MODEL, value, u.distance) : value + " " + u.distance));
             }
             if (tripCount == 0 && modelCount == 0) {
                 rangeNote.setText(language.text(Text.BYD_BATTERY_RANGE_UNAVAILABLE));
@@ -3376,22 +3358,22 @@ public final class BydBatteryPatch {
             boolean measured = off || measuredShare >= 0.5, anyMeasured = false;
             for (boolean learned : s.auxLearned) anyMeasured |= learned;
             if (off) minutes = s.auxOffMinutes;
-            line(text, language.text(Text.BYD_BATTERY_A_C_AND_ELECTRONICS), String.format(Locale.ROOT,
-                    language.format(Text.BYD_BATTERY_W_AT_C, NBSP), Math.round(c.auxWatts(temp, acOn)), temp)
-                    + (off ? language.text(Text.BYD_BATTERY_A_C_OFF) : "")
-                    + (measured ? String.format(Locale.ROOT, language.format(Text.BYD_BATTERY_MEASURED_STANDING_MIN, NBSP), minutes)
+            line(text, language.text(Text.BYD_BATTERY_A_C_AND_ELECTRONICS),
+                    language.format(off ? Text.BYD_BATTERY_W_AT_C_A_C_OFF : Text.BYD_BATTERY_W_AT_C, Math.round(c.auxWatts(temp, acOn)), temp)
+                    + " (" + (measured ? language.format(Text.BYD_BATTERY_MEASURED_STANDING_MIN, language.number(minutes, 0))
                     : anyMeasured ? language.text(Text.BYD_BATTERY_ESTIMATED_FROM_THE_MEASURED_TEMPERATURES)
-                    : language.text(Text.BYD_BATTERY_BYD_S_VALUE_NOT_MEASURED_YET))
-                    + (off || !(tooHigh > 0) ? "" : String.format(Locale.ROOT, language.format(Text.BYD_BATTERY_MEASURED_W_ABOVE_THE_W_LIMIT_NOT, NBSP), Math.round(tooHigh),
+                    : language.text(Text.BYD_BATTERY_BYD_S_VALUE_NOT_MEASURED_YET)) + ")"
+                    + (off || !(tooHigh > 0) ? "" : " · " + language.format(Text.BYD_BATTERY_MEASURED_W_ABOVE_THE_W_LIMIT_NOT, Math.round(tooHigh),
                     Math.round(BydCalibration.PLAUSIBLE_AUX_W))));
             line(text, language.text(Text.BYD_BATTERY_ROAD_LOAD_AND_LOSSES), (s.tractionWh > 0
-                    ? String.format(Locale.ROOT, language.format(Text.BYD_BATTERY_FROM_MAPS_FORECASTS_OVER_ROUTES, NBSP, u.distance),
-                    s.factor, u.of(s.km), s.routes)
-                    : s.center != 1 ? String.format(Locale.ROOT, language.text(Text.BYD_BATTERY_FROM_BYD_S_TRIP_LOG_NO_MAPS), s.factor)
+                    ? language.format(Text.BYD_BATTERY_FROM_MAPS_FORECASTS_OVER_ROUTES, language.number(s.factor, 2),
+                    language.number(u.of(s.km), 0), u.distance, s.routes)
+                    : s.center != 1 ? language.format(Text.BYD_BATTERY_FROM_BYD_S_TRIP_LOG_NO_MAPS, language.number(s.factor, 2))
                     : language.text(Text.BYD_BATTERY_NO_MAPS_FORECAST_TO_COMPARE_YET))
                     // With routes the factor moves from its centre, which BYD's trip log may have set.
-                    + (s.tractionWh > 0 && s.center != 1 ? String.format(Locale.ROOT, language.text(Text.BYD_BATTERY_STARTED_AT_FROM_BYD_S_TRIP_LOG), s.center) : "")
-                    + (s.learning ? language.text(Text.BYD_BATTERY_STILL_LEARNING) : "")
+                    + (s.tractionWh > 0 && s.center != 1
+                    ? " · " + language.format(Text.BYD_BATTERY_STARTED_AT_FROM_BYD_S_TRIP_LOG, language.number(s.center, 2)) : "")
+                    + (s.learning ? " · " + language.text(Text.BYD_BATTERY_STILL_LEARNING) : "")
                     + wideText(s.wideBy, language));
             // The speed relation (BydCalibration.RELATION_*): the factor a long open-road route starts with at Maps' base road load
             // per km (at factor 1).
@@ -3405,15 +3387,17 @@ public final class BydBatteryPatch {
                 // The route is on the speed relation's factor (Maps took it, no later change yet).
                 boolean onSpeed = "follows".equals(s.speedStart) && s.tripFactor == s.routeSpeedFactor;
                 text.append(!s.route ? language.text(Text.BYD_BATTERY_NEW_VALUES_APPLY_FROM_THE_NEXT_ROUTE)
-                        : "ignores".equals(s.tripMaps) ? String.format(Locale.ROOT, language.text(Text.BYD_BATTERY_MAPS_DID_NOT_TAKE_A_CHANGE_THIS), back)
-                        : "pending".equals(s.speedStart) ? String.format(Locale.ROOT, language.format(Text.BYD_BATTERY_THIS_ROUTE_IS_TRYING_FOR_MAPS_BASE, NBSP, u.per100), s.routeSpeedFactor, u.consumption(s.routeWhKm / 10))
-                        : onSpeed ? String.format(Locale.ROOT, language.format(Text.BYD_BATTERY_THIS_ROUTE_STARTS_WITH_FOR_MAPS_BASE, NBSP, u.per100, u.distance),
-                        s.routeSpeedFactor, u.consumption(s.routeWhKm / 10), u.of(BydCalibration.TRIP_FROM_KM))
-                        : "pending".equals(s.tripMaps) && !Double.isNaN(s.tripFactor) ? String.format(Locale.ROOT, language.text(Text.BYD_BATTERY_THIS_ROUTE_IS_TRYING_AND_CHECKING_THAT), s.tripFactor)
-                        : !Double.isNaN(s.tripFactor) ? String.format(Locale.ROOT, language.text(Text.BYD_BATTERY_THIS_ROUTE_NOW_FOLLOWS_ITS_OWN_USE), s.tripFactor)
-                        : String.format(Locale.ROOT, language.format(Text.BYD_BATTERY_THIS_ROUTE_STARTS_WITH_AND_MAY_FOLLOW, NBSP, u.distance),
-                        start, u.of(BydCalibration.TRIP_FROM_KM)))
-                        .append(String.format(Locale.ROOT, language.text(Text.BYD_BATTERY_MAPS_GETS_IT_WITH_TO_SPARE),
+                        : "ignores".equals(s.tripMaps) ? language.format(Text.BYD_BATTERY_MAPS_DID_NOT_TAKE_A_CHANGE_THIS, language.number(back, 2))
+                        : "pending".equals(s.speedStart) ? language.format(Text.BYD_BATTERY_THIS_ROUTE_IS_TRYING_FOR_MAPS_BASE,
+                        language.number(s.routeSpeedFactor, 2), language.number(u.consumption(s.routeWhKm / 10), 1), u.per100)
+                        : onSpeed ? language.format(Text.BYD_BATTERY_THIS_ROUTE_STARTS_WITH_FOR_MAPS_BASE, language.number(s.routeSpeedFactor, 2),
+                        language.number(u.consumption(s.routeWhKm / 10), 1), u.per100, language.number(u.of(BydCalibration.TRIP_FROM_KM), 0), u.distance)
+                        : "pending".equals(s.tripMaps) && !Double.isNaN(s.tripFactor)
+                        ? language.format(Text.BYD_BATTERY_THIS_ROUTE_IS_TRYING_AND_CHECKING_THAT, language.number(s.tripFactor, 2))
+                        : !Double.isNaN(s.tripFactor) ? language.format(Text.BYD_BATTERY_THIS_ROUTE_NOW_FOLLOWS_ITS_OWN_USE, language.number(s.tripFactor, 2))
+                        : language.format(Text.BYD_BATTERY_THIS_ROUTE_STARTS_WITH_AND_MAY_FOLLOW, language.number(start, 2),
+                        language.number(u.of(BydCalibration.TRIP_FROM_KM), 0), u.distance))
+                        .append(" · ").append(language.format(Text.BYD_BATTERY_MAPS_GETS_IT_WITH_TO_SPARE,
                                 Math.round((BydCalibration.SAFE_MARGIN - 1) * 100)));
             } else if (text.length() > 0 && text.charAt(text.length() - 1) == '\n') {
                 text.delete(text.length() - 1, text.length());
@@ -3467,7 +3451,7 @@ public final class BydBatteryPatch {
                 chip.setGravity(Gravity.CENTER);
                 chip.setMinHeight(px(48));
                 chip.setPadding(px(6), px(4), px(6), px(4));
-                chip.setText(choice == ArrivalBattery.AUTO ? language.text(Text.BYD_BATTERY_AUTO) : choice + "%");
+                chip.setText(choice == ArrivalBattery.AUTO ? language.text(Text.COMMON_AUTO) : choice + "%");
                 chip.setOnClickListener(view -> selectArrival(level, choice));
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT,
                         choice == ArrivalBattery.AUTO ? 1.6f : 1);
@@ -3485,7 +3469,7 @@ public final class BydBatteryPatch {
             caption.setPadding(0, px(8), 0, 0);
             arrival.addView(caption);
             LinearLayout chipRow = horizontal();
-            String[] labels = language.texts(Text.BYD_BATTERY_MAPS_ADDS_THEM_DON_T_ADD);
+            String[] labels = language.texts(TextList.BYD_BATTERY_MAPS_ADDS_THEM_DON_T_ADD);
             for (int i = 0; i < stopsChips.length; i++) {
                 boolean add = i == 0;
                 TextView chip = text(15, primary, false);
@@ -3521,7 +3505,7 @@ public final class BydBatteryPatch {
                 chip.setGravity(Gravity.CENTER);
                 chip.setMinHeight(px(48));
                 chip.setPadding(px(6), px(4), px(6), px(4));
-                chip.setText(choice == BydDcCharging.AUTO ? language.text(Text.BYD_BATTERY_AUTO) : String.valueOf(choice));
+                chip.setText(choice == BydDcCharging.AUTO ? language.text(Text.COMMON_AUTO) : String.valueOf(choice));
                 chip.setOnClickListener(view -> {
                     BydDcCharging.choose(host, choice);
                     update();
@@ -3552,12 +3536,9 @@ public final class BydBatteryPatch {
         private String arrivalCaption(AppLanguage.Language language) {
             int chargingStop = ArrivalBattery.googleDefault(ArrivalBattery.CHARGING_STOP);
             int destination = ArrivalBattery.googleDefault(ArrivalBattery.DESTINATION);
-            String google = chargingStop < 0 && destination < 0 ? ""
-                    : language.text(Text.BYD_BATTERY_CHARGING_STOPS)
-                    + (chargingStop < 0 ? "–" : chargingStop + "%")
-                    + language.text(Text.BYD_BATTERY_DESTINATION)
-                    + (destination < 0 ? "–" : destination + "%") + ")";
-            return language.text(Text.BYD_BATTERY_AUTO_GOOGLE_S_LEVEL) + google;
+            return chargingStop < 0 && destination < 0 ? language.text(Text.BYD_BATTERY_AUTO_GOOGLE_S_LEVEL)
+                    : language.format(Text.BYD_BATTERY_AUTO_GOOGLE_S_LEVELS, chargingStop < 0 ? "–" : chargingStop + "%",
+                    destination < 0 ? "–" : destination + "%");
         }
 
         // The battery temperature badge: the average, else the lowest to the highest (its level by the highest); hidden
@@ -3685,10 +3666,10 @@ public final class BydBatteryPatch {
             int raw = sampleHealthRaw, soh = BydBatteryHealth.healthPercent(raw);
             String age = ago(SystemClock.elapsedRealtime() - healthReadAt, language);
             if (soh != BydBatteryHealth.UNAVAILABLE) {
-                return soh + "% · " + language.text(Text.BYD_BATTERY_FROM_THE_CAR_S_BMS_READ) + age;
+                return soh + "% · " + language.format(Text.BYD_BATTERY_FROM_THE_CAR_S_BMS_READ, age);
             }
-            return language.text(Text.BYD_BATTERY_NOT_REPORTED_BY_THE_CAR)
-                    + (raw == BydBatteryHealth.UNAVAILABLE ? "" : language.text(Text.BYD_BATTERY_RAW) + raw + ")");
+            return raw == BydBatteryHealth.UNAVAILABLE ? language.text(Text.BYD_BATTERY_NOT_REPORTED_BY_THE_CAR)
+                    : language.format(Text.BYD_BATTERY_NOT_REPORTED_BY_THE_CAR_RAW, raw);
         }
 
         private String temperatureDetails(AppLanguage.Language language) {
@@ -3701,7 +3682,7 @@ public final class BydBatteryPatch {
                     && lowest == BydBatteryHealth.UNAVAILABLE) {
                 return language.text(Text.BYD_BATTERY_NOT_REPORTED_BY_THE_CAR);
             }
-            return String.format(Locale.ROOT, language.format(Text.BYD_BATTERY_AVERAGE_HIGHEST_LOWEST_C, NBSP),
+            return language.format(Text.BYD_BATTERY_AVERAGE_HIGHEST_LOWEST_C,
                     celsiusText(average), celsiusText(highest), celsiusText(lowest));
         }
 
@@ -3714,7 +3695,7 @@ public final class BydBatteryPatch {
         private CharSequence detailsText(BydVehicleEnergyFile file, BydVehicleModel.Status model, long sampledAt, AppLanguage.Language language) {
             SpannableStringBuilder text = new SpannableStringBuilder();
             String support = modelSupport(modelId(host));
-            line(text, language.text(Text.BYD_BATTERY_BYD_MODEL), modelText(host, language) + ("tested".equals(support)
+            line(text, language.text(Text.BYD_BATTERY_BYD_MODEL), modelText(host, language) + " · " + ("tested".equals(support)
                     ? language.text(Text.BYD_BATTERY_TESTED_DOLPHIN)
                     : "reported".equals(support) ? language.text(Text.BYD_BATTERY_REPORTED_WORKING)
                     : language.text(Text.BYD_BATTERY_UNTESTED)));
@@ -3726,11 +3707,11 @@ public final class BydBatteryPatch {
             }
             if (energyFileChecked) {
                 line(text, language.text(Text.BYD_BATTERY_MODEL_MAPS_USES), file != null
-                        ? String.format(Locale.ROOT, language.format(Text.BYD_BATTERY_BYD_TABLES_DICARSERVER_CHOSEN_FOR_KWH, NBSP),
-                        file.table(), energyFileCapacityWh / 1000.0)
-                        + (!file.lossesReordered ? "" : language.text(Text.BYD_BATTERY_TRANSPOSED_VALUES_PUT_BACK))
-                        + (file.borrowedDcTable() == null ? "" : language.text(Text.BYD_BATTERY_DC_CHARGING_CURVE_FROM) + file.borrowedDcTable())
-                        + (!sendsDolphinPower(file) ? "" : String.format(Locale.ROOT, language.format(Text.BYD_BATTERY_MOTOR_KW_DC_CHARGING_KW, NBSP),
+                        ? language.format(Text.BYD_BATTERY_BYD_TABLES_DICARSERVER_CHOSEN_FOR_KWH,
+                        file.table(), language.number(energyFileCapacityWh / 1000.0, 1))
+                        + (!file.lossesReordered ? "" : " · " + language.text(Text.BYD_BATTERY_TRANSPOSED_VALUES_PUT_BACK))
+                        + (file.borrowedDcTable() == null ? "" : " · " + language.format(Text.BYD_BATTERY_DC_CHARGING_CURVE_FROM, file.borrowedDcTable()))
+                        + (!sendsDolphinPower(file) ? "" : " · " + language.format(Text.BYD_BATTERY_MOTOR_KW_DC_CHARGING_KW,
                         PEAK_MOTOR_POWER_W / 1000, MAX_CHARGING_RATE_W / 1000))
                         : language.text(Text.BYD_BATTERY_FALLBACK_BYD_S_TABLES_UNAVAILABLE));
             }
@@ -3742,14 +3723,14 @@ public final class BydBatteryPatch {
                 if (drain != null) {
                     int at = drain.indexOf('@');
                     tables = at < 0
-                            ? String.format(Locale.ROOT, language.format(Text.BYD_BATTERY_C_TABLES, NBSP), drain)
-                            : String.format(Locale.ROOT, language.format(Text.BYD_BATTERY_A_C_DRAIN_BETWEEN_THE_C_SETS, NBSP),
-                            drain.substring(0, at).replace('/', '–'), Double.parseDouble(drain.substring(at + 1)) * 100);
+                            ? " · " + language.format(Text.BYD_BATTERY_C_TABLES, drain)
+                            : " · " + language.format(Text.BYD_BATTERY_A_C_DRAIN_BETWEEN_THE_C_SETS,
+                            drain.substring(0, at).replace('/', '–'), language.number(Double.parseDouble(drain.substring(at + 1)) * 100, 0));
                 }
                 line(text, language.text(Text.BYD_BATTERY_OUTSIDE_TEMPERATURE),
                         outsideC != BydOutsideTemperature.UNAVAILABLE
-                        ? String.format(Locale.ROOT, "%d" + NBSP + "°C%s", outsideC, tables)
-                        : String.format(Locale.ROOT, language.format(Text.BYD_BATTERY_UNAVAILABLE_THE_TABLES_C, NBSP), Math.round(file.fileExternalTemp), tables));
+                        ? outsideC + NBSP + "°C" + tables
+                        : language.format(Text.BYD_BATTERY_UNAVAILABLE_THE_TABLES_C, Math.round(file.fileExternalTemp)) + tables);
             }
             line(text, language.text(Text.BYD_BATTERY_BATTERY_HEALTH_SOH),
                     healthDetails(language));
@@ -3758,8 +3739,8 @@ public final class BydBatteryPatch {
             line(text, language.text(Text.BYD_BATTERY_CAR_S_AVERAGE),
                     Double.isNaN(model.carTotal) && Double.isNaN(model.carRecent)
                     ? language.text(Text.BYD_BATTERY_UNAVAILABLE)
-                    : String.format(Locale.ROOT, language.text(Text.BYD_BATTERY_TOTAL_RECENT) + u.per100Plain + ")",
-                    number(u.consumption(model.carTotal)), number(u.consumption(model.carRecent))));
+                    : language.format(Text.BYD_BATTERY_TOTAL_RECENT,
+                    number(u.consumption(model.carTotal)), number(u.consumption(model.carRecent)), u.per100Plain));
             long readAt = lastMapsReadAt;
             line(text, language.text(Text.BYD_BATTERY_MAPS_LAST_READ),
                     readAt == 0 ? language.text(Text.BYD_BATTERY_NOT_READ_YET_2)
@@ -3794,12 +3775,13 @@ public final class BydBatteryPatch {
             BydCalibration.Status s = c.status();
             line(text, language.text(Text.BYD_BATTERY_AGAINST_MAPS_FORECASTS),
                     (s.tractionWh > 0
-                    ? String.format(Locale.ROOT, language.format(Text.BYD_BATTERY_OVER_ROUTES_ON_KEPT_SINCE_THE_FIRST, NBSP, u.distance, u.per100),
-                    s.factor, u.of(s.km), s.routes, u.consumption(curve.consumption))
+                    ? language.format(Text.BYD_BATTERY_OVER_ROUTES_ON_KEPT_SINCE_THE_FIRST, language.number(s.factor, 2),
+                    language.number(u.of(s.km), 0), u.distance, s.routes, language.number(u.consumption(curve.consumption), 1), u.per100)
                     : language.text(Text.BYD_BATTERY_NO_MAPS_FORECAST_TO_COMPARE_YET))
-                    + (s.tractionWh > 0 && s.learning ? language.text(Text.BYD_BATTERY_STILL_LEARNING) : "")
+                    + (s.tractionWh > 0 && s.learning ? " · " + language.text(Text.BYD_BATTERY_STILL_LEARNING) : "")
                     + wideText(s.wideBy, language)
-                    + (s.route && !Double.isNaN(s.tripFactor) ? String.format(Locale.ROOT, language.text(Text.BYD_BATTERY_THIS_ROUTE_FROM_ITS_OWN_USE), s.tripFactor) : ""));
+                    + (s.route && !Double.isNaN(s.tripFactor)
+                    ? " · " + language.format(Text.BYD_BATTERY_THIS_ROUTE_FROM_ITS_OWN_USE, language.number(s.tripFactor, 2)) : ""));
             if (!Double.isNaN(s.relationAtMean)) line(text, language.text(Text.BYD_BATTERY_LONG_OPEN_ROADS), relationText(s, language));
         }
 
@@ -3813,10 +3795,11 @@ public final class BydBatteryPatch {
         // drives it still needs.
         private String relationText(BydCalibration.Status s, AppLanguage.Language language) {
             double mean = u.consumption(s.relationMeanWhKm / 10), spread = BydCalibration.RELATION_SHOWN_SPREAD;
-            return !Double.isNaN(s.relationAtMean) ? String.format(Locale.ROOT, language.format(Text.BYD_BATTERY_WHEN_MAPS_BASE_ROAD_LOAD_IS_AT, NBSP, u.per100),
-                    s.relationAtLow, mean * (1 - spread), s.relationAtMean, mean, s.relationAtHigh, mean * (1 + spread), s.relationRoutes)
-                    : String.format(Locale.ROOT, language.text(Text.BYD_BATTERY_ONE_FACTOR_UNTIL_LONG_DRIVES_ARE_LEARNED),
-                    BydCalibration.RELATION_MIN_ROUTES, s.relationRoutes);
+            return !Double.isNaN(s.relationAtMean) ? language.format(Text.BYD_BATTERY_WHEN_MAPS_BASE_ROAD_LOAD_IS_AT,
+                    language.number(s.relationAtLow, 2), language.number(mean * (1 - spread), 1), u.per100,
+                    language.number(s.relationAtMean, 2), language.number(mean, 1),
+                    language.number(s.relationAtHigh, 2), language.number(mean * (1 + spread), 1), s.relationRoutes)
+                    : language.format(Text.BYD_BATTERY_ONE_FACTOR_UNTIL_LONG_DRIVES_ARE_LEARNED, BydCalibration.RELATION_MIN_ROUTES, s.relationRoutes);
         }
 
         // A row of the given table; without a sub line when sub is null.
@@ -4010,13 +3993,12 @@ public final class BydBatteryPatch {
         if (by == null) return "";
         switch (by) {
             case "speed_bands":
-                return language.text(Text.BYD_BATTERY_WIDER_RANGE_ROUTES_AND_SPEED_RECORDS_AGREE);
+                return " · " + language.text(Text.BYD_BATTERY_WIDER_RANGE_ROUTES_AND_SPEED_RECORDS_AGREE);
             case "trip_log":
-                return language.text(Text.BYD_BATTERY_WIDER_RANGE_ROUTES_AND_BYD_S_TRIP);
+                return " · " + language.text(Text.BYD_BATTERY_WIDER_RANGE_ROUTES_AND_BYD_S_TRIP);
             default:
                 // BydCalibration.WIDE_ALONE_WH: no speed records or trip log to compare, enough routes alone.
-                String kwh = String.format(Locale.ROOT, "%.0f", BydCalibration.WIDE_ALONE_WH / 1000);
-                return language.format(Text.BYD_BATTERY_WIDER_RANGE_KWH_OF_ROUTES, kwh, NBSP);
+                return " · " + language.format(Text.BYD_BATTERY_WIDER_RANGE_KWH_OF_ROUTES, language.number(BydCalibration.WIDE_ALONE_WH / 1000, 0));
         }
     }
 
@@ -4028,25 +4010,25 @@ public final class BydBatteryPatch {
 
     private static String ago(long millis, AppLanguage.Language language) {
         long seconds = Math.max(0, millis / 1000);
-        if (seconds < 120) return language.format(Text.BYD_BATTERY_S_AGO, seconds);
-        return language.format(Text.BYD_BATTERY_MIN_AGO, seconds / 60);
+        if (seconds < 120) return language.format(Text.COMMON_S_AGO, seconds);
+        return language.format(Text.COMMON_MIN_AGO, seconds / 60);
     }
 
     private static String number(double value) {
         return Double.isNaN(value) ? "–" : String.format(Locale.ROOT, "%.1f", value);
     }
 
-    // BydVehicleModel keeps the phone's English states.
+    // BydVehicleModel's states are English words, which the report also carries.
     private static String learningText(String state, AppLanguage.Language language) {
-        if (language == AppLanguage.Language.ENGLISH || state == null) return state;
+        if (state == null) return null;
         switch (state) {
-            case "Waiting for trip data": return language.text(Text.BYD_BATTERY_TEXT_3);
-            case "Waiting for the car's distance unit": return language.text(Text.BYD_BATTERY_TEXT_4);
-            case "Waiting for continuous data": return language.text(Text.BYD_BATTERY_TEXT_5);
-            case "Waiting for a new trip segment": return language.text(Text.BYD_BATTERY_TEXT_6);
-            case "Kept current value, waiting for more data": return language.text(Text.BYD_BATTERY_TEXT_7);
-            case "Updated from measured energy and distance": return language.text(Text.BYD_BATTERY_TEXT_8);
-            case "Started from the car's average; learning from trips": return language.text(Text.BYD_BATTERY_TEXT_9);
+            case "Waiting for trip data": return language.text(Text.BYD_BATTERY_WAITING_FOR_TRIP_DATA);
+            case "Waiting for the car's distance unit": return language.text(Text.BYD_BATTERY_WAITING_FOR_THE_CAR_S_DISTANCE_UNIT);
+            case "Waiting for continuous data": return language.text(Text.BYD_BATTERY_WAITING_FOR_CONTINUOUS_DATA);
+            case "Waiting for a new trip segment": return language.text(Text.BYD_BATTERY_WAITING_FOR_A_NEW_TRIP_SEGMENT);
+            case "Kept current value, waiting for more data": return language.text(Text.BYD_BATTERY_KEPT_CURRENT_VALUE);
+            case "Updated from measured energy and distance": return language.text(Text.BYD_BATTERY_UPDATED_FROM_MEASURED_ENERGY);
+            case "Started from the car's average; learning from trips": return language.text(Text.BYD_BATTERY_STARTED_FROM_THE_CAR_S_AVERAGE);
             default: return state;
         }
     }
@@ -4078,7 +4060,7 @@ public final class BydBatteryPatch {
                     }
                     done.run();
                 })
-                .setNegativeButton(language.text(Text.BYD_BATTERY_CANCEL), null)
+                .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                 .show();
     }
 
@@ -4096,7 +4078,7 @@ public final class BydBatteryPatch {
                 .setPositiveButton(language.text(Text.BYD_BATTERY_CHANGE_AND_RESTART), (dialog, which) -> {
                     if (ChargingStops.choose(activity, add)) Utils.restartApp(activity);
                 })
-                .setNegativeButton(language.text(Text.BYD_BATTERY_CANCEL), null)
+                .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                 .show();
     }
 
@@ -4110,8 +4092,7 @@ public final class BydBatteryPatch {
                         : language.text(Text.BYD_BATTERY_STOP_SHOWING_THE_BATTERY_AND_FUEL_LEVEL)
                         : enable ? language.text(Text.BYD_BATTERY_USE_THE_CAR_S_BATTERY_IN_MAPS_2)
                         : language.text(Text.BYD_BATTERY_STOP_USING_THE_CAR_S_BATTERY_IN))
-                .setMessage(language.text(Text.BYD_BATTERY_RESTART_MESSAGE)
-                        + (enable || hybrid ? "" : language.text(Text.BYD_BATTERY_RESTART_BATTERY_UNKNOWN)))
+                .setMessage(language.text(enable || hybrid ? Text.BYD_BATTERY_MAPS_RESTARTS_ACTIVE_NAVIGATION_STOPS : Text.BYD_BATTERY_RESTART_BATTERY_UNKNOWN))
                 .setPositiveButton(enable ? language.text(Text.BYD_BATTERY_TURN_ON_AND_RESTART)
                         : language.text(Text.BYD_BATTERY_TURN_OFF_AND_RESTART), (dialog, which) -> {
                     // Off before a hybrid-size battery was stored: on again must show the levels, not feed Maps.
@@ -4127,7 +4108,7 @@ public final class BydBatteryPatch {
                     ReportLog.i(TAG, "BYD battery " + (enable ? "on" : "off") + " (saved " + saved + "), restarting");
                     Utils.restartApp(activity);
                 })
-                .setNegativeButton(language.text(Text.BYD_BATTERY_CANCEL), null)
+                .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                 .show();
     }
 
@@ -4404,7 +4385,7 @@ public final class BydBatteryPatch {
     private static String modelText(Context context, AppLanguage.Language language) {
         int id = modelId(context);
         if (id == MODEL_UNKNOWN) return language.text(Text.BYD_BATTERY_MODEL_ID_UNREADABLE);
-        return language.text(Text.BYD_BATTERY_MODEL_ID) + id;
+        return language.format(Text.BYD_BATTERY_MODEL_ID, id);
     }
 
     // Problem report (ReportBuilder): the state as it is, without reading the car again.

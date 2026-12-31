@@ -139,8 +139,7 @@ public final class ZoomButtons {
     public static String getSettingsSummary(Context context) {
         AppLanguage.Language language = UiDensityPatch.language(context);
         if (!SafeMode.on(context, SafeMode.ZOOM_BUTTONS)) {
-            return language.text(Text.ZOOM_BUTTONS_SHOWN_FOR_NOW_BACK_ON_IN)
-                    + ReportPatch.reportPlace(context, language) + ")";
+            return language.format(Text.ZOOM_BUTTONS_SHOWN_FOR_NOW_BACK_ON_IN, ReportPatch.reportPlace(context, language));
         }
         return label(chosen(context), cardEdge(context), language);
     }
@@ -176,7 +175,7 @@ public final class ZoomButtons {
                     dialog.dismiss();
                     if (which != current) choose(host, which == 2, which == 0, container, subtitle);
                 })
-                .setNegativeButton(language.text(Text.ZOOM_BUTTONS_CANCEL), null)
+                .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                 .show();
     }
 

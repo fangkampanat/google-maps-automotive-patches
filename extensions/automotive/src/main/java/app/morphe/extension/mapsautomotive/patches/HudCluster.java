@@ -740,16 +740,15 @@ public final class HudCluster {
     // The row's own text (the row is found by it to change it in place).
     private static String summary(Context context, AppLanguage.Language language) {
         if (!SafeMode.on(context, SafeMode.HUD_CLUSTER)) {
-            return language.text(Text.HUD_CLUSTER_OFF_FOR_NOW_BACK_ON_IN)
-                    + ReportPatch.reportPlace(context, language) + ")";
+            return language.format(Text.COMMON_OFF_FOR_NOW, ReportPatch.reportPlace(context, language));
         }
         int has = has(context);
         List<String> shown = new ArrayList<>();
         if ((has & HUD_BIT) != 0 && hudChosen(context)) shown.add("HUD");
         String view = offered(has, clusterChosen(context));
-        if (!view.equals(OFF)) shown.add(language.text(Text.HUD_CLUSTER_CLUSTER) + name(view, language).toLowerCase(Locale.ROOT));
+        if (!view.equals(OFF)) shown.add(language.format(Text.HUD_CLUSTER_CLUSTER, language.inLine(name(view, language))));
         if (shown.isEmpty()) return language.text(Text.HUD_CLUSTER_OFF_NO_GUIDANCE_ON_THE_HUD_OR);
-        return language.text(Text.HUD_CLUSTER_DURING_GUIDANCE) + String.join(", ", shown);
+        return language.text(Text.HUD_CLUSTER_DURING_GUIDANCE) + " · " + String.join(", ", shown);
     }
 
     private static String offered(int has, String view) {
@@ -766,7 +765,7 @@ public final class HudCluster {
             case FULL:
                 return language.text(Text.HUD_CLUSTER_FULL_MAP);
             default:
-                return language.text(Text.HUD_CLUSTER_OFF);
+                return language.text(Text.COMMON_OFF);
         }
     }
 
@@ -799,7 +798,7 @@ public final class HudCluster {
         AppLanguage.Language language = UiDensityPatch.language(host);
         String before = summary(host, language);
         M3.Builder builder = new M3.Builder(host).setTitle(getSettingsTitle(host));
-        String close = language.text(Text.HUD_CLUSTER_CLOSE);
+        String close = language.text(Text.COMMON_CLOSE_WINDOW);
         if (!SafeMode.on(host, SafeMode.HUD_CLUSTER)) {
             builder.setMessage(before).setPositiveButton(close, null).show();
             return;
@@ -815,7 +814,7 @@ public final class HudCluster {
         int has = has(host);
         if ((has & HUD_BIT) != 0) {
             content.addView(TrafficDelay.choice(host, themed, colors, "HUD", new String[]{OFF, ON},
-                    new String[]{language.text(Text.HUD_CLUSTER_OFF), language.text(Text.HUD_CLUSTER_ON)},
+                    new String[]{language.text(Text.COMMON_OFF), language.text(Text.COMMON_ON)},
                     new String[]{language.text(Text.HUD_CLUSTER_THE_HUD_AS_IT_IS),
                             language.text(Text.HUD_CLUSTER_ARROW_DISTANCE_AND_NEXT_ROAD)},
                     () -> hudChosen(host) ? ON : OFF, value -> setHud(host, value.equals(ON))));
@@ -872,14 +871,14 @@ public final class HudCluster {
         Intent page = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + host.getPackageName()));
         if (page.resolveActivity(host.getPackageManager()) == null) {
             TextView command = line(themed, colors, (language.text(Text.HUD_CLUSTER_THE_MAP_NEEDS_DISPLAY_OVER_OTHER_APPS)
-                    + "adb shell appops set " + host.getPackageName() + " SYSTEM_ALERT_WINDOW allow"));
+                    + "\nadb shell appops set " + host.getPackageName() + " SYSTEM_ALERT_WINDOW allow"));
             command.setTextIsSelectable(true);
             section.addView(command);
             return section;
         }
         section.addView(line(themed, colors, language.text(Text.HUD_CLUSTER_THE_MAP_NEEDS_DISPLAY_OVER_OTHER_APPS_2)));
         TextView allow = M3.text(themed, 16, colors.primary, true);
-        allow.setText(language.text(Text.HUD_CLUSTER_ALLOW));
+        allow.setText(language.text(Text.COMMON_ALLOW));
         allow.setMinHeight(M3.px(themed, 48));
         allow.setGravity(Gravity.CENTER_VERTICAL);
         M3.selectable(allow, colors);

@@ -529,8 +529,7 @@ public final class UpdateCheck {
     static String rowStatus(State s, String installed, AppLanguage.Language language, long nowMs, TimeZone zone) {
         String status = baseStatus(s, installed, language);
         if (s.checkedAt > 0 && nowMs - s.checkedAt > STALE_MS) {
-            status += language.text(Text.UPDATE_CHECK_LAST_CHECKED)
-                    + day(s.checkedAt, nowMs, zone, language);
+            status += " · " + language.format(Text.UPDATE_CHECK_LAST_CHECKED, day(s.checkedAt, nowMs, zone, language));
         }
         return status;
     }
@@ -540,7 +539,7 @@ public final class UpdateCheck {
         if (order != null && order > 0) return language.format(Text.UPDATE_CHECK_IS_AVAILABLE, s.latest);
         if (order != null && order == 0) return language.text(Text.UPDATE_CHECK_UP_TO_DATE);
         if (order != null) return language.format(Text.UPDATE_CHECK_NEWER_THAN_THE_LATEST_RELEASE, s.latest);
-        if (s.latest != null) return language.text(Text.UPDATE_CHECK_LATEST_ON_GITHUB) + s.latest;
+        if (s.latest != null) return language.format(Text.UPDATE_CHECK_LATEST_ON_GITHUB, s.latest);
         if (s.noRelease) return language.text(Text.UPDATE_CHECK_NO_RELEASE_YET);
         if (s.failedAt > 0) return language.text(Text.UPDATE_CHECK_CHECK_FAILED_TAP_FOR_DETAILS);
         return s.auto ? language.text(Text.UPDATE_CHECK_CHECKS_ONCE_A_DAY_TAP_FOR_DETAILS)
@@ -569,13 +568,13 @@ public final class UpdateCheck {
         boolean named = false;
         if (s.latest != null) {
             String date = releaseDate(s.publishedAt, nowMs, zone, language);
-            String released = date == null ? "" : language.format(Text.UPDATE_CHECK_RELEASED, date);
+            String released = date == null ? "" : " (" + language.format(Text.UPDATE_CHECK_RELEASED, date) + ")";
             Integer order = compare(s.latest, installed);
             if (order != null && order > 0) {
                 named = covers(offer, s.latest);
                 lines.add(language.format(Text.UPDATE_CHECK_IS_AVAILABLE_INSTALLED, s.latest, have)
                         + released + "\n" + howToUpdate(s.latest, offer, asks, language));
-                if (s.notes != null) lines.add(language.text(Text.UPDATE_CHECK_WHAT_S_NEW) + s.notes);
+                if (s.notes != null) lines.add(language.text(Text.UPDATE_CHECK_WHAT_S_NEW) + "\n" + s.notes);
             } else if (order != null && order < 0) {
                 // Newer than the release GitHub last answered with: a test build by its name, else a release this
                 // check has not seen yet.
@@ -586,7 +585,7 @@ public final class UpdateCheck {
                 lines.add(language.format(Text.UPDATE_CHECK_UP_TO_DATE_2, have));
             } else {
                 // A tag that is not a version, or an installed version that cannot be read: both as they are.
-                lines.add(language.format(Text.UPDATE_CHECK_INSTALLED_LATEST_ON_GITHUB, have) + s.latest + released);
+                lines.add(language.format(Text.UPDATE_CHECK_INSTALLED_LATEST_ON_GITHUB, have, s.latest) + released);
             }
         } else if (s.noRelease) {
             lines.add(language.format(Text.UPDATE_CHECK_NO_RELEASE_ON_GITHUB_YET_INSTALLED, have));
@@ -598,14 +597,12 @@ public final class UpdateCheck {
         }
         StringBuilder checks = new StringBuilder();
         if (s.checkedAt > 0) {
-            checks.append(language.text(Text.UPDATE_CHECK_LAST_CHECKED_2))
-                    .append(SendToCarStatus.clock(s.checkedAt, nowMs, zone, language));
+            checks.append(language.format(Text.UPDATE_CHECK_LAST_CHECKED_2, SendToCarStatus.clock(s.checkedAt, nowMs, zone, language)));
         }
         if (s.failedAt > 0) {
             if (checks.length() > 0) checks.append('\n');
-            checks.append(language.text(Text.UPDATE_CHECK_THE_LAST_CHECK_FAILED))
-                    .append(SendToCarStatus.clock(s.failedAt, nowMs, zone, language))
-                    .append("): ").append(failureText(s.failure, language));
+            checks.append(language.format(Text.UPDATE_CHECK_THE_LAST_CHECK_FAILED,
+                    SendToCarStatus.clock(s.failedAt, nowMs, zone, language), failureText(s.failure, language)));
         }
         if (checks.length() > 0) {
             // Its own group only under the notes; else right under the verdict.
@@ -639,8 +636,7 @@ public final class UpdateCheck {
             case NO_PROJECT: return language.text(Text.UPDATE_CHECK_THIS_BUILD_HAS_NO_PROJECT_LINK);
             case MOVED: return language.text(Text.UPDATE_CHECK_GITHUB_SENT_IT_ELSEWHERE_THE_PROJECT_MAY);
             default:
-                return failure.startsWith("http ") ? language.text(Text.UPDATE_CHECK_GITHUB_ANSWERED)
-                        + failure.substring(5) : failure;
+                return failure.startsWith("http ") ? language.format(Text.UPDATE_CHECK_GITHUB_ANSWERED, failure.substring(5)) : failure;
         }
     }
 
@@ -1140,8 +1136,7 @@ public final class UpdateCheck {
         private void label(Offer offer, AppLanguage.Language language) {
             this.offer = offer;
             action.setVisibility(View.VISIBLE);
-            action.setText(language.text(Text.UPDATE_CHECK_DOWNLOAD_AND_INSTALL)
-                    + offer.version + " (" + ApkInstaller.megabytes(offer.size) + ")");
+            action.setText(language.format(Text.UPDATE_CHECK_DOWNLOAD_AND_INSTALL, offer.version, ApkInstaller.megabytes(offer.size)));
         }
 
         /** The status line; while the job works the line cannot be tapped and a tap outside does not close the dialog. */
@@ -1244,13 +1239,13 @@ public final class UpdateCheck {
             ScrollView root = new ScrollView(views.themed);
             root.addView(content);
             builder.setView(root)
-                    .setPositiveButton(language.text(Text.UPDATE_CHECK_CLOSE), null)
+                    .setPositiveButton(language.text(Text.COMMON_CLOSE), null)
                     // Its listener is set after show(), so the dialog stays open while it checks.
                     .setNeutralButton(language.text(Text.UPDATE_CHECK_CHECK_NOW), null);
             Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(page)).addCategory(Intent.CATEGORY_BROWSABLE)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             if (ReportPatch.hasBrowser(host, view)) {
-                builder.setNegativeButton(language.text(Text.UPDATE_CHECK_OPEN_IN_BROWSER),
+                builder.setNegativeButton(language.text(Text.COMMON_OPEN_IN_BROWSER),
                         (dialog, which) -> ReportPatch.openLink(host, view, language));
             }
             M3.Dialog dialog = builder.create();

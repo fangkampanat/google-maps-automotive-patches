@@ -297,8 +297,7 @@ public final class DriverSide {
     public static String getSettingsSummary(Context context) {
         AppLanguage.Language language = UiDensityPatch.language(context);
         if (!SafeMode.on(context, SafeMode.DRIVER_SIDE)) {
-            return language.text(Text.DRIVER_SIDE_MAPS_SIDE_FOR_NOW_BACK_ON_IN)
-                    + ReportPatch.reportPlace(context, language) + ")";
+            return language.format(Text.DRIVER_SIDE_MAPS_SIDE_FOR_NOW_BACK_ON_IN, ReportPatch.reportPlace(context, language));
         }
         // The row names the side; where the cards go is in the dialog's choices.
         return choiceLabel(context, stored(context));
@@ -336,7 +335,7 @@ public final class DriverSide {
                     if (SafeMode.on(host, SafeMode.DRIVER_SIDE)) confirmRestart(host, CHOICES[which]);
                     else saveForLater(host, CHOICES[which]);
                 })
-                .setNegativeButton(language.text(Text.DRIVER_SIDE_CANCEL), null)
+                .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                 .show();
     }
 
@@ -353,7 +352,7 @@ public final class DriverSide {
         new M3.Builder(activity)
                 .setTitle(getSettingsTitle(activity))
                 .setMessage(language.format(Text.DRIVER_SIDE_SAVED_IS_USED_ONCE_DRIVER_SIDE_IS, label, ReportPatch.reportPlace(activity, language)))
-                .setPositiveButton(language.text(Text.DRIVER_SIDE_OK), null)
+                .setPositiveButton(language.text(Text.COMMON_OK), null)
                 .show();
     }
 
@@ -363,15 +362,15 @@ public final class DriverSide {
         String label = choiceLabel(activity, side);
         new M3.Builder(activity)
                 .setTitle(getSettingsTitle(activity))
-                .setMessage(language.format(Text.DRIVER_SIDE_MAPS_RESTARTS_TO_USE_ACTIVE_NAVIGATION_STOPS, label))
-                .setPositiveButton(language.text(Text.DRIVER_SIDE_RESTART), (dialog, which) -> {
+                .setMessage(language.format(Text.COMMON_MAPS_RESTARTS_TO_USE, label))
+                .setPositiveButton(language.text(Text.COMMON_RESTART), (dialog, which) -> {
                     // commit, not apply: the process exits right after.
                     boolean saved = activity.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
                             .edit().putString(KEY_SIDE, side).commit();
                     ReportLog.i(TAG, "Driver side set to " + side + " (saved " + saved + "), restarting");
                     Utils.restartApp(activity);
                 })
-                .setNegativeButton(language.text(Text.DRIVER_SIDE_CANCEL), null)
+                .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                 .show();
     }
 
@@ -388,7 +387,7 @@ public final class DriverSide {
      */
     private static String autoLabel(Context context, AppLanguage.Language language) {
         int maps = mapsSeat;
-        if (maps == UNSET) return language.text(Text.DRIVER_SIDE_AUTO_2);
+        if (maps == UNSET) return language.text(Text.COMMON_AUTO);
         boolean on = SafeMode.on(context, SafeMode.DRIVER_SIDE);
         boolean byd = on && !isMapsSeat(maps);
         String setting = byd ? rudder() : null, position = byd ? wheel() : null;

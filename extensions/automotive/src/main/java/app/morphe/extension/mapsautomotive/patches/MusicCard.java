@@ -40,7 +40,6 @@ import org.json.JSONObject;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.IntConsumer;
 
@@ -683,8 +682,8 @@ public final class MusicCard {
             arrange();
             picture.setContentDescription(folded ? language.text(Text.MUSIC_CARD_UNFOLD_THE_MUSIC_CARD)
                     : language.text(Text.MUSIC_CARD_FOLD_THE_MUSIC_CARD));
-            texts.setContentDescription(asks || waits ? name + ", " + second : name + (now.artist.isEmpty() ? "" : ", " + now.artist)
-                    + language.text(Text.MUSIC_CARD_OPENS_THE_MUSIC_APP));
+            texts.setContentDescription(asks || waits ? name + ", " + second
+                    : language.format(Text.MUSIC_CARD_OPENS_THE_MUSIC_APP, name + (now.artist.isEmpty() ? "" : ", " + now.artist)));
             play.setContentDescription(now.playing ? language.text(Text.MUSIC_CARD_PAUSE) : language.text(Text.MUSIC_CARD_PLAY));
             previous.setContentDescription(language.text(Text.MUSIC_CARD_PREVIOUS_SONG));
             next.setContentDescription(language.text(Text.MUSIC_CARD_NEXT_SONG));
@@ -915,12 +914,11 @@ public final class MusicCard {
     }
 
     private static String offForNow(Context context, AppLanguage.Language language) {
-        return language.text(Text.MUSIC_CARD_OFF_FOR_NOW_BACK_ON_IN)
-                + ReportPatch.reportPlace(context, language) + ")";
+        return language.format(Text.COMMON_OFF_FOR_NOW, ReportPatch.reportPlace(context, language));
     }
 
     private static String off(AppLanguage.Language language) {
-        return language.text(Text.MUSIC_CARD_OFF);
+        return language.text(Text.COMMON_IS_OFF);
     }
 
     private static String needsAccess(AppLanguage.Language language) {
@@ -1014,8 +1012,7 @@ public final class MusicCard {
             players.addView(opens);
             players.setOnClickListener(view -> chooseApp());
 
-            String with = MapChip.cornerLabel(false, !right, language);
-            if (language.lowercases()) with = with.toLowerCase(Locale.ROOT);
+            String with = language.inLine(MapChip.cornerLabel(false, !right, language));
             TextView help = M3.text(themed, 14, colors.onSurfaceVariant, false);
             help.setLineSpacing(0, 1.2f);
             help.setPadding(M3.px(themed, 24), M3.px(themed, 8), M3.px(themed, 24), M3.px(themed, 8));
@@ -1032,7 +1029,7 @@ public final class MusicCard {
             scroll.addView(content);
             update();
             dialog = builder.setView(scroll)
-                    .setPositiveButton(language.text(Text.MUSIC_CARD_CLOSE), null)
+                    .setPositiveButton(language.text(Text.COMMON_CLOSE_WINDOW), null)
                     .setOnDismissListener(closed -> {
                         // Maps keeps its Settings screen, so the row's subtitle is changed in place.
                         String now = getSettingsSummary(host);
@@ -1110,7 +1107,7 @@ public final class MusicCard {
                         update();
                         ReportBuilder.saveSnapshot(host.getApplicationContext(), true);
                     })
-                    .setNegativeButton(language.text(Text.MUSIC_CARD_CANCEL), null)
+                    .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                     .setOnDismissListener(chooser -> choosing = false)
                     .show();
         }
@@ -1183,8 +1180,8 @@ public final class MusicCard {
         try {
             M3.Builder builder = new M3.Builder(host).setTitle(getSettingsTitle(host));
             if (carAdb) {
-                builder.setMessage(why + language.text(Text.MUSIC_CARD_TAP_DO_IT_NOW_WHEN_ANDROID_ASKS))
-                        .setPositiveButton(language.text(Text.MUSIC_CARD_DO_IT_NOW), (dialog, which) -> CarAdb.run(host, new CarAdb.Job("music access",
+                builder.setMessage(why + "\n\n" + language.text(Text.COMMON_TAP_DO_IT_NOW))
+                        .setPositiveButton(language.text(Text.COMMON_DO_IT_NOW), (dialog, which) -> CarAdb.run(host, new CarAdb.Job("music access",
                                 command, adbCommand, () -> MusicPlayer.allowed(app), getSettingsTitle(host),
                                 language.text(Text.MUSIC_CARD_DONE_THE_MUSIC_CARD_IS_ON),
                                 language.text(Text.MUSIC_CARD_MAPS_DOES_NOT_HAVE_THE_PERMISSION_YET),
@@ -1193,10 +1190,10 @@ public final class MusicCard {
                             if (attempt.done) turn(host, true, done);
                             else ReportBuilder.saveSnapshot(app, true);
                         }));
-                if (!on) builder.setNegativeButton(language.text(Text.MUSIC_CARD_LATER), null);
+                if (!on) builder.setNegativeButton(language.text(Text.COMMON_LATER), null);
             } else {
-                builder.setMessage(why + language.text(Text.MUSIC_CARD_RUN_THIS_ONCE_OVER_ADB_THEN_TURN) + adbCommand)
-                        .setPositiveButton(language.text(Text.MUSIC_CARD_OK), null);
+                builder.setMessage(why + "\n\n" + language.text(Text.MUSIC_CARD_RUN_THIS_ONCE_OVER_ADB_THEN_TURN) + "\n" + adbCommand)
+                        .setPositiveButton(language.text(Text.COMMON_OK), null);
             }
             // The card was on and lost its access.
             if (on) builder.setNegativeButton(language.text(Text.MUSIC_CARD_TURN_THE_CARD_OFF), (dialog, which) -> turn(host, false, done));

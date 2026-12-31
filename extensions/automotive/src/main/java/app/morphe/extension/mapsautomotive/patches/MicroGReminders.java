@@ -101,7 +101,7 @@ public final class MicroGReminders {
                             summary(language, before));
                     if (row != null) row.setText(summary(language, after));
                 })
-                .setNegativeButton(language.text(Text.MICRO_G_REMINDERS_CANCEL), null)
+                .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                 .show();
     }
 

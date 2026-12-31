@@ -735,13 +735,11 @@ final class MapChip {
         // "Speed 62 km/h, battery 78%", then ", fuel 45%" on a hybrid; without a speed from "Battery" on.
         private static String description(int speed, int battery, int fuel, MapsUnits.Shown units) {
             AppLanguage.Language language = units.language;
-            String text = speed >= 0 ? language.text(Text.MAP_CHIP_SPEED) + speed + " " + units.speed : "";
-            if (battery >= 0) text += (text.isEmpty()
-                    ? language.text(Text.MAP_CHIP_BATTERY)
-                    : language.text(Text.MAP_CHIP_BATTERY_2)) + battery + "%";
-            if (fuel >= 0) text += (text.isEmpty()
-                    ? language.text(Text.MAP_CHIP_FUEL)
-                    : language.text(Text.MAP_CHIP_FUEL_2)) + fuel + "%";
+            String text = speed >= 0 ? language.format(Text.MAP_CHIP_SPEED, speed, units.speed) : "";
+            if (battery >= 0) text = text.isEmpty() ? language.format(Text.MAP_CHIP_BATTERY, battery)
+                    : language.format(Text.MAP_CHIP_WITH_BATTERY, text, battery);
+            if (fuel >= 0) text = text.isEmpty() ? language.format(Text.MAP_CHIP_FUEL, fuel)
+                    : language.format(Text.MAP_CHIP_WITH_FUEL, text, fuel);
             return text;
         }
 

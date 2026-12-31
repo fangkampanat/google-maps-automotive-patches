@@ -748,8 +748,7 @@ public final class ColorScheme {
     public static String getSettingsSummary(Context context) {
         AppLanguage.Language language = UiDensityPatch.language(context);
         if (!SafeMode.on(context, SafeMode.COLOR_SCHEME)) {
-            return language.text(Text.COLOR_SCHEME_MAPS_COLORS_FOR_NOW_BACK_ON_IN)
-                    + ReportPatch.reportPlace(context, language) + ")";
+            return language.format(Text.COLOR_SCHEME_MAPS_COLORS_FOR_NOW_BACK_ON_IN, ReportPatch.reportPlace(context, language));
         }
         // The row is built once per Settings screen, so it names the choice, not the colors at that moment.
         String chosen = stored(context);
@@ -801,7 +800,7 @@ public final class ColorScheme {
                     if (CHOICES[which].equals(current)) return;
                     choose(host, CHOICES[which], null, container, shown);
                 })
-                .setNegativeButton(language.text(Text.COLOR_SCHEME_CANCEL), null)
+                .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                 .show();
     }
 
@@ -813,24 +812,24 @@ public final class ColorScheme {
         if (host.isFinishing() || host.isDestroyed()) return;
         AppLanguage.Language language = UiDensityPatch.language(host);
         String[] rows = {
-                language.text(Text.COLOR_SCHEME_NIGHT_COLORS_FROM) + hhmm(nightFrom),
-                language.text(Text.COLOR_SCHEME_DAY_COLORS_FROM) + hhmm(dayFrom),
+                language.format(Text.COLOR_SCHEME_NIGHT_COLORS_FROM, hhmm(nightFrom)),
+                language.format(Text.COLOR_SCHEME_DAY_COLORS_FROM, hhmm(dayFrom)),
         };
         new M3.Builder(host)
                 .setTitle(language.text(Text.COLOR_SCHEME_AUTO_TIME))
                 .setItems(rows, (dialog, which) -> pickTime(host, container, shown, nightFrom, dayFrom, which == 0))
-                .setPositiveButton(language.text(Text.COLOR_SCHEME_SAVE), (dialog, which) -> {
+                .setPositiveButton(language.text(Text.COMMON_SAVE), (dialog, which) -> {
                     if (validTimes(nightFrom, dayFrom)) {
                         choose(host, TIME, new int[]{nightFrom, dayFrom}, container, shown);
                         return;
                     }
                     new M3.Builder(host)
                             .setMessage(language.text(Text.COLOR_SCHEME_NIGHT_COLORS_AND_DAY_COLORS_CANNOT_START))
-                            .setPositiveButton(language.text(Text.COLOR_SCHEME_OK), null)
+                            .setPositiveButton(language.text(Text.COMMON_OK), null)
                             .setOnDismissListener(message -> showTimes(host, container, shown, nightFrom, dayFrom))
                             .show();
                 })
-                .setNegativeButton(language.text(Text.COLOR_SCHEME_CANCEL), null)
+                .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                 .show();
     }
 
@@ -865,7 +864,7 @@ public final class ColorScheme {
                     dialog.dismiss();
                     showTimes(host, container, shown, night ? which * 60 : nightFrom, night ? dayFrom : which * 60);
                 })
-                .setNegativeButton(language.text(Text.COLOR_SCHEME_CANCEL), (dialog, which) -> dialog.cancel())
+                .setNegativeButton(language.text(Text.COMMON_CANCEL), (dialog, which) -> dialog.cancel())
                 .setOnCancelListener(dialog -> showTimes(host, container, shown, nightFrom, dayFrom))
                 .show();
     }
@@ -898,7 +897,7 @@ public final class ColorScheme {
         new M3.Builder(activity)
                 .setTitle(getSettingsTitle(activity))
                 .setMessage(language.format(Text.COLOR_SCHEME_SAVED_IS_USED_ONCE_DAY_NIGHT_COLORS, choiceLabel(chosen, language, shownTimes), ReportPatch.reportPlace(activity, language)))
-                .setPositiveButton(language.text(Text.COLOR_SCHEME_OK), null)
+                .setPositiveButton(language.text(Text.COMMON_OK), null)
                 .show();
     }
 
@@ -982,8 +981,8 @@ public final class ColorScheme {
     /** The chooser's and the row's name of a choice; Auto (time) with its times ([window]). */
     /** The Settings row's short form of {@link #choiceLabel}. */
     static String rowLabel(String chosen, AppLanguage.Language language, int[] window) {
-        if (SYSTEM.equals(chosen)) return language.text(Text.COLOR_SCHEME_SYSTEM);
-        if (TIME.equals(chosen)) return language.text(Text.COLOR_SCHEME_BY_TIME) + span(window);
+        if (SYSTEM.equals(chosen)) return language.text(Text.COMMON_SYSTEM);
+        if (TIME.equals(chosen)) return language.text(Text.COLOR_SCHEME_BY_TIME) + " · " + span(window);
         if (DAY.equals(chosen) || NIGHT.equals(chosen)) return choiceLabel(chosen, language, window);
         return language.text(Text.COLOR_SCHEME_BY_HEADLIGHTS);
     }

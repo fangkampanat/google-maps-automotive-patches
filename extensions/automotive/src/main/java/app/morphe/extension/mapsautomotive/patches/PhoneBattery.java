@@ -306,13 +306,13 @@ public final class PhoneBattery {
 
     private static String ago(long at, AppLanguage.Language language) {
         long seconds = Math.max(0, (SystemClock.elapsedRealtime() - at) / 1000);
-        return seconds < 120 ? language.format(Text.PHONE_BATTERY_S_AGO, seconds)
-                : language.format(Text.PHONE_BATTERY_MIN_AGO, seconds / 60);
+        return seconds < 120 ? language.format(Text.COMMON_S_AGO, seconds)
+                : language.format(Text.COMMON_MIN_AGO, seconds / 60);
     }
 
     /** The dialog's status under the switch: the percentage, then the energy model on a second line. */
     static String status(Context context, AppLanguage.Language language) {
-        if (!isOn(context)) return language.text(Text.PHONE_BATTERY_OFF);
+        if (!isOn(context)) return language.text(Text.COMMON_OFF);
         return percentStatus(language) + "\n" + modelStatus(language);
     }
 

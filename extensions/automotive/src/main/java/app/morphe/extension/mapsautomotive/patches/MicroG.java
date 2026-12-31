@@ -73,12 +73,12 @@ public final class MicroG {
                     .setTitle(missingTitle(old, language))
                     .setMessage(missingText(old, BydBatteryPatch.isByd(), language))
                     .setCancelable(false)
-                    .setPositiveButton(language.text(Text.MICRO_G_CLOSE), (dialog, which) -> closed.run());
+                    .setPositiveButton(language.text(Text.COMMON_CLOSE), (dialog, which) -> closed.run());
             Intent page = new Intent(Intent.ACTION_VIEW, Uri.parse(PAGE)).addCategory(Intent.CATEGORY_BROWSABLE)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             if (ReportPatch.hasBrowser(host, page)) {
-                builder.setNeutralButton(language.text(Text.MICRO_G_OPEN_IN_BROWSER), (dialog, which) -> {
-                    ReportPatch.openLink(host, page, language.text(Text.MICRO_G_NO_BROWSER_OPENED_IT_DOWNLOAD) + address());
+                builder.setNeutralButton(language.text(Text.COMMON_OPEN_IN_BROWSER), (dialog, which) -> {
+                    ReportPatch.openLink(host, page, language.format(Text.MICRO_G_NO_BROWSER_OPENED_IT_DOWNLOAD, address()));
                     closed.run();
                 });
             }
@@ -118,7 +118,7 @@ public final class MicroG {
         for (String step : steps) {
             if (step != null) text.append('\n').append(++number).append(". ").append(step);
         }
-        return text.append("\n\n").append(language.text(Text.MICRO_G_DOWNLOAD)).append(address()).toString();
+        return text.append("\n\n").append(language.format(Text.MICRO_G_DOWNLOAD, address())).toString();
     }
 
     // Another MicroG than before.

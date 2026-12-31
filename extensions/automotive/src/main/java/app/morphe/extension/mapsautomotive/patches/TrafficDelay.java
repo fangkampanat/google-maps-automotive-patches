@@ -729,8 +729,7 @@ public final class TrafficDelay {
     // The row's own text (the row is found by it to change it in place).
     private static String summary(Context context, AppLanguage.Language language) {
         if (!SafeMode.on(context, SafeMode.TRAFFIC_DELAY)) {
-            return language.text(Text.TRAFFIC_DELAY_OFF_FOR_NOW_BACK_ON_IN)
-                    + ReportPatch.reportPlace(context, language) + ")";
+            return language.format(Text.COMMON_OFF_FOR_NOW, ReportPatch.reportPlace(context, language));
         }
         Set<String> parts = chosen(context);
         // Not a bare "Off": other rows show that, and the row is found by its text to change it in place.
@@ -739,7 +738,7 @@ public final class TrafficDelay {
         if (parts.contains(DELAY)) names.add(language.text(Text.TRAFFIC_DELAY_N_MIN));
         if (parts.contains(BAR)) names.add(language.text(Text.TRAFFIC_DELAY_TRIP_BAR));
         if (parts.contains(LINE)) names.add(language.text(Text.TRAFFIC_DELAY_WAITS_ON_THE_ROUTE_LINE));
-        return language.text(Text.TRAFFIC_DELAY_ON) + String.join(", ", names);
+        return language.text(Text.COMMON_ON) + " · " + String.join(", ", names);
     }
 
     /** Injection point: the row's click action. */
@@ -759,7 +758,7 @@ public final class TrafficDelay {
         String before = summary(host, language);
         M3.Builder builder = new M3.Builder(host).setTitle(getSettingsTitle(host));
         if (!SafeMode.on(host, SafeMode.TRAFFIC_DELAY)) {
-            builder.setMessage(before).setPositiveButton(language.text(Text.TRAFFIC_DELAY_CLOSE), null).show();
+            builder.setMessage(before).setPositiveButton(language.text(Text.COMMON_CLOSE_WINDOW), null).show();
             return;
         }
         // The builder's context and colors (Maps' night or day), so the views match the dialog.
@@ -786,7 +785,7 @@ public final class TrafficDelay {
         content.addView(baselines);
         update.run();
         builder.setView(root)
-                .setPositiveButton(language.text(Text.TRAFFIC_DELAY_CLOSE), null)
+                .setPositiveButton(language.text(Text.COMMON_CLOSE_WINDOW), null)
                 .setOnDismissListener(dialog -> {
                     // Maps builds the row once per visit: its subtitle is changed in place.
                     TextView row = findText(container != null ? container : host.getWindow().getDecorView(), before);
@@ -850,8 +849,8 @@ public final class TrafficDelay {
     private static View places(Activity host, Context themed, M3.Colors colors, AppLanguage.Language language, Runnable changed) {
         return choice(host, themed, colors, language.text(Text.TRAFFIC_DELAY_WHERE_THE_BAR_SHOWS),
                 new String[]{CARD, EDGE},
-                language.texts(Text.TRAFFIC_DELAY_ABOVE_THE_BUTTONS_MAP_EDGE),
-                language.texts(Text.TRAFFIC_DELAY_A_THIN_LINE_IN_THE_TRAVEL_TIME),
+                language.texts(TextList.TRAFFIC_DELAY_ABOVE_THE_BUTTONS_MAP_EDGE),
+                language.texts(TextList.TRAFFIC_DELAY_A_THIN_LINE_IN_THE_TRAVEL_TIME),
                 () -> place(host), value -> {
                     setPlace(host, value);
                     changed.run();
@@ -861,8 +860,8 @@ public final class TrafficDelay {
     // What the (+N) and the minutes beside the bar at the edge count from; shown while one of the two is on.
     private static View baselines(Activity host, Context themed, M3.Colors colors, AppLanguage.Language language) {
         return choice(host, themed, colors, language.text(Text.TRAFFIC_DELAY_COUNT_THE_ADDED_MINUTES_FROM), new String[]{NORMAL, LOWEST},
-                language.texts(Text.TRAFFIC_DELAY_USUAL_TIME_FASTEST_TIME),
-                language.texts(Text.TRAFFIC_DELAY_GOOGLE_S_USUAL_TIME_WHICH_ALREADY_HAS),
+                language.texts(TextList.TRAFFIC_DELAY_USUAL_TIME_FASTEST_TIME),
+                language.texts(TextList.TRAFFIC_DELAY_GOOGLE_S_USUAL_TIME_WHICH_ALREADY_HAS),
                 () -> baseline(host), value -> setBaseline(host, value));
     }
 

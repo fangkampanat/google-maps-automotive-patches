@@ -58,8 +58,7 @@ public final class PositionArrow {
     /** Why [feature] cannot switch here, or null. */
     private static String unavailable(Context context, String feature, AppLanguage.Language language) {
         if (!SafeMode.on(context, feature)) {
-            return language.text(Text.POSITION_ARROW_OFF_FOR_NOW_BACK_ON_IN)
-                    + ReportPatch.reportPlace(context, language) + ")";
+            return language.format(Text.COMMON_OFF_FOR_NOW, ReportPatch.reportPlace(context, language));
         }
         if (SafeMode.LOCATION_KEEPER.equals(feature) && Build.VERSION.SDK_INT != ANDROID_10) {
             return language.text(Text.POSITION_ARROW_ANDROID_ONLY);
@@ -73,7 +72,7 @@ public final class PositionArrow {
             case SafeMode.TUNNEL_ARROW: return language.text(Text.POSITION_ARROW_NORMAL_ARROW_IN_TUNNELS);
             case SafeMode.TUNNEL_RHYTHM: return language.text(Text.POSITION_ARROW_A_POSITION_EVERY_SECOND_IN_TUNNELS);
             case SafeMode.PIPELINE_PRIORITY: return language.text(Text.POSITION_ARROW_POSITION_FIRST_ON_A_BUSY_HEAD_UNIT);
-            default: return language.text(Text.POSITION_ARROW_LOCATION_WHILE_ANOTHER_APP_COVERS_MAPS);
+            default: return language.text(Text.LOCATION_KEEPER_LOCATION_WHILE_ANOTHER_APP_COVERS_MAPS);
         }
     }
 
@@ -140,7 +139,7 @@ public final class PositionArrow {
         root.addView(content);
         for (String feature : included()) content.addView(switchRow(host, themed, colors, feature, language));
         builder.setView(root)
-                .setPositiveButton(language.text(Text.POSITION_ARROW_CLOSE), null)
+                .setPositiveButton(language.text(Text.COMMON_CLOSE_WINDOW), null)
                 .setOnDismissListener(dialog -> {
                     TextView row = findText(container != null ? container : host.getWindow().getDecorView(), before);
                     if (row != null) row.setText(summary(host, language));

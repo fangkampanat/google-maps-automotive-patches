@@ -92,8 +92,7 @@ public final class VoiceVolume {
     public static String getSettingsSummary(Context context) {
         AppLanguage.Language language = UiDensityPatch.language(context);
         if (!SafeMode.on(context, SafeMode.BYD_NAVIGATION_VOLUME)) {
-            return language.text(Text.VOICE_VOLUME_FOR_NOW_BACK_ON_IN)
-                    + ReportPatch.reportPlace(context, language) + ")";
+            return language.format(Text.VOICE_VOLUME_FOR_NOW_BACK_ON_IN, ReportPatch.reportPlace(context, language));
         }
         return label(percent(context), language);
     }
@@ -161,7 +160,7 @@ public final class VoiceVolume {
             ScrollView scroll = new ScrollView(themed);
             scroll.addView(content);
             dialog = builder.setView(scroll)
-                    .setPositiveButton(language.text(Text.VOICE_VOLUME_CLOSE), null)
+                    .setPositiveButton(language.text(Text.COMMON_CLOSE_WINDOW), null)
                     .setOnDismissListener(closed -> {
                         Sample.stop();
                         // Maps keeps its Settings screen, so the row's subtitle is changed in place.

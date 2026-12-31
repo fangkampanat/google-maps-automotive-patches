@@ -52,16 +52,18 @@ public final class AppLanguage {
      */
     public static final class Language {
         private static final Language[] VALUES = createValues();
+        /** The source language: every text exists in it. */
         public static final Language ENGLISH = byCode("en");
-        public static final Language THAI = byCode("th");
-        public static final Language SPANISH = byCode("es");
 
         private final int index;
         private final String code;
+        /** The code as Locale gives it: the old one for some languages ("in" for "id"). */
+        private final String localeCode;
 
         private Language(int index, String code) {
             this.index = index;
             this.code = code;
+            localeCode = Locale.forLanguageTag(code).getLanguage();
         }
 
         private static Language[] createValues() {
@@ -89,6 +91,12 @@ public final class AppLanguage {
             return language != null ? language : ENGLISH;
         }
 
+        /** The language of [locale], or null when the extension has no texts for it. */
+        static Language of(Locale locale) {
+            for (Language language : VALUES) if (language.localeCode.equals(locale.getLanguage())) return language;
+            return null;
+        }
+
         /** The language tag stored in preferences and used by the report server. */
         public String code() {
             return code;
@@ -99,14 +107,14 @@ public final class AppLanguage {
             return LanguageCatalog.NAMES[index];
         }
 
-        /** The locale for dates and numbers, from languages.json. */
+        /** The locale for dates (the names of the months), from languages.json. */
         public Locale locale() {
             return Locale.forLanguageTag(LanguageCatalog.LOCALES[index]);
         }
 
-        /** Whether the language's script has letter case (not Thai). */
-        public boolean lowercases() {
-            return LanguageCatalog.LOWERCASE[index];
+        /** A name that also stands alone ("Small map"), for use inside a line: in small letters where languages.json says so. */
+        public String inLine(String name) {
+            return LanguageCatalog.LOWERCASE[index] ? name.toLowerCase(locale()) : name;
         }
 
         /** Position of the language in languages.json, used by the generated Text class. */
@@ -118,12 +126,38 @@ public final class AppLanguage {
             return key.get(this);
         }
 
+        /** The text with {0}, {1}... replaced by the arguments. A number with decimals goes through {@link #number}. */
         public String format(Text key, Object... args) {
-            return key.format(this, args);
+            String text = text(key);
+            if (args == null || args.length == 0 || text.indexOf('{') < 0) return text;
+            StringBuilder out = new StringBuilder(text.length() + 16);
+            for (int index = 0; index < text.length(); index++) {
+                char c = text.charAt(index);
+                if (c == '{') {
+                    int end = index + 1;
+                    while (end < text.length() && end - index <= 4 && text.charAt(end) >= '0' && text.charAt(end) <= '9') end++;
+                    if (end > index + 1 && end < text.length() && text.charAt(end) == '}') {
+                        int arg = 0;
+                        for (int pos = index + 1; pos < end; pos++) arg = arg * 10 + (text.charAt(pos) - '0');
+                        if (arg < args.length) {
+                            out.append(args[arg]);
+                            index = end;
+                            continue;
+                        }
+                    }
+                }
+                out.append(c);
+            }
+            return out.toString();
         }
 
-        public String[] texts(Text key) {
-            return key.lines(this);
+        /** [value] with [decimals] decimals and a decimal point, as in all texts of the extension. */
+        public String number(double value, int decimals) {
+            return String.format(Locale.ROOT, "%." + decimals + "f", value);
+        }
+
+        public String[] texts(TextList key) {
+            return key.get(this).clone();
         }
 
         @Override
@@ -131,6 +165,7 @@ public final class AppLanguage {
             return code;
         }
     }
+
     /**
      * Read again when another process changed the file: the report screen's process outlives a restart of Maps.
      * The mode is deprecated, but getSharedPreferences still checks the file for a change with it.
@@ -351,8 +386,7 @@ public final class AppLanguage {
     public static String getSettingsSummary(Context context) {
         Language language = UiDensityPatch.language(context);
         if (!SafeMode.on(context, SafeMode.LANGUAGE)) {
-            return language.text(Text.APP_LANGUAGE_SYSTEM_LANGUAGE_FOR_NOW_BACK_ON_IN)
-                    + ReportPatch.reportPlace(context, language) + ")";
+            return language.format(Text.APP_LANGUAGE_SYSTEM_LANGUAGE_FOR_NOW_BACK_ON_IN, ReportPatch.reportPlace(context, language));
         }
         return choiceLabel(context, stored(context));
     }
@@ -389,7 +423,7 @@ public final class AppLanguage {
                     if (SafeMode.on(host, SafeMode.LANGUAGE)) confirmRestart(host, CHOICES[which]);
                     else saveForLater(host, CHOICES[which]);
                 })
-                .setNegativeButton(language.text(Text.APP_LANGUAGE_CANCEL), null)
+                .setNegativeButton(language.text(Text.COMMON_CANCEL), null)
                 .show();
     }
 
@@ -405,7 +439,7 @@ public final class AppLanguage {
                 .setTitle(getSettingsTitle(activity))
                 .setMessage(text
                         .format(Text.APP_LANGUAGE_SAVED_IS_USED_ONCE_LANGUAGE_IS_SWITCHED, label, ReportPatch.reportPlace(activity, text)))
-                .setPositiveButton(text.text(Text.APP_LANGUAGE_OK), null)
+                .setPositiveButton(text.text(Text.COMMON_OK), null)
                 .show();
     }
 
@@ -416,13 +450,13 @@ public final class AppLanguage {
         new M3.Builder(activity)
                 .setTitle(getSettingsTitle(activity))
                 .setMessage(text
-                        .format(Text.APP_LANGUAGE_MAPS_RESTARTS_TO_USE_ACTIVE_NAVIGATION_STOPS, label))
-                .setPositiveButton(text.text(Text.APP_LANGUAGE_RESTART), (dialog, which) -> {
+                        .format(Text.COMMON_MAPS_RESTARTS_TO_USE, label))
+                .setPositiveButton(text.text(Text.COMMON_RESTART), (dialog, which) -> {
                     boolean saved = save(activity, language);
                     ReportLog.i(TAG, "Language set to " + language + " (saved " + saved + "), restarting");
                     Utils.restartApp(activity);
                 })
-                .setNegativeButton(text.text(Text.APP_LANGUAGE_CANCEL), null)
+                .setNegativeButton(text.text(Text.COMMON_CANCEL), null)
                 .show();
     }
 
@@ -442,7 +476,7 @@ public final class AppLanguage {
         if (chosen != null) return chosen.name();
         Locale system = system(context);
         String name = system == null ? "" : system.getDisplayLanguage(system);
-        String label = UiDensityPatch.language(context).text(Text.APP_LANGUAGE_SYSTEM);
+        String label = UiDensityPatch.language(context).text(Text.COMMON_SYSTEM);
         return name == null || name.isEmpty() ? label : label + " (" + name + ")";
     }
 }

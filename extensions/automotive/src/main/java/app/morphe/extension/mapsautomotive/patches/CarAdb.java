@@ -157,7 +157,7 @@ public final class CarAdb {
                     .setTitle(job.title)
                     .setMessage(language.text(Text.CAR_ADB_IF_ANDROID_ASKS_ALLOW_USB_DEBUGGING_TICK))
                     .setCancelable(false)
-                    .setNegativeButton(language.text(Text.CAR_ADB_CANCEL), (dialog, which) -> cancel())
+                    .setNegativeButton(language.text(Text.COMMON_CANCEL), (dialog, which) -> cancel())
                     .show();
         } catch (RuntimeException error) {
             running.set(false);
@@ -650,14 +650,14 @@ public final class CarAdb {
                 default:
                     reason = language.text(Text.CAR_ADB_THE_COMMAND_DID_NOT_WORK);
             }
-            message = job.notYet + " " + reason + " " + job.again
-                    + language.text(Text.CAR_ADB_OR_RUN_THIS_FROM_A_COMPUTER) + job.adbCommand;
+            message = job.notYet + " " + reason + " "
+                    + language.format(Text.CAR_ADB_OR_RUN_THIS_FROM_A_COMPUTER, job.again) + "\n" + job.adbCommand;
         }
         try {
             new M3.Builder(activity)
                     .setTitle(job.title)
                     .setMessage(message)
-                    .setPositiveButton(language.text(Text.CAR_ADB_OK), null)
+                    .setPositiveButton(language.text(Text.COMMON_OK), null)
                     .show();
         } catch (RuntimeException error) {
             ReportLog.w(TAG, job.name + ": result not shown", error);

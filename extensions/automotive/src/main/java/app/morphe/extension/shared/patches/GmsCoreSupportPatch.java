@@ -138,19 +138,19 @@ public class GmsCoreSupportPatch {
     private static void showBydBatteryDialog(Activity context, String reason, boolean carAdb) {
         if (context.isFinishing() || context.isDestroyed()) return;
         if (!carAdb) {
-            String message = reason + UiDensityPatch.language(context).text(Text.GMS_CORE_BYD_DILINK_HAS_NO_SCREEN_FOR_THIS) + "\n" + WHITELIST_COMMAND;
-            showBatteryOptimizationDialog(context, message, UiDensityPatch.language(context).text(Text.GMS_CORE_OK), (dialog, id) -> { }, true);
+            String message = reason + " " + UiDensityPatch.language(context).text(Text.GMS_CORE_BYD_DILINK_HAS_NO_SCREEN_FOR_THIS) + "\n" + WHITELIST_COMMAND;
+            showBatteryOptimizationDialog(context, message, UiDensityPatch.language(context).text(Text.COMMON_OK), (dialog, id) -> { }, true);
             return;
         }
-        String withButton = reason + "\n\n" + UiDensityPatch.language(context).text(Text.GMS_CORE_TAP_DO_IT_NOW_WHEN_ANDROID_ASKS);
+        String withButton = reason + "\n\n" + UiDensityPatch.language(context).text(Text.COMMON_TAP_DO_IT_NOW);
         Utils.runOnMainThreadDelayed(() -> {
             // Maps Car's Material 3 dialog: Later beside Do it now.
             Dialog dialog = new M3.Builder(context)
                     .setTitle(UiDensityPatch.language(context).text(Text.GMS_CORE_MORPHE_MICROG_NEEDS_A_SETTING))
                     .setMessage(withButton)
-                    .setPositiveButton(UiDensityPatch.language(context).text(Text.GMS_CORE_DO_IT_NOW),
+                    .setPositiveButton(UiDensityPatch.language(context).text(Text.COMMON_DO_IT_NOW),
                             (shown, which) -> CarAdb.whitelist(context, GMS_CORE_PACKAGE_NAME, WHITELIST_COMMAND))
-                    .setNegativeButton(UiDensityPatch.language(context).text(Text.GMS_CORE_LATER), null)
+                    .setNegativeButton(UiDensityPatch.language(context).text(Text.COMMON_LATER), null)
                     .setCancelable(true)
                     .create();
             Utils.showDialog(context, dialog, true, null);
@@ -246,7 +246,7 @@ public class GmsCoreSupportPatch {
                             Utils.runOnMainThread(() -> showBydBatteryDialog(context, reason, carAdb));
                         });
                     } else {
-                        String message = reason + UiDensityPatch.language(context).text(Text.GMS_CORE_TAP_OPEN_SETTINGS_AND_ALLOW_IT_OR) + "\n" + WHITELIST_COMMAND;
+                        String message = reason + " " + UiDensityPatch.language(context).text(Text.GMS_CORE_TAP_OPEN_SETTINGS_AND_ALLOW_IT_OR) + "\n" + WHITELIST_COMMAND;
                         showBatteryOptimizationDialog(context, message, UiDensityPatch.language(context).text(Text.GMS_CORE_OPEN_SETTINGS),
                                 (dialog, id) -> openGmsCoreDisableBatteryOptimizationsIntent(context), true);
                     }
@@ -265,7 +265,7 @@ public class GmsCoreSupportPatch {
                         String message = UiDensityPatch.language(context).text(Text.GMS_CORE_MORPHE_MICROG_IS_NOT_RUNNING_IN_THE);
                         // A head unit seldom has a browser for the guide's page: on a BYD the button only closes.
                         if (BydBatteryPatch.isByd()) {
-                            showBatteryOptimizationDialog(context, message, UiDensityPatch.language(context).text(Text.GMS_CORE_OK), (dialog, id) -> { }, false);
+                            showBatteryOptimizationDialog(context, message, UiDensityPatch.language(context).text(Text.COMMON_OK), (dialog, id) -> { }, false);
                         } else {
                             checkIfDontKillMyAppSupportsManufacturer();
                             showBatteryOptimizationDialog(context, message, UiDensityPatch.language(context).text(Text.GMS_CORE_OPEN_THE_GUIDE),
@@ -329,7 +329,7 @@ public class GmsCoreSupportPatch {
             String message = UiDensityPatch.language(context).format(Text.GMS_CORE_THIS_APP_IS_MADE_FOR_MORPHE_MICROG, MicroG.VERSION, version);
             // Marked as warned once the dialog is on screen: a start that ends before it shows warns again next time.
             showDialog(context, UiDensityPatch.language(context).text(Text.GMS_CORE_THIS_MICROG_IS_NOT_MORPHE_MICROG), message,
-                    UiDensityPatch.language(context).text(Text.GMS_CORE_OK), (dialog, id) -> { },
+                    UiDensityPatch.language(context).text(Text.COMMON_OK), (dialog, id) -> { },
                     () -> checks.edit().putString(PROVIDER_WARNED, build).apply(), false);
             return true;
         } catch (Exception ex) {
