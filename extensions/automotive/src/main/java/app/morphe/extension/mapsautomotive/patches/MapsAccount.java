@@ -292,15 +292,14 @@ public final class MapsAccount {
 
     /** Injection point: the row title. */
     public static String getSettingsTitle(Context context) {
-        return UiDensityPatch.language(context).choose("Google account", "บัญชี Google", "Cuenta de Google");
+        return UiDensityPatch.language(context).text(Text.MAPS_ACCOUNT_GOOGLE_ACCOUNT);
     }
 
     /** Injection point: the row subtitle, the account Maps uses. */
     public static String getSettingsSummary(Context context) {
         AppLanguage.Language language = UiDensityPatch.language(context);
         if (!on()) {
-            return language.choose("The first account for now (back on in ", "ใช้บัญชีแรกชั่วคราว (เปิดคืนใน ",
-                    "La primera cuenta por ahora (se reactiva en ")
+            return language.text(Text.MAPS_ACCOUNT_THE_FIRST_ACCOUNT_FOR_NOW_BACK_ON)
                     + ReportPatch.reportPlace(context, language) + ")";
         }
         return summary(language, preferred(context));
@@ -309,16 +308,14 @@ public final class MapsAccount {
     // The row's own text (the row is found by it to change it in place, so never a bare address, which Maps' own
     // views could show): the chosen account, else the one in use.
     private static String summary(AppLanguage.Language language, String preferred) {
-        if (preferred != null && !preferred.isEmpty()) return preferred + language.choose(" (chosen)", " (เลือกไว้)", " (elegida)");
+        if (preferred != null && !preferred.isEmpty()) return preferred + language.text(Text.MAPS_ACCOUNT_CHOSEN);
         String used = inUse, first = naturalFirst;
         if (used != null && first != null) {
-            if (used.equalsIgnoreCase(first)) return used + language.choose(" (the first account)", " (บัญชีแรก)", " (la primera cuenta)");
+            if (used.equalsIgnoreCase(first)) return used + language.text(Text.MAPS_ACCOUNT_THE_FIRST_ACCOUNT);
             // Switched to another account, then back to "the first account" without a live switch.
-            return language.choose("The first account from the next start", "บัญชีแรก เมื่อเปิด Maps ครั้งถัดไป",
-                    "La primera cuenta desde el próximo inicio");
+            return language.text(Text.MAPS_ACCOUNT_THE_FIRST_ACCOUNT_FROM_THE_NEXT_START);
         }
-        return language.choose("The first account in Morphe MicroG", "บัญชีแรกใน Morphe MicroG",
-                "La primera cuenta en Morphe MicroG");
+        return language.text(Text.MAPS_ACCOUNT_THE_FIRST_ACCOUNT_IN_MORPHE_MICROG);
     }
 
     /** Injection point: the row's click action. */
@@ -338,10 +335,8 @@ public final class MapsAccount {
         if (!on()) {
             new M3.Builder(host)
                     .setTitle(getSettingsTitle(host))
-                    .setMessage(language.choose("Switched off in " + ReportPatch.reportPlace(host, language) + ". Maps uses the first account in Morphe MicroG.",
-                            "ปิดอยู่ใน " + ReportPatch.reportPlace(host, language) + " Maps ใช้บัญชีแรกใน Morphe MicroG",
-                            "Desactivado en " + ReportPatch.reportPlace(host, language) + ". Maps usa la primera cuenta en Morphe MicroG."))
-                    .setPositiveButton(language.choose("OK", "ตกลง", "Aceptar"), null)
+                    .setMessage(language.format(Text.MAPS_ACCOUNT_SWITCHED_OFF_IN_MAPS_USES_THE_FIRST, ReportPatch.reportPlace(host, language)))
+                    .setPositiveButton(language.text(Text.MAPS_ACCOUNT_OK), null)
                     .show();
             return;
         }
@@ -349,7 +344,7 @@ public final class MapsAccount {
         String preferred = preferred(host);
         String before = summary(language, preferred);
         List<String> labels = new ArrayList<>();
-        labels.add(language.choose("The first account (default)", "บัญชีแรก (ค่าเริ่มต้น)", "La primera cuenta (predeterminada)"));
+        labels.add(language.text(Text.MAPS_ACCOUNT_THE_FIRST_ACCOUNT_DEFAULT));
         int checked = 0;
         for (int i = 0; i < accounts.size(); i++) {
             labels.add(accounts.get(i));
@@ -357,12 +352,9 @@ public final class MapsAccount {
         }
         M3.Builder builder = new M3.Builder(host).setTitle(getSettingsTitle(host));
         if (accounts.isEmpty()) {
-            builder.setMessage(language.choose("No Google account found in Morphe MicroG.", "ไม่พบบัญชี Google ใน Morphe MicroG",
-                    "No se encontró ninguna cuenta de Google en Morphe MicroG."));
+            builder.setMessage(language.text(Text.MAPS_ACCOUNT_NO_GOOGLE_ACCOUNT_FOUND_IN_MORPHE_MICROG));
         } else if (accounts.size() < 2) {
-            builder.setMessage(language.choose("Morphe MicroG has one account. Add another there, then choose it here.",
-                    "Morphe MicroG มีบัญชีเดียว เพิ่มบัญชีในนั้นก่อน แล้วเลือกที่นี่",
-                    "Morphe MicroG tiene una sola cuenta. Añade otra allí y elígela aquí."));
+            builder.setMessage(language.text(Text.MAPS_ACCOUNT_MORPHE_MICROG_HAS_ONE_ACCOUNT_ADD_ANOTHER));
         }
         int current = checked;
         builder.setSingleChoiceItems(labels.toArray(new String[0]), checked, (dialog, which) -> {
@@ -378,14 +370,12 @@ public final class MapsAccount {
                     if (waits(result)) {
                         new M3.Builder(host)
                                 .setTitle(getSettingsTitle(host))
-                                .setMessage(language.choose("Saved. Maps uses this account the next time it starts.",
-                                        "บันทึกแล้ว Maps จะใช้บัญชีนี้เมื่อเปิดครั้งถัดไป",
-                                        "Guardado. Maps usará esta cuenta la próxima vez que se inicie."))
-                                .setPositiveButton(language.choose("OK", "ตกลง", "Aceptar"), null)
+                                .setMessage(language.text(Text.MAPS_ACCOUNT_SAVED_MAPS_USES_THIS_ACCOUNT_THE_NEXT))
+                                .setPositiveButton(language.text(Text.MAPS_ACCOUNT_OK), null)
                                 .show();
                     }
                 })
-                .setNegativeButton(language.choose("Cancel", "ยกเลิก", "Cancelar"), null)
+                .setNegativeButton(language.text(Text.MAPS_ACCOUNT_CANCEL), null)
                 .show();
     }
 
@@ -440,41 +430,27 @@ public final class MapsAccount {
 
     /** What the toast after a package-action switch says: the outcome, never the account. */
     static String toastText(String result, AppLanguage.Language language) {
-        if (SWITCHING.equals(result)) return language.choose("Maps: switching the Google account", "Maps: กำลังสลับบัญชี Google",
-                "Maps: cambiando la cuenta de Google");
-        if (FIRST_IN_USE.equals(result)) return language.choose("Maps: the first Google account is in use", "Maps: ใช้บัญชี Google แรกอยู่แล้ว",
-                "Maps: ya se usa la primera cuenta de Google");
+        if (SWITCHING.equals(result)) return language.text(Text.MAPS_ACCOUNT_MAPS_SWITCHING_THE_GOOGLE_ACCOUNT);
+        if (FIRST_IN_USE.equals(result)) return language.text(Text.MAPS_ACCOUNT_MAPS_THE_FIRST_GOOGLE_ACCOUNT_IS_IN);
         if (NO_ACCOUNT.equals(result)) {
-            return language.choose("Maps: account not switched, the command names no account",
-                    "Maps: ไม่ได้สลับบัญชี คำสั่งไม่ได้ระบุบัญชี",
-                    "Maps: no se cambió la cuenta; el comando no indica ninguna cuenta");
+            return language.text(Text.MAPS_ACCOUNT_MAPS_ACCOUNT_NOT_SWITCHED_THE_COMMAND_NAMES);
         }
         if (result.startsWith("choice cleared")) {
-            return language.choose("Maps: the first Google account applies at the next start",
-                    "Maps: จะใช้บัญชี Google แรกเมื่อเปิด Maps ครั้งหน้า",
-                    "Maps: la primera cuenta de Google se aplicará en el próximo inicio");
+            return language.text(Text.MAPS_ACCOUNT_MAPS_THE_FIRST_GOOGLE_ACCOUNT_APPLIES_AT);
         }
         if (result.startsWith("saved; not in MicroG-RE")) {
-            return language.choose("Maps: that Google account is not in Morphe MicroG",
-                    "Maps: ไม่มีบัญชี Google นี้ใน Morphe MicroG",
-                    "Maps: esa cuenta de Google no está en Morphe MicroG");
+            return language.text(Text.MAPS_ACCOUNT_MAPS_THAT_GOOGLE_ACCOUNT_IS_NOT_IN);
         }
         if (result.startsWith("saved; switch failed") || result.startsWith("saved; sign-in method not found")) {
-            return language.choose("Maps: Google account switch failed, applies at the next start",
-                    "Maps: สลับบัญชีไม่สำเร็จ จะใช้เมื่อเปิด Maps ครั้งหน้า",
-                    "Maps: no se pudo cambiar la cuenta de Google; se aplicará en el próximo inicio");
+            return language.text(Text.MAPS_ACCOUNT_MAPS_GOOGLE_ACCOUNT_SWITCH_FAILED_APPLIES_AT);
         }
         if (result.startsWith("saved")) {
-            return language.choose("Maps: Google account saved, applies when Maps starts",
-                    "Maps: บันทึกบัญชีแล้ว จะใช้เมื่อเปิด Maps",
-                    "Maps: cuenta de Google guardada; se aplicará al iniciar Maps");
+            return language.text(Text.MAPS_ACCOUNT_MAPS_GOOGLE_ACCOUNT_SAVED_APPLIES_WHEN_MAPS);
         }
         if ("switched off".equals(result)) {
-            return language.choose("Maps: the Google account switch is off", "Maps: ฟีเจอร์เลือกบัญชี Google ปิดอยู่",
-                    "Maps: la opción de cuenta de Google está desactivada");
+            return language.text(Text.MAPS_ACCOUNT_MAPS_THE_GOOGLE_ACCOUNT_SWITCH_IS_OFF);
         }
-        return language.choose("Maps: Google account switch failed", "Maps: สลับบัญชี Google ไม่สำเร็จ",
-                "Maps: no se pudo cambiar la cuenta de Google");
+        return language.text(Text.MAPS_ACCOUNT_MAPS_GOOGLE_ACCOUNT_SWITCH_FAILED);
     }
 
     private static void toast(Context context, String text) {

@@ -142,7 +142,11 @@ final class VehicleModels {
         }
 
         String label(AppLanguage.Language language) {
-            return language.choose(english, thai, spanish.isEmpty() ? english : spanish);
+            switch (language.code()) {
+                case "th": return thai;
+                case "es": return spanish.isEmpty() ? english : spanish;
+                default: return english;
+            }
         }
 
         /** Whether this is the same car with the same file and names as [other]. */

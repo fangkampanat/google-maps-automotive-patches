@@ -199,25 +199,23 @@ public final class CarName {
 
     /** Injection point: the row title. */
     public static String getSettingsTitle(Context context) {
-        return UiDensityPatch.language(context).choose("Send to car", "ส่งไปยังรถ", "Enviar al coche");
+        return UiDensityPatch.language(context).text(Text.CAR_NAME_SEND_TO_CAR);
     }
 
     /** The name editor's title. */
     private static String editorTitle(Context context) {
-        return UiDensityPatch.language(context).choose("Car name for Send to car", "ชื่อรถสำหรับ Send to car",
-                "Nombre del coche para Enviar al coche");
+        return UiDensityPatch.language(context).text(Text.CAR_NAME_CAR_NAME_FOR_SEND_TO_CAR);
     }
 
     /** Injection point: the row subtitle, the last status check and the name phone Maps gets. */
     public static String getSettingsSummary(Context context) {
         AppLanguage.Language language = UiDensityPatch.language(context);
         if (!SafeMode.on(context, SafeMode.SEND_TO_CAR)) {
-            return language.choose("Maps' name for now (back on in ", "ใช้ชื่อของ Maps ชั่วคราว (เปิดคืนใน ",
-                    "Nombre de Maps por ahora (se reactiva en ")
+            return language.text(Text.CAR_NAME_MAPS_NAME_FOR_NOW_BACK_ON_IN)
                     + ReportPatch.reportPlace(context, language) + ")";
         }
         String name = storedName(context);
-        String shown = name != null ? name : mapsName(context) + language.choose(" (Maps' name)", " (ชื่อของ Maps)", " (nombre de Maps)");
+        String shown = name != null ? name : mapsName(context) + language.text(Text.CAR_NAME_MAPS_NAME);
         // The status first: a long name is cut at the row's end.
         return SendToCarStatus.rowStatus(context, language) + " · " + shown;
     }
@@ -260,19 +258,12 @@ public final class CarName {
         frame.addView(input);
 
         builder.setTitle(editorTitle(host))
-                .setMessage(language.choose("Phone Google Maps shows this name for the car in directions and in Send to car. It is saved"
-                        + " in your Google account, so leave out people's names and the plate number. Leave it empty"
-                        + " to use Maps' own name.",
-                        "Google Maps ในมือถือแสดงชื่อนี้สำหรับรถคันนี้ ในหน้าเส้นทางและในส่งไปที่รถยนต์ ชื่อนี้เก็บในบัญชี"
-                        + " Google ของคุณ จึงไม่ควรใส่ชื่อคนหรือเลขทะเบียนรถ เว้นว่างไว้เพื่อใช้ชื่อของ Maps",
-                        "Google Maps en el teléfono muestra este nombre para el coche en las indicaciones y en Enviar al coche."
-                        + " Se guarda en tu cuenta de Google, así que no incluyas nombres de personas ni la matrícula."
-                        + " Déjalo vacío para usar el nombre de Maps."))
+                .setMessage(language.text(Text.CAR_NAME_PHONE_GOOGLE_MAPS_SHOWS_THIS_NAME_FOR))
                 .setView(frame)
-                .setPositiveButton(language.choose("Save", "บันทึก", "Guardar"), (dialog, which) -> saveTyped(host, input.getText().toString(), current))
-                .setNegativeButton(language.choose("Cancel", "ยกเลิก", "Cancelar"), null);
+                .setPositiveButton(language.text(Text.CAR_NAME_SAVE), (dialog, which) -> saveTyped(host, input.getText().toString(), current))
+                .setNegativeButton(language.text(Text.CAR_NAME_CANCEL), null);
         if (current != null) {
-            builder.setNeutralButton(language.choose("Use Maps' name", "ใช้ชื่อของ Maps", "Usar el nombre de Maps"),
+            builder.setNeutralButton(language.text(Text.CAR_NAME_USE_MAPS_NAME),
                     (dialog, which) -> save(host, null, current));
         }
         M3.Dialog dialog = builder.create();
@@ -293,9 +284,7 @@ public final class CarName {
         if (name == null && typed != null && !isBlank(typed)) {
             // Only invisible characters: keep the name there was.
             toast(activity, UiDensityPatch.language(activity)
-                    .choose("The name has no visible characters, so it was not saved.",
-                            "ชื่อนี้ไม่มีตัวอักษรที่มองเห็นได้ จึงไม่ได้บันทึก",
-                            "El nombre no tiene caracteres visibles, así que no se guardó."));
+                    .text(Text.CAR_NAME_THE_NAME_HAS_NO_VISIBLE_CHARACTERS_SO));
             return;
         }
         save(activity, name, current);
@@ -313,16 +302,12 @@ public final class CarName {
             confirmRestart(activity);
         } else if (name == null) {
             // Maps' own name is what goes up while Send to car is off anyway.
-            toast(activity, language.choose("Saved.", "บันทึกแล้ว", "Guardado."));
+            toast(activity, language.text(Text.CAR_NAME_SAVED));
         } else {
             new M3.Builder(activity)
                     .setTitle(editorTitle(activity))
-                    .setMessage(language.choose("Saved. This name is used once Send to car is switched on again in "
-                                    + ReportPatch.reportPlace(activity, language) + ".",
-                            "บันทึกแล้ว จะใช้ชื่อนี้เมื่อเปิด Send to car อีกครั้งใน " + ReportPatch.reportPlace(activity, language),
-                            "Guardado. Este nombre se usará cuando Enviar al coche se reactive en "
-                                    + ReportPatch.reportPlace(activity, language) + "."))
-                    .setPositiveButton(language.choose("OK", "ตกลง", "Aceptar"), null)
+                    .setMessage(language.format(Text.CAR_NAME_SAVED_THIS_NAME_IS_USED_ONCE_SEND, ReportPatch.reportPlace(activity, language)))
+                    .setPositiveButton(language.text(Text.CAR_NAME_OK), null)
                     .show();
         }
     }
@@ -330,22 +315,16 @@ public final class CarName {
     // Maps sends the vehicle info about 20 s after it starts; a restart sends the new name now.
     private static void confirmRestart(Activity activity) {
         AppLanguage.Language language = UiDensityPatch.language(activity);
-        String later = language.choose("Saved. The name is sent at the next start.", "บันทึกแล้ว จะส่งชื่อตอนเปิดแอปครั้งถัดไป",
-                "Guardado. El nombre se enviará en el próximo inicio.");
+        String later = language.text(Text.CAR_NAME_SAVED_THE_NAME_IS_SENT_AT_THE);
         new M3.Builder(activity)
                 .setTitle(editorTitle(activity))
-                .setMessage(language.choose("Saved. The app sends the name to your Google account about 20 s after it starts. Restart now"
-                        + " (active navigation stops), or it is sent at the next start.",
-                        "บันทึกแล้ว แอปส่งชื่อขึ้นบัญชี Google ราว 20 วินาทีหลังเริ่ม เริ่มใหม่ตอนนี้เลยไหม"
-                        + " (การนำทางที่กำลังทำงานจะหยุด) ไม่อย่างนั้นจะส่งตอนเปิดครั้งถัดไป",
-                        "Guardado. La app envía el nombre a tu cuenta de Google unos 20 s después de iniciarse. ¿Reiniciar"
-                        + " ahora (la navegación activa se detiene) o enviarlo en el próximo inicio?"))
-                .setPositiveButton(language.choose("Restart", "เริ่มใหม่", "Reiniciar"), (dialog, which) -> {
+                .setMessage(language.text(Text.CAR_NAME_SAVED_THE_APP_SENDS_THE_NAME_TO))
+                .setPositiveButton(language.text(Text.CAR_NAME_RESTART), (dialog, which) -> {
                     ReportLog.i(TAG, "restarting for the car name");
                     Utils.restartApp(activity);
                 })
                 // The Settings row keeps its old text until Settings opens again, so Later and Back say it was saved.
-                .setNegativeButton(language.choose("Later", "ภายหลัง", "Más tarde"), (dialog, which) -> toast(activity, later))
+                .setNegativeButton(language.text(Text.CAR_NAME_LATER), (dialog, which) -> toast(activity, later))
                 .setOnCancelListener(dialog -> toast(activity, later))
                 .show();
     }

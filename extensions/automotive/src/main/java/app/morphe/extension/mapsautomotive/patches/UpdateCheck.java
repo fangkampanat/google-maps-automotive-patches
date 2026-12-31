@@ -500,8 +500,7 @@ public final class UpdateCheck {
 
     /** "6 Nov" this year, else "6 Nov 2025" (Gregorian years, Thai month names on a Thai system), in [zone]. */
     static String day(long millis, long nowMs, TimeZone zone, AppLanguage.Language language) {
-        Locale locale = language.isThai() ? new Locale("th", "TH")
-                : language.isSpanish() ? new Locale("es", "ES") : Locale.UK;
+        Locale locale = language.locale();
         SimpleDateFormat year = new SimpleDateFormat("yyyy", Locale.ROOT);
         year.setCalendar(new GregorianCalendar(zone, Locale.ROOT));
         boolean thisYear = year.format(new Date(millis)).equals(year.format(new Date(nowMs)));
@@ -530,7 +529,7 @@ public final class UpdateCheck {
     static String rowStatus(State s, String installed, AppLanguage.Language language, long nowMs, TimeZone zone) {
         String status = baseStatus(s, installed, language);
         if (s.checkedAt > 0 && nowMs - s.checkedAt > STALE_MS) {
-            status += language.choose(" · last checked ", " · ตรวจได้ล่าสุด ", " · última comprobación ")
+            status += language.text(Text.UPDATE_CHECK_LAST_CHECKED)
                     + day(s.checkedAt, nowMs, zone, language);
         }
         return status;
@@ -538,19 +537,14 @@ public final class UpdateCheck {
 
     private static String baseStatus(State s, String installed, AppLanguage.Language language) {
         Integer order = s.latest == null ? null : compare(s.latest, installed);
-        if (order != null && order > 0) return language.choose(s.latest + " is available", "มีเวอร์ชันใหม่ " + s.latest,
-                "La versión " + s.latest + " está disponible");
-        if (order != null && order == 0) return language.choose("Up to date", "ล่าสุดแล้ว", "Al día");
-        if (order != null) return language.choose("Newer than the latest release (" + s.latest + ")",
-                "ใหม่กว่าเวอร์ชันที่ปล่อยล่าสุด (" + s.latest + ")", "Más nueva que la última versión (" + s.latest + ")");
-        if (s.latest != null) return language.choose("Latest on GitHub: ", "ล่าสุดบน GitHub: ", "Última en GitHub: ") + s.latest;
-        if (s.noRelease) return language.choose("No release yet", "ยังไม่มีเวอร์ชันที่ปล่อย", "Aún sin versión publicada");
-        if (s.failedAt > 0) return language.choose("Check failed · tap for details", "ตรวจไม่สำเร็จ · แตะเพื่อดู",
-                "Comprobación fallida · toca para ver");
-        return s.auto ? language.choose("Checks once a day · tap for details", "ตรวจวันละครั้ง · แตะเพื่อดู",
-                "Comprueba una vez al día · toca para ver")
-                : language.choose("Automatic check off · tap for details", "ตรวจอัตโนมัติปิดอยู่ · แตะเพื่อดู",
-                "Comprobación automática desactivada · toca para ver");
+        if (order != null && order > 0) return language.format(Text.UPDATE_CHECK_IS_AVAILABLE, s.latest);
+        if (order != null && order == 0) return language.text(Text.UPDATE_CHECK_UP_TO_DATE);
+        if (order != null) return language.format(Text.UPDATE_CHECK_NEWER_THAN_THE_LATEST_RELEASE, s.latest);
+        if (s.latest != null) return language.text(Text.UPDATE_CHECK_LATEST_ON_GITHUB) + s.latest;
+        if (s.noRelease) return language.text(Text.UPDATE_CHECK_NO_RELEASE_YET);
+        if (s.failedAt > 0) return language.text(Text.UPDATE_CHECK_CHECK_FAILED_TAP_FOR_DETAILS);
+        return s.auto ? language.text(Text.UPDATE_CHECK_CHECKS_ONCE_A_DAY_TAP_FOR_DETAILS)
+                : language.text(Text.UPDATE_CHECK_AUTOMATIC_CHECK_OFF_TAP_FOR_DETAILS);
     }
 
     /**
@@ -575,55 +569,41 @@ public final class UpdateCheck {
         boolean named = false;
         if (s.latest != null) {
             String date = releaseDate(s.publishedAt, nowMs, zone, language);
-            String released = date == null ? "" : language.choose(" (released " + date + ")", " (ปล่อยเมื่อ " + date + ")",
-                    " (publicada el " + date + ")");
+            String released = date == null ? "" : language.format(Text.UPDATE_CHECK_RELEASED, date);
             Integer order = compare(s.latest, installed);
             if (order != null && order > 0) {
                 named = covers(offer, s.latest);
-                lines.add(language.choose(s.latest + " is available · installed " + have,
-                        "มีเวอร์ชันใหม่ " + s.latest + " · ติดตั้งอยู่ " + have,
-                        "La versión " + s.latest + " está disponible · instalada " + have)
+                lines.add(language.format(Text.UPDATE_CHECK_IS_AVAILABLE_INSTALLED, s.latest, have)
                         + released + "\n" + howToUpdate(s.latest, offer, asks, language));
-                if (s.notes != null) lines.add(language.choose("What's new\n", "มีอะไรใหม่\n", "Novedades\n") + s.notes);
+                if (s.notes != null) lines.add(language.text(Text.UPDATE_CHECK_WHAT_S_NEW) + s.notes);
             } else if (order != null && order < 0) {
                 // Newer than the release GitHub last answered with: a test build by its name, else a release this
                 // check has not seen yet.
                 boolean test = have.contains("-dev.");
-                lines.add(test ? language.choose("Test build " + have + " · latest release " + s.latest,
-                                "เวอร์ชันทดสอบ " + have + " · ล่าสุดที่ปล่อย " + s.latest,
-                                "Compilación de prueba " + have + " · última versión " + s.latest)
-                        : language.choose("Installed " + have + " · newer than the latest release (" + s.latest + ")",
-                        "ติดตั้งอยู่ " + have + " · ใหม่กว่าที่ปล่อยล่าสุด (" + s.latest + ")",
-                        "Instalada " + have + " · más nueva que la última versión (" + s.latest + ")"));
+                lines.add(test ? language.format(Text.UPDATE_CHECK_TEST_BUILD_LATEST_RELEASE, have, s.latest)
+                        : language.format(Text.UPDATE_CHECK_INSTALLED_NEWER_THAN_THE_LATEST_RELEASE, have, s.latest));
             } else if (order != null) {
-                lines.add(language.choose("Up to date · " + have, "ล่าสุดแล้ว · " + have, "Al día · " + have));
+                lines.add(language.format(Text.UPDATE_CHECK_UP_TO_DATE_2, have));
             } else {
                 // A tag that is not a version, or an installed version that cannot be read: both as they are.
-                lines.add(language.choose("Installed " + have + " · latest on GitHub ",
-                                "ติดตั้งอยู่ " + have + " · ล่าสุดบน GitHub ", "Instalada " + have + " · última en GitHub ") + s.latest + released);
+                lines.add(language.format(Text.UPDATE_CHECK_INSTALLED_LATEST_ON_GITHUB, have) + s.latest + released);
             }
         } else if (s.noRelease) {
-            lines.add(language.choose("No release on GitHub yet · installed " + have,
-                    "ยังไม่มีเวอร์ชันที่ปล่อยบน GitHub · ติดตั้งอยู่ " + have,
-                    "Aún no hay versión en GitHub · instalada " + have));
+            lines.add(language.format(Text.UPDATE_CHECK_NO_RELEASE_ON_GITHUB_YET_INSTALLED, have));
         } else {
-            lines.add(language.choose("Not checked yet · installed " + have, "ยังไม่ได้ตรวจ · ติดตั้งอยู่ " + have,
-                    "Aún sin comprobar · instalada " + have));
+            lines.add(language.format(Text.UPDATE_CHECK_NOT_CHECKED_YET_INSTALLED, have));
         }
         if (offer != null && !named) {
-            lines.set(0, lines.get(0) + "\n" + language.choose(
-                    offer.version + " is ready to install. Tap Download and install below; the app keeps its data.",
-                    "พร้อมติดตั้ง " + offer.version + " แตะ \"โหลดและติดตั้ง\" ด้านล่าง ข้อมูลในแอปจะยังอยู่",
-                    offer.version + " lista para instalar. Toca Descargar e instalar abajo; la app conserva sus datos."));
+            lines.set(0, lines.get(0) + "\n" + language.format(Text.UPDATE_CHECK_IS_READY_TO_INSTALL_TAP_DOWNLOAD_AND, offer.version));
         }
         StringBuilder checks = new StringBuilder();
         if (s.checkedAt > 0) {
-            checks.append(language.choose("Last checked: ", "ตรวจล่าสุด: ", "Última comprobación: "))
+            checks.append(language.text(Text.UPDATE_CHECK_LAST_CHECKED_2))
                     .append(SendToCarStatus.clock(s.checkedAt, nowMs, zone, language));
         }
         if (s.failedAt > 0) {
             if (checks.length() > 0) checks.append('\n');
-            checks.append(language.choose("The last check failed (", "ตรวจครั้งล่าสุดไม่สำเร็จ (", "La última comprobación falló ("))
+            checks.append(language.text(Text.UPDATE_CHECK_THE_LAST_CHECK_FAILED))
                     .append(SendToCarStatus.clock(s.failedAt, nowMs, zone, language))
                     .append("): ").append(failureText(s.failure, language));
         }
@@ -641,38 +621,25 @@ public final class UpdateCheck {
      */
     static String howToUpdate(String latest, Offer offer, boolean asks, AppLanguage.Language language) {
         if (covers(offer, latest)) {
-            return language.choose("To update: tap Download and install below. The app keeps its data.",
-                    "อัปเดต: แตะ \"โหลดและติดตั้ง\" ด้านล่าง ข้อมูลในแอปจะยังอยู่",
-                    "Para actualizar: toca Descargar e instalar abajo. La app conserva sus datos.");
+            return language.text(Text.UPDATE_CHECK_TO_UPDATE_TAP_DOWNLOAD_AND_INSTALL_BELOW);
         }
         if (asks) {
-            return language.choose("The APK for " + latest + " is not ready yet. Check again later, or patch it with Morphe Desktop and install it over this one.",
-                    "APK ของ " + latest + " ยังไม่พร้อม ลองตรวจใหม่ภายหลัง หรือ patch เองด้วย Morphe Desktop แล้วติดตั้งทับ",
-                    "El APK de " + latest + " aún no está listo. Comprueba más tarde o parchéalo con Morphe Desktop e instálalo sobre este.");
+            return language.format(Text.UPDATE_CHECK_THE_APK_FOR_IS_NOT_READY_YET, latest);
         }
-        return language.choose("To update: patch again with Morphe Desktop on a computer and install it over this one."
-                        + " With the same keystore the app keeps its data.",
-                "อัปเดต: patch ใหม่ด้วย Morphe Desktop บนคอม แล้วติดตั้งทับ ใช้ keystore เดิม ข้อมูลในแอปจะยังอยู่",
-                "Para actualizar: vuelve a parchear con Morphe Desktop en un ordenador e instálalo sobre este."
-                        + " Con el mismo keystore la app conserva sus datos.");
+        return language.text(Text.UPDATE_CHECK_TO_UPDATE_PATCH_AGAIN_WITH_MORPHE_DESKTOP);
     }
 
     static String failureText(String failure, AppLanguage.Language language) {
-        if (failure == null) return language.choose("unknown", "ไม่ทราบสาเหตุ", "desconocido");
+        if (failure == null) return language.text(Text.UPDATE_CHECK_UNKNOWN);
         switch (failure) {
-            case NETWORK: return language.choose("could not reach GitHub", "ต่อ GitHub ไม่ได้", "no se pudo conectar con GitHub");
-            case NO_NETWORK: return language.choose("no network", "ไม่มีเครือข่าย", "sin red");
-            case RATE_LIMITED: return language.choose("GitHub asked to wait, try again later", "GitHub ให้รอสักพัก ลองใหม่ภายหลัง",
-                    "GitHub pidió esperar; inténtalo más tarde");
-            case RESPONSE: return language.choose("GitHub's answer was unreadable", "อ่านคำตอบของ GitHub ไม่ได้",
-                    "la respuesta de GitHub no se pudo leer");
-            case NO_PROJECT: return language.choose("this build has no project link", "build นี้ไม่มีลิงก์โปรเจกต์",
-                    "esta compilación no tiene enlace al proyecto");
-            case MOVED: return language.choose("GitHub sent it elsewhere (the project may have moved)",
-                    "GitHub ส่งต่อไปที่อื่น (โปรเจกต์อาจย้ายที่)",
-                    "GitHub redirigió a otro sitio (el proyecto puede haberse mudado)");
+            case NETWORK: return language.text(Text.UPDATE_CHECK_COULD_NOT_REACH_GITHUB);
+            case NO_NETWORK: return language.text(Text.UPDATE_CHECK_NO_NETWORK);
+            case RATE_LIMITED: return language.text(Text.UPDATE_CHECK_GITHUB_ASKED_TO_WAIT_TRY_AGAIN_LATER);
+            case RESPONSE: return language.text(Text.UPDATE_CHECK_GITHUB_S_ANSWER_WAS_UNREADABLE);
+            case NO_PROJECT: return language.text(Text.UPDATE_CHECK_THIS_BUILD_HAS_NO_PROJECT_LINK);
+            case MOVED: return language.text(Text.UPDATE_CHECK_GITHUB_SENT_IT_ELSEWHERE_THE_PROJECT_MAY);
             default:
-                return failure.startsWith("http ") ? language.choose("GitHub answered ", "GitHub ตอบ ", "GitHub respondió ")
+                return failure.startsWith("http ") ? language.text(Text.UPDATE_CHECK_GITHUB_ANSWERED)
                         + failure.substring(5) : failure;
         }
     }
@@ -689,9 +656,7 @@ public final class UpdateCheck {
             if (text.length() > 0) text.append("\n\n");
             text.append(line);
         }
-        text.append("\n\n").append(language.choose("Scan the QR code for the project page (install steps)",
-                "สแกน QR เพื่อเปิดหน้าโปรเจกต์ (ขั้นตอนติดตั้ง)",
-                "Escanea el código QR para abrir la página del proyecto (pasos de instalación)"));
+        text.append("\n\n").append(language.text(Text.UPDATE_CHECK_SCAN_THE_QR_CODE_FOR_THE_PROJECT));
         text.append('\n').append(shortPage(projectUrl));
         return text.toString();
     }
@@ -1025,17 +990,14 @@ public final class UpdateCheck {
             if (manager == null) return false;
             AppLanguage.Language language = UiDensityPatch.language(context);
             // Low importance: no sound and no pop-up, because the car may be moving.
-            NotificationChannel channel = new NotificationChannel(CHANNEL, language.choose("Patch updates", "อัปเดตแพตช์",
-                    "Actualizaciones del parche"), NotificationManager.IMPORTANCE_LOW);
+            NotificationChannel channel = new NotificationChannel(CHANNEL, language.text(Text.UPDATE_CHECK_PATCH_UPDATES), NotificationManager.IMPORTANCE_LOW);
             manager.createNotificationChannel(channel);
             Intent open = new Intent(context, ReportActivity.class).setAction(ACTION_SHOW).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             PendingIntent tap = PendingIntent.getActivity(context, 1, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-            String text = language.choose("Tap for what's new and how to update.", "แตะเพื่อดูว่ามีอะไรใหม่และวิธีอัปเดต",
-                    "Toca para ver las novedades y cómo actualizar.");
+            String text = language.text(Text.UPDATE_CHECK_TAP_FOR_WHAT_S_NEW_AND_HOW);
             Notification notification = new Notification.Builder(context, CHANNEL)
                     .setSmallIcon(Icon.createWithResource("android", android.R.drawable.stat_sys_download_done))
-                    .setContentTitle(language.choose("Patches " + latest + " are available", "มีแพตช์เวอร์ชันใหม่ " + latest,
-                            "Hay una nueva versión del parche " + latest))
+                    .setContentTitle(language.format(Text.UPDATE_CHECK_PATCHES_ARE_AVAILABLE, latest))
                     .setContentText(text)
                     .setStyle(new Notification.BigTextStyle().bigText(text))
                     .setContentIntent(tap)
@@ -1089,7 +1051,7 @@ public final class UpdateCheck {
     // The Settings row.
 
     public static String getSettingsTitle(Context context) {
-        return UiDensityPatch.language(context).choose("Updates", "อัปเดต", "Actualizaciones");
+        return UiDensityPatch.language(context).text(Text.UPDATE_CHECK_UPDATES);
     }
 
     public static String getSettingsSummary(Context context) {
@@ -1100,7 +1062,7 @@ public final class UpdateCheck {
             return status;
         } catch (Throwable error) {
             ReportLog.w(TAG, "update row status failed", error);
-            return language.choose("Tap for details", "แตะเพื่อดู", "Toca para ver los detalles");
+            return language.text(Text.UPDATE_CHECK_TAP_FOR_DETAILS);
         }
     }
 
@@ -1178,7 +1140,7 @@ public final class UpdateCheck {
         private void label(Offer offer, AppLanguage.Language language) {
             this.offer = offer;
             action.setVisibility(View.VISIBLE);
-            action.setText(language.choose("Download and install ", "โหลดและติดตั้ง ", "Descargar e instalar ")
+            action.setText(language.text(Text.UPDATE_CHECK_DOWNLOAD_AND_INSTALL)
                     + offer.version + " (" + ApkInstaller.megabytes(offer.size) + ")");
         }
 
@@ -1213,8 +1175,7 @@ public final class UpdateCheck {
             if (code != null) {
                 ImageView image = new ImageView(views.themed);
                 image.setImageBitmap(ReportPatch.qrBitmap(code, layout.qrSide));
-                image.setContentDescription(language.choose("QR code of the project page", "QR code ของหน้าโปรเจกต์",
-                        "Código QR de la página del proyecto"));
+                image.setContentDescription(language.text(Text.UPDATE_CHECK_QR_CODE_OF_THE_PROJECT_PAGE));
                 LinearLayout.LayoutParams imageLayout = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 imageLayout.gravity = landscape ? Gravity.TOP : Gravity.CENTER_HORIZONTAL;
                 top.addView(image, imageLayout);
@@ -1256,11 +1217,8 @@ public final class UpdateCheck {
             // The report server is asked for the APK (asks) or for the MicroG-RE notice (MicroGNotice), which every
             // build with a server asks.
             autoText.setText(asks || MicroGNotice.asks()
-                    ? language.choose("Check once a day (contacts GitHub and the report server)",
-                    "ตรวจอัตโนมัติวันละครั้ง (ติดต่อ GitHub และเซิร์ฟเวอร์รายงาน)",
-                    "Comprobar una vez al día (contacta con GitHub y el servidor de informes)")
-                    : language.choose("Check once a day (contacts GitHub)", "ตรวจอัตโนมัติวันละครั้ง (ติดต่อ GitHub)",
-                    "Comprobar una vez al día (contacta con GitHub)"));
+                    ? language.text(Text.UPDATE_CHECK_CHECK_ONCE_A_DAY_CONTACTS_GITHUB_AND)
+                    : language.text(Text.UPDATE_CHECK_CHECK_ONCE_A_DAY_CONTACTS_GITHUB));
             autoText.setPadding(0, 0, views.px(16), 0);
             autoRow.addView(autoText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             M3.Switch auto = views.toggle();
@@ -1286,13 +1244,13 @@ public final class UpdateCheck {
             ScrollView root = new ScrollView(views.themed);
             root.addView(content);
             builder.setView(root)
-                    .setPositiveButton(language.choose("Close", "ปิด", "Cerrar"), null)
+                    .setPositiveButton(language.text(Text.UPDATE_CHECK_CLOSE), null)
                     // Its listener is set after show(), so the dialog stays open while it checks.
-                    .setNeutralButton(language.choose("Check now", "ตรวจตอนนี้", "Comprobar ahora"), null);
+                    .setNeutralButton(language.text(Text.UPDATE_CHECK_CHECK_NOW), null);
             Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(page)).addCategory(Intent.CATEGORY_BROWSABLE)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             if (ReportPatch.hasBrowser(host, view)) {
-                builder.setNegativeButton(language.choose("Open in browser", "เปิดในเบราว์เซอร์", "Abrir en el navegador"),
+                builder.setNegativeButton(language.text(Text.UPDATE_CHECK_OPEN_IN_BROWSER),
                         (dialog, which) -> ReportPatch.openLink(host, view, language));
             }
             M3.Dialog dialog = builder.create();
@@ -1322,7 +1280,7 @@ public final class UpdateCheck {
                                         State[] shown, String[] rowText, AppLanguage.Language language, boolean asks, InstallRow install) {
         boolean own = checking.compareAndSet(false, true);
         button.setEnabled(false);
-        button.setText(language.choose("Checking…", "กำลังตรวจ…", "Comprobando…"));
+        button.setText(language.text(Text.UPDATE_CHECK_CHECKING));
         Context app = host.getApplicationContext();
         try {
             Utils.runOnBackgroundThread(() -> {
@@ -1345,7 +1303,7 @@ public final class UpdateCheck {
         } catch (RuntimeException error) {
             if (own) checking.set(false);
             button.setEnabled(true);
-            button.setText(language.choose("Check now", "ตรวจตอนนี้", "Comprobar ahora"));
+            button.setText(language.text(Text.UPDATE_CHECK_CHECK_NOW));
             ReportLog.w(TAG, "update check not started", error);
         }
     }
@@ -1377,7 +1335,7 @@ public final class UpdateCheck {
                     BuildConfig.MAPS_CAR_PROJECT_URL, asks));
             install.bind(installable(result, installed(), asks), language);
             button.setEnabled(true);
-            button.setText(language.choose("Check now", "ตรวจตอนนี้", "Comprobar ahora"));
+            button.setText(language.text(Text.UPDATE_CHECK_CHECK_NOW));
             seen(app, result);
         } catch (RuntimeException error) {
             ReportLog.w(TAG, "update dialog not refreshed", error);

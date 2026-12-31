@@ -435,9 +435,9 @@ final class MapChip {
 
     /** A corner's name in our Settings dialogs: the pill's and the music card's. */
     static String cornerLabel(boolean top, boolean right, AppLanguage.Language language) {
-        if (language.isThai()) return (right ? "มุมขวา" : "มุมซ้าย") + (top ? "บน" : "ล่าง");
-        if (language.isSpanish()) return (top ? "Arriba a la " : "Abajo a la ") + (right ? "derecha" : "izquierda");
-        return (top ? "Top " : "Bottom ") + (right ? "right" : "left");
+        Text key = top ? (right ? Text.MAP_CHIP_CORNER_TOP_RIGHT : Text.MAP_CHIP_CORNER_TOP_LEFT)
+                : (right ? Text.MAP_CHIP_CORNER_BOTTOM_RIGHT : Text.MAP_CHIP_CORNER_BOTTOM_LEFT);
+        return language.text(key);
     }
 
     // A corner away from Maps' cards, 16 dp in. At the top: below a status bar only when the pill's parent lies under
@@ -735,13 +735,13 @@ final class MapChip {
         // "Speed 62 km/h, battery 78%", then ", fuel 45%" on a hybrid; without a speed from "Battery" on.
         private static String description(int speed, int battery, int fuel, MapsUnits.Shown units) {
             AppLanguage.Language language = units.language;
-            String text = speed >= 0 ? language.choose("Speed ", "ความเร็ว ", "Velocidad ") + speed + " " + units.speed : "";
+            String text = speed >= 0 ? language.text(Text.MAP_CHIP_SPEED) + speed + " " + units.speed : "";
             if (battery >= 0) text += (text.isEmpty()
-                    ? language.choose("Battery ", "แบต ", "Batería ")
-                    : language.choose(", battery ", " แบต ", ", batería ")) + battery + "%";
+                    ? language.text(Text.MAP_CHIP_BATTERY)
+                    : language.text(Text.MAP_CHIP_BATTERY_2)) + battery + "%";
             if (fuel >= 0) text += (text.isEmpty()
-                    ? language.choose("Fuel ", "น้ำมัน ", "Combustible ")
-                    : language.choose(", fuel ", " น้ำมัน ", ", combustible ")) + fuel + "%";
+                    ? language.text(Text.MAP_CHIP_FUEL)
+                    : language.text(Text.MAP_CHIP_FUEL_2)) + fuel + "%";
             return text;
         }
 

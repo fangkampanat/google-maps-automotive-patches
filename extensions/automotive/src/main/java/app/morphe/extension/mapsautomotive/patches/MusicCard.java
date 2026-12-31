@@ -660,10 +660,10 @@ public final class MusicCard {
             else picture.setImageDrawable(new Icon(Icon.NOTE, px(ICON_DP), night ? MapChip.Chip.NIGHT_UNIT : MapChip.Chip.DAY_UNIT));
             picture.setBackground(now.cover ? null : tile);
             title.setText(name);
-            String second = asks ? language.choose("Tap to allow it again", "แตะเพื่อให้สิทธิ์อีกครั้ง", "Toca para volver a permitirlo")
-                    : waits ? language.choose("Play a song once to start", "เล่นเพลงหนึ่งครั้งเพื่อเริ่มใช้", "Reproduce una canción para empezar")
-                    : now.song ? now.artist : now.starting ? language.choose("Starting…", "กำลังเปิดเพลง…", "Iniciando…")
-                    : language.choose("Tap play to listen", "แตะปุ่มเล่นเพื่อฟังเพลง", "Toca reproducir para escuchar");
+            String second = asks ? language.text(Text.MUSIC_CARD_TAP_TO_ALLOW_IT_AGAIN)
+                    : waits ? language.text(Text.MUSIC_CARD_PLAY_A_SONG_ONCE_TO_START)
+                    : now.song ? now.artist : now.starting ? language.text(Text.MUSIC_CARD_STARTING)
+                    : language.text(Text.MUSIC_CARD_TAP_PLAY_TO_LISTEN);
             // What to do is never cut short; an artist's name may be.
             artist.setSingleLine(now.song);
             if (!now.song) artist.setMaxLines(2);
@@ -681,13 +681,13 @@ public final class MusicCard {
             previous.setVisibility(count == 3 ? VISIBLE : GONE);
             next.setVisibility(count == 3 ? VISIBLE : GONE);
             arrange();
-            picture.setContentDescription(folded ? language.choose("Unfold the music card", "ขยายการ์ดเพลง", "Desplegar la tarjeta de música")
-                    : language.choose("Fold the music card", "ย่อการ์ดเพลง", "Plegar la tarjeta de música"));
+            picture.setContentDescription(folded ? language.text(Text.MUSIC_CARD_UNFOLD_THE_MUSIC_CARD)
+                    : language.text(Text.MUSIC_CARD_FOLD_THE_MUSIC_CARD));
             texts.setContentDescription(asks || waits ? name + ", " + second : name + (now.artist.isEmpty() ? "" : ", " + now.artist)
-                    + language.choose(". Opens the music app", " แตะเพื่อเปิดแอปเพลง", ". Abre la app de música"));
-            play.setContentDescription(now.playing ? language.choose("Pause", "หยุดชั่วคราว", "Pausar") : language.choose("Play", "เล่น", "Reproducir"));
-            previous.setContentDescription(language.choose("Previous song", "เพลงก่อนหน้า", "Canción anterior"));
-            next.setContentDescription(language.choose("Next song", "เพลงถัดไป", "Canción siguiente"));
+                    + language.text(Text.MUSIC_CARD_OPENS_THE_MUSIC_APP));
+            play.setContentDescription(now.playing ? language.text(Text.MUSIC_CARD_PAUSE) : language.text(Text.MUSIC_CARD_PLAY));
+            previous.setContentDescription(language.text(Text.MUSIC_CARD_PREVIOUS_SONG));
+            next.setContentDescription(language.text(Text.MUSIC_CARD_NEXT_SONG));
         }
 
         /** How many buttons it shows, [folded] or not. */
@@ -902,7 +902,7 @@ public final class MusicCard {
 
     /** Injection point: the row title. */
     public static String getSettingsTitle(Context context) {
-        return UiDensityPatch.language(context).choose("Music card", "การ์ดเพลง", "Tarjeta de música");
+        return UiDensityPatch.language(context).text(Text.MUSIC_CARD_MUSIC_CARD);
     }
 
     /** Injection point: the row subtitle. */
@@ -911,20 +911,20 @@ public final class MusicCard {
         if (!SafeMode.on(context, SafeMode.MUSIC_CARD)) return offForNow(context, language);
         if (!chosen(context)) return off(language);
         if (Boolean.FALSE.equals(MusicPlayer.access())) return needsAccess(language);
-        return language.choose("The song that plays, on the map", "เพลงที่กำลังเล่นบนแผนที่", "La canción que suena, en el mapa");
+        return language.text(Text.MUSIC_CARD_THE_SONG_THAT_PLAYS_ON_THE_MAP);
     }
 
     private static String offForNow(Context context, AppLanguage.Language language) {
-        return language.choose("Off for now (back on in ", "ปิดชั่วคราว (เปิดคืนใน ", "Desactivado por ahora (se reactiva en ")
+        return language.text(Text.MUSIC_CARD_OFF_FOR_NOW_BACK_ON_IN)
                 + ReportPatch.reportPlace(context, language) + ")";
     }
 
     private static String off(AppLanguage.Language language) {
-        return language.choose("Off", "ปิดอยู่", "Desactivado");
+        return language.text(Text.MUSIC_CARD_OFF);
     }
 
     private static String needsAccess(AppLanguage.Language language) {
-        return language.choose("Needs permission again", "ต้องให้สิทธิ์อีกครั้ง", "Necesita permiso de nuevo");
+        return language.text(Text.MUSIC_CARD_NEEDS_PERMISSION_AGAIN);
     }
 
     /** Injection point: the row's click action. */
@@ -968,7 +968,7 @@ public final class MusicCard {
             LinearLayout texts = new LinearLayout(themed);
             texts.setOrientation(LinearLayout.VERTICAL);
             TextView title = M3.text(themed, 18, colors.onSurface, false);
-            title.setText(language.choose("Show the song on the map", "แสดงเพลงบนแผนที่", "Mostrar la canción en el mapa"));
+            title.setText(language.text(Text.MUSIC_CARD_SHOW_THE_SONG_ON_THE_MAP));
             texts.addView(title);
             status = M3.text(themed, 14, colors.onSurfaceVariant, false);
             status.setLineSpacing(0, 1.2f);
@@ -993,7 +993,7 @@ public final class MusicCard {
             styles = choice(themed, picked -> {
                 preferences(host).edit().putBoolean(KEY_TWO_ROWS, picked == 0).apply();
                 ReportLog.i(TAG, "rows chosen: " + (picked == 0 ? 2 : 1));
-            }, language.choose("Two rows", "สองแถว", "Dos filas"), language.choose("One row", "แถวเดียว", "Una fila"));
+            }, language.text(Text.MUSIC_CARD_TWO_ROWS), language.text(Text.MUSIC_CARD_ONE_ROW));
 
             // The app the play button is for while nothing plays.
             players = new LinearLayout(themed);
@@ -1015,20 +1015,11 @@ public final class MusicCard {
             players.setOnClickListener(view -> chooseApp());
 
             String with = MapChip.cornerLabel(false, !right, language);
-            if (!language.isThai() && !language.isSpanish()) with = with.toLowerCase(Locale.ROOT);
+            if (language.lowercases()) with = with.toLowerCase(Locale.ROOT);
             TextView help = M3.text(themed, 14, colors.onSurfaceVariant, false);
             help.setLineSpacing(0, 1.2f);
             help.setPadding(M3.px(themed, 24), M3.px(themed, 8), M3.px(themed, 24), M3.px(themed, 8));
-            help.setText(language.choose("Tap the picture to fold or unfold the card, and the song's name to open the music app. While nothing"
-                            + " plays, such as after starting the car, the play button starts the music app chosen above."
-                            + "\n\nThe card changes sides with Driver side. In the " + with + " corner, on the side of Maps' own cards, and in a"
-                            + " launcher's frame, it moves to stay clear of them, and folds or hides while there is too little room.",
-                    "แตะรูปเพื่อย่อหรือขยายการ์ด แตะชื่อเพลงเพื่อเปิดแอปเพลง ตอนยังไม่มีเพลงเล่น เช่นหลังสตาร์ทรถ ปุ่มเล่นจะเปิดเพลงในแอปเพลงที่เลือกไว้ด้านบน"
-                            + "\n\nการ์ดสลับฝั่งเมื่อเปลี่ยนฝั่งพวงมาลัย ถ้าเลือก" + with + "ซึ่งอยู่ฝั่งเดียวกับการ์ดของ Maps หรือเมื่อ Maps อยู่ในกรอบของ launcher การ์ดเพลงจะเลื่อนหลบ และย่อหรือซ่อนเมื่อที่ว่างไม่พอ",
-                    "Toca la imagen para plegar o desplegar la tarjeta, y el nombre de la canción para abrir la app de música. Si no"
-                            + " suena nada, por ejemplo al arrancar el coche, el botón de reproducir inicia la app de música elegida arriba."
-                            + "\n\nLa tarjeta cambia de lado con Lado del conductor. " + with + ", en el lado de las tarjetas de Maps, y en un marco del lanzador, se mueve para no"
-                            + " quedar debajo de ellas, y se pliega o se oculta si no hay sitio."));
+            help.setText(language.format(Text.MUSIC_CARD_TAP_THE_PICTURE_TO_FOLD_OR_UNFOLD, with));
 
             LinearLayout content = new LinearLayout(themed);
             content.setOrientation(LinearLayout.VERTICAL);
@@ -1041,7 +1032,7 @@ public final class MusicCard {
             scroll.addView(content);
             update();
             dialog = builder.setView(scroll)
-                    .setPositiveButton(language.choose("Close", "ปิดหน้าต่าง", "Cerrar"), null)
+                    .setPositiveButton(language.text(Text.MUSIC_CARD_CLOSE), null)
                     .setOnDismissListener(closed -> {
                         // Maps keeps its Settings screen, so the row's subtitle is changed in place.
                         String now = getSettingsSummary(host);
@@ -1061,8 +1052,7 @@ public final class MusicCard {
             toggle.setEnabled(can);
             ((View) toggle.getParent()).setEnabled(can);
             if (!can) status.setText(offForNow(host, language));
-            else if (on) status.setText(language.choose("While Maps is full screen or in a launcher's frame",
-                    "เมื่อ Maps เต็มจอหรืออยู่ในกรอบของ launcher", "Con Maps a pantalla completa o en un marco del lanzador"));
+            else if (on) status.setText(language.text(Text.MUSIC_CARD_WHILE_MAPS_IS_FULL_SCREEN_OR_IN));
             else status.setText(chosen(host) ? needsAccess(language) : off(language));
             // The choices only while the card can show, the rows only where one row fits.
             places.setVisibility(can && on ? View.VISIBLE : View.GONE);
@@ -1077,11 +1067,11 @@ public final class MusicCard {
         }
 
         private String musicApp() {
-            return language.choose("Music app", "แอปเพลง", "App de música");
+            return language.text(Text.MUSIC_CARD_MUSIC_APP);
         }
 
         private String lastPlayed() {
-            return language.choose("The one that played last", "แอปที่เล่นล่าสุด", "La última que sonó");
+            return language.text(Text.MUSIC_CARD_THE_ONE_THAT_PLAYED_LAST);
         }
 
         // The car's music apps are read off the main thread: their names come from each app.
@@ -1112,9 +1102,7 @@ public final class MusicCard {
             int current = Math.max(0, ids.indexOf(MusicPlayer.chosenApp(host)));
             new M3.Builder(host)
                     .setTitle(musicApp())
-                    .setMessage(language.choose("While nothing plays, the card's play button starts this app, also when it is closed.",
-                            "ตอนไม่มีเพลงเล่น ปุ่มเล่นบนการ์ดจะเปิดเพลงในแอปนี้ แม้แอปจะปิดอยู่",
-                            "Si no suena nada, el botón de reproducir de la tarjeta inicia esta app, aunque esté cerrada."))
+                    .setMessage(language.text(Text.MUSIC_CARD_WHILE_NOTHING_PLAYS_THE_CARD_S_PLAY))
                     .setSingleChoiceItems(names.toArray(new String[0]), current, (chooser, which) -> {
                         chooser.dismiss();
                         if (which == current) return;
@@ -1122,7 +1110,7 @@ public final class MusicCard {
                         update();
                         ReportBuilder.saveSnapshot(host.getApplicationContext(), true);
                     })
-                    .setNegativeButton(language.choose("Cancel", "ยกเลิก", "Cancelar"), null)
+                    .setNegativeButton(language.text(Text.MUSIC_CARD_CANCEL), null)
                     .setOnDismissListener(chooser -> choosing = false)
                     .show();
         }
@@ -1190,37 +1178,28 @@ public final class MusicCard {
         boolean on = chosen(host);
         Context app = host.getApplicationContext();
         String command = command(host), adbCommand = "adb shell " + command;
-        String why = language.choose("Maps first needs permission to see what plays. Android calls it notification access. Maps uses it for this card"
-                        + " only and does not read your notifications.",
-                "Maps ต้องได้สิทธิ์ดูเพลงที่กำลังเล่นก่อน Android เรียกสิทธิ์นี้ว่า การเข้าถึงการแจ้งเตือน Maps ใช้กับการ์ดเพลงเท่านั้น และไม่อ่านการแจ้งเตือนของคุณ",
-                "Maps necesita primero permiso para ver qué suena. Android lo llama acceso a las notificaciones. Maps lo usa solo"
-                        + " para esta tarjeta y no lee tus notificaciones.");
+        String why = language.text(Text.MUSIC_CARD_MAPS_FIRST_NEEDS_PERMISSION_TO_SEE_WHAT);
         ReportLog.i(TAG, "asking for the access, the car's ADB " + (carAdb ? "answers" : "is closed"));
         try {
             M3.Builder builder = new M3.Builder(host).setTitle(getSettingsTitle(host));
             if (carAdb) {
-                builder.setMessage(why + language.choose("\n\nTap Do it now. When Android asks \"Allow USB debugging?\", tick \"Always allow\" and tap Allow.",
-                                "\n\nกด ทำให้เลย เมื่อ Android ถามเรื่องการแก้ไขข้อบกพร่องผ่าน USB ให้ติ๊ก อนุญาตเสมอ แล้วกด อนุญาต",
-                                "\n\nToca Hacerlo ahora. Cuando Android pregunte \"¿Permitir depuración USB?\", marca \"Permitir siempre\" y toca Permitir."))
-                        .setPositiveButton(language.choose("Do it now", "ทำให้เลย", "Hacerlo ahora"), (dialog, which) -> CarAdb.run(host, new CarAdb.Job("music access",
+                builder.setMessage(why + language.text(Text.MUSIC_CARD_TAP_DO_IT_NOW_WHEN_ANDROID_ASKS))
+                        .setPositiveButton(language.text(Text.MUSIC_CARD_DO_IT_NOW), (dialog, which) -> CarAdb.run(host, new CarAdb.Job("music access",
                                 command, adbCommand, () -> MusicPlayer.allowed(app), getSettingsTitle(host),
-                                language.choose("Done. The music card is on.", "เรียบร้อย การ์ดเพลงเปิดแล้ว", "Hecho. La tarjeta de música está activada."),
-                                language.choose("Maps does not have the permission yet.", "Maps ยังไม่ได้สิทธิ์ดูเพลง", "Maps aún no tiene el permiso."),
-                                language.choose("To retry, turn the music card on in Settings", "เปิดการ์ดเพลงใน Settings เพื่อลองใหม่",
-                                        "Para reintentar, activa la tarjeta de música en Ajustes")), null, attempt -> {
+                                language.text(Text.MUSIC_CARD_DONE_THE_MUSIC_CARD_IS_ON),
+                                language.text(Text.MUSIC_CARD_MAPS_DOES_NOT_HAVE_THE_PERMISSION_YET),
+                                language.text(Text.MUSIC_CARD_TO_RETRY_TURN_THE_MUSIC_CARD_ON)), null, attempt -> {
                             asked = attempt;
                             if (attempt.done) turn(host, true, done);
                             else ReportBuilder.saveSnapshot(app, true);
                         }));
-                if (!on) builder.setNegativeButton(language.choose("Later", "ไว้ทีหลัง", "Más tarde"), null);
+                if (!on) builder.setNegativeButton(language.text(Text.MUSIC_CARD_LATER), null);
             } else {
-                builder.setMessage(why + language.choose("\n\nRun this once over ADB, then turn the switch on again:\n",
-                                "\n\nสั่งครั้งเดียวผ่าน ADB แล้วเปิดสวิตช์นี้อีกครั้ง:\n",
-                                "\n\nEjecuta esto una vez por ADB y vuelve a activar el interruptor:\n") + adbCommand)
-                        .setPositiveButton(language.choose("OK", "ตกลง", "Aceptar"), null);
+                builder.setMessage(why + language.text(Text.MUSIC_CARD_RUN_THIS_ONCE_OVER_ADB_THEN_TURN) + adbCommand)
+                        .setPositiveButton(language.text(Text.MUSIC_CARD_OK), null);
             }
             // The card was on and lost its access.
-            if (on) builder.setNegativeButton(language.choose("Turn the card off", "ปิดการ์ดเพลง", "Desactivar la tarjeta"), (dialog, which) -> turn(host, false, done));
+            if (on) builder.setNegativeButton(language.text(Text.MUSIC_CARD_TURN_THE_CARD_OFF), (dialog, which) -> turn(host, false, done));
             builder.show();
         } catch (RuntimeException error) {
             ReportLog.w(TAG, "the access was not asked for", error);

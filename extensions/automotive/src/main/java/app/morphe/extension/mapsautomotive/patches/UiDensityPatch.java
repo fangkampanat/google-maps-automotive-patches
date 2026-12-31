@@ -288,23 +288,21 @@ public final class UiDensityPatch {
 
     /** Injection point: the row title. */
     public static String getSettingsTitle(Context context) {
-        return language(context).choose("Display size", "ขนาดการแสดงผล", "Tamaño de pantalla");
+        return language(context).text(Text.UI_DENSITY_DISPLAY_SIZE);
     }
 
     /** Injection point: the row subtitle, the current choice. */
     public static String getSettingsSummary(Context context) {
         AppLanguage.Language language = language(context);
         if (!SafeMode.on(context, SafeMode.UI_DENSITY)) {
-            return language.choose("System size for now (back on in ", "ใช้ขนาดของระบบชั่วคราว (เปิดคืนใน ", "Tamaño del sistema por ahora (se reactiva en ")
+            return language.text(Text.UI_DENSITY_SYSTEM_SIZE_FOR_NOW_BACK_ON_IN)
                     + ReportPatch.reportPlace(context, language) + ")";
         }
         String label = describedLabel(context, getTargetDensityDpi(context));
         // Settings shown on a display whose owner set its density (a launcher's): the choice does not apply there.
         int other = ownerDensity(context);
         if (other <= 0) return label;
-        return label + language.choose(" · this screen uses its own " + other + " dpi",
-                " · จอนี้ใช้ " + other + " dpi ของจอเอง",
-                " · esta pantalla usa sus propios " + other + " dpi");
+        return label + language.format(Text.UI_DENSITY_THIS_SCREEN_USES_ITS_OWN_DPI, other);
     }
 
     /**
@@ -329,12 +327,12 @@ public final class UiDensityPatch {
     private static String describedLabel(Context context, int densityDpi) {
         AppLanguage.Language language = language(context);
         int system = systemDpi(), dpi = densityDpi > 0 ? densityDpi : system;
-        String label = dpi == system ? language.choose("System (", "ตามระบบ (", "Sistema (") + system + " dpi)" : dpi + " dpi";
-        if (dpi == defaultDpi(context, system)) return label + language.choose(" · default", " · ค่าเริ่มต้น", " · predeterminado");
+        String label = dpi == system ? language.text(Text.UI_DENSITY_SYSTEM) + system + " dpi)" : dpi + " dpi";
+        if (dpi == defaultDpi(context, system)) return label + language.text(Text.UI_DENSITY_DEFAULT);
         if (dpi == system) return label;
         return label + " · " + (dpi < system
-                ? language.choose("smaller than the system by ", "เล็กกว่าระบบ ", "menor que el sistema en ") + (system - dpi)
-                : language.choose("larger than the system by ", "ใหญ่กว่าระบบ ", "mayor que el sistema en ") + (dpi - system));
+                ? language.text(Text.UI_DENSITY_SMALLER_THAN_THE_SYSTEM_BY) + (system - dpi)
+                : language.text(Text.UI_DENSITY_LARGER_THAN_THE_SYSTEM_BY) + (dpi - system));
     }
 
     /** The density in use without a stored choice. */
@@ -390,7 +388,7 @@ public final class UiDensityPatch {
 
             // One line in a box with room for the largest text, so the buttons stay where they are.
             sample = M3.text(themed, SAMPLE_SP, colors.onSurface, false);
-            sample.setText(language.choose("In 300 m, turn right", "อีก 300 ม. เลี้ยวขวา", "En 300 m, gira a la derecha"));
+            sample.setText(language.text(Text.UI_DENSITY_IN_M_TURN_RIGHT));
             sample.setGravity(Gravity.CENTER);
             sample.setSingleLine(true);
             sample.setPadding(M3.px(themed, 16), 0, M3.px(themed, 16), 0);
@@ -398,21 +396,14 @@ public final class UiDensityPatch {
             M3.card(sample, colors);
 
             TextView after = M3.text(themed, 14, colors.onSurfaceVariant, false);
-            after.setText(on ? language.choose("Maps restarts to use this size. Active navigation stops.",
-                    "Maps จะเริ่มใหม่เพื่อใช้ขนาดนี้ การนำทางที่กำลังทำงานจะหยุด",
-                    "Maps se reiniciará para usar este tamaño. La navegación activa se detendrá.")
-                    : language.choose("Display size is off now. This size is used once it is switched on again in "
-                    + ReportPatch.reportPlace(activity, language) + ".",
-                    "ตอนนี้ขนาดการแสดงผลปิดอยู่ จะใช้ขนาดนี้เมื่อเปิดอีกครั้งใน " + ReportPatch.reportPlace(activity, language),
-                    "Tamaño de pantalla está desactivado ahora. Este tamaño se usará cuando se vuelva a activar en "
-                    + ReportPatch.reportPlace(activity, language) + "."));
+            after.setText(on ? language.text(Text.UI_DENSITY_MAPS_RESTARTS_TO_USE_THIS_SIZE_ACTIVE)
+                    : language.format(Text.UI_DENSITY_DISPLAY_SIZE_IS_OFF_NOW_THIS_SIZE, ReportPatch.reportPlace(activity, language)));
             after.setLineSpacing(0, 1.2f);
             after.setPadding(0, M3.px(themed, 12), 0, 0);
 
             // Keeps its place while hidden, for the same reason.
             cards = M3.text(themed, 14, colors.onSurface, false);
-            cards.setText(language.choose("At this size cards may not fit in split screen.",
-                    "ขนาดนี้การ์ดอาจล้นเมื่อแบ่งจอ", "Con este tamaño las tarjetas pueden no caber en pantalla dividida."));
+            cards.setText(language.text(Text.UI_DENSITY_AT_THIS_SIZE_CARDS_MAY_NOT_FIT));
             cards.setPadding(0, M3.px(themed, 4), 0, 0);
 
             LinearLayout content = new LinearLayout(themed);
@@ -423,9 +414,9 @@ public final class UiDensityPatch {
                         LinearLayout.LayoutParams.WRAP_CONTENT));
             }
             dialog = builder.setView(content)
-                    .setPositiveButton(on ? language.choose("Restart", "เริ่มใหม่", "Reiniciar") : language.choose("Save", "บันทึก", "Guardar"), (shown, which) -> save())
-                    .setNegativeButton(language.choose("Cancel", "ยกเลิก", "Cancelar"), null)
-                    .setNeutralButton(language.choose("System size", "ตามระบบ", "Tamaño del sistema"), null)
+                    .setPositiveButton(on ? language.text(Text.UI_DENSITY_RESTART) : language.text(Text.UI_DENSITY_SAVE), (shown, which) -> save())
+                    .setNegativeButton(language.text(Text.UI_DENSITY_CANCEL), null)
+                    .setNeutralButton(language.text(Text.UI_DENSITY_SYSTEM_SIZE), null)
                     .create();
             // In place of the dialog's own listener, which closes it.
             dialog.getButton(M3.Dialog.BUTTON_NEUTRAL).setOnClickListener(view -> choose(system));
@@ -442,7 +433,7 @@ public final class UiDensityPatch {
             button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
             button.setMinWidth(M3.px(themed, 88));
             button.setMinHeight(M3.px(themed, 56));
-            button.setContentDescription(up ? language.choose("Larger", "ใหญ่ขึ้น", "Más grande") : language.choose("Smaller", "เล็กลง", "Más pequeño"));
+            button.setContentDescription(up ? language.text(Text.UI_DENSITY_LARGER) : language.text(Text.UI_DENSITY_SMALLER));
             button.setOnClickListener(view -> choose(stepped(chosen, up, system)));
             Runnable repeat = new Runnable() {
                 @Override
@@ -464,11 +455,11 @@ public final class UiDensityPatch {
         private void choose(int densityDpi) {
             chosen = densityDpi;
             value.setText(densityDpi + " dpi");
-            String text = densityDpi == system ? language.choose("Same as the system", "เท่ากับระบบ", "Igual que el sistema")
-                    : language.choose("System ", "ระบบ ", "Sistema ") + system + " dpi · " + (densityDpi < system
-                    ? language.choose("smaller by ", "เล็กลง ", "menor en ") + (system - densityDpi)
-                    : language.choose("larger by ", "ใหญ่ขึ้น ", "mayor en ") + (densityDpi - system));
-            hint.setText(densityDpi == standard ? text + language.choose(" · default", " · ค่าเริ่มต้น", " · predeterminado") : text);
+            String text = densityDpi == system ? language.text(Text.UI_DENSITY_SAME_AS_THE_SYSTEM)
+                    : language.text(Text.UI_DENSITY_SYSTEM_2) + system + " dpi · " + (densityDpi < system
+                    ? language.text(Text.UI_DENSITY_SMALLER_BY) + (system - densityDpi)
+                    : language.text(Text.UI_DENSITY_LARGER_BY) + (densityDpi - system));
+            hint.setText(densityDpi == standard ? text + language.text(Text.UI_DENSITY_DEFAULT) : text);
             sample.setTextSize(TypedValue.COMPLEX_UNIT_PX, sampleSize(densityDpi));
             // Above the default: 200 on the tested screen, the system's on the others.
             cards.setVisibility(densityDpi > standard ? View.VISIBLE : View.INVISIBLE);
@@ -501,17 +492,12 @@ public final class UiDensityPatch {
         if (chosen != null) return chosen;
         try {
             String tag = context.getResources().getConfiguration().getLocales().get(0).getLanguage();
-            if ("th".equals(tag)) return AppLanguage.Language.THAI;
-            if ("es".equals(tag)) return AppLanguage.Language.SPANISH;
+            AppLanguage.Language system = AppLanguage.Language.byCode(tag);
+            if (system != null) return system;
         } catch (RuntimeException exception) {
             // English below.
         }
         return AppLanguage.Language.ENGLISH;
-    }
-
-    /** Whether the extension's own texts are Thai. */
-    public static boolean isThai(Context context) {
-        return language(context) == AppLanguage.Language.THAI;
     }
 
     static Activity findActivity(Context context) {

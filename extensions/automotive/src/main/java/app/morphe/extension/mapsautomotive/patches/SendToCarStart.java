@@ -167,13 +167,11 @@ public final class SendToCarStart {
         LinearLayout texts = new LinearLayout(themed);
         texts.setOrientation(LinearLayout.VERTICAL);
         TextView title = M3.text(themed, 18, colors.onSurface, false);
-        title.setText(language.choose("Start navigation automatically", "เริ่มนำทางเอง", "Iniciar navegación automáticamente"));
+        title.setText(language.text(Text.SEND_TO_CAR_START_START_NAVIGATION_AUTOMATICALLY));
         texts.addView(title);
         TextView status = M3.text(themed, 14, colors.onSurfaceVariant, false);
         status.setLineSpacing(0, 1.2f);
-        status.setText(language.choose("Starts 10 seconds after a place sent from the phone opens. Close it first if you don't want to go yet.",
-                "เริ่มหลังสถานที่ที่ส่งจากมือถือเปิดขึ้น 10 วินาที ปิดหน้านั้นก่อนถ้ายังไม่ไป",
-                "Se inicia 10 segundos después de abrir un lugar enviado desde el teléfono. Ciérralo primero si aún no quieres ir."));
+        status.setText(language.text(Text.SEND_TO_CAR_START_STARTS_SECONDS_AFTER_A_PLACE_SENT_FROM));
         texts.addView(status);
         row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         M3.Switch toggle = new M3.Switch(themed, colors);

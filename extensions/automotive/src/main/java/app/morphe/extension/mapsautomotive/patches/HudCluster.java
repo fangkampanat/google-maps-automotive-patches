@@ -729,8 +729,7 @@ public final class HudCluster {
     /** Injection point: the row title; null leaves the row out, on a car without these functions. */
     public static String getSettingsTitle(Context context) {
         if (has(context) == 0) return null;
-        return UiDensityPatch.language(context).choose("HUD and instrument cluster", "HUD และหน้าปัดรถ",
-                "HUD y cuadro de instrumentos");
+        return UiDensityPatch.language(context).text(Text.HUD_CLUSTER_HUD_AND_INSTRUMENT_CLUSTER);
     }
 
     /** Injection point: the row subtitle. */
@@ -741,17 +740,16 @@ public final class HudCluster {
     // The row's own text (the row is found by it to change it in place).
     private static String summary(Context context, AppLanguage.Language language) {
         if (!SafeMode.on(context, SafeMode.HUD_CLUSTER)) {
-            return language.choose("Off for now (back on in ", "ปิดชั่วคราว (เปิดคืนใน ", "Desactivado por ahora (se reactiva en ")
+            return language.text(Text.HUD_CLUSTER_OFF_FOR_NOW_BACK_ON_IN)
                     + ReportPatch.reportPlace(context, language) + ")";
         }
         int has = has(context);
         List<String> shown = new ArrayList<>();
         if ((has & HUD_BIT) != 0 && hudChosen(context)) shown.add("HUD");
         String view = offered(has, clusterChosen(context));
-        if (!view.equals(OFF)) shown.add(language.choose("cluster: ", "หน้าปัด: ", "cuadro: ") + name(view, language).toLowerCase(Locale.ROOT));
-        if (shown.isEmpty()) return language.choose("Off · no guidance on the HUD or the cluster",
-                "ปิด · ไม่แสดงการนำทางบน HUD และหน้าปัด", "Desactivado · sin indicaciones en el HUD ni en el cuadro");
-        return language.choose("During guidance · ", "ตอนนำทาง · ", "Durante la navegación · ") + String.join(", ", shown);
+        if (!view.equals(OFF)) shown.add(language.text(Text.HUD_CLUSTER_CLUSTER) + name(view, language).toLowerCase(Locale.ROOT));
+        if (shown.isEmpty()) return language.text(Text.HUD_CLUSTER_OFF_NO_GUIDANCE_ON_THE_HUD_OR);
+        return language.text(Text.HUD_CLUSTER_DURING_GUIDANCE) + String.join(", ", shown);
     }
 
     private static String offered(int has, String view) {
@@ -762,31 +760,26 @@ public final class HudCluster {
     private static String name(String view, AppLanguage.Language language) {
         switch (view) {
             case CARD:
-                return language.choose("Turn card", "การ์ดเลี้ยว", "Tarjeta de giro");
+                return language.text(Text.HUD_CLUSTER_TURN_CARD);
             case SMALL:
-                return language.choose("Small map", "แผนที่เล็ก", "Mapa pequeño");
+                return language.text(Text.HUD_CLUSTER_SMALL_MAP);
             case FULL:
-                return language.choose("Full map", "แผนที่เต็ม", "Mapa completo");
+                return language.text(Text.HUD_CLUSTER_FULL_MAP);
             default:
-                return language.choose("Off", "ปิด", "Desactivado");
+                return language.text(Text.HUD_CLUSTER_OFF);
         }
     }
 
     private static String caption(String view, AppLanguage.Language language) {
         switch (view) {
             case CARD:
-                return language.choose("BYD's own card: arrow, distance, next road and arrival time",
-                        "การ์ดของ BYD: ลูกศร ระยะ ถนนถัดไป และเวลาถึง",
-                        "La tarjeta propia de BYD: flecha, distancia, próxima calle y hora de llegada");
+                return language.text(Text.HUD_CLUSTER_BYD_S_OWN_CARD_ARROW_DISTANCE_NEXT);
             case SMALL:
-                return language.choose("Google's map in the cluster's navigation area",
-                        "แผนที่ Google ในช่องนำทางของหน้าปัด",
-                        "El mapa de Google en el área de navegación del cuadro");
+                return language.text(Text.HUD_CLUSTER_GOOGLE_S_MAP_IN_THE_CLUSTER_S);
             case FULL:
-                return language.choose("Google's map across the cluster", "แผนที่ Google เต็มหน้าปัด",
-                        "El mapa de Google en todo el cuadro");
+                return language.text(Text.HUD_CLUSTER_GOOGLE_S_MAP_ACROSS_THE_CLUSTER);
             default:
-                return language.choose("The cluster as it is", "หน้าปัดเหมือนเดิม", "El cuadro tal como está");
+                return language.text(Text.HUD_CLUSTER_THE_CLUSTER_AS_IT_IS);
         }
     }
 
@@ -806,7 +799,7 @@ public final class HudCluster {
         AppLanguage.Language language = UiDensityPatch.language(host);
         String before = summary(host, language);
         M3.Builder builder = new M3.Builder(host).setTitle(getSettingsTitle(host));
-        String close = language.choose("Close", "ปิดหน้าต่าง", "Cerrar");
+        String close = language.text(Text.HUD_CLUSTER_CLOSE);
         if (!SafeMode.on(host, SafeMode.HUD_CLUSTER)) {
             builder.setMessage(before).setPositiveButton(close, null).show();
             return;
@@ -818,20 +811,16 @@ public final class HudCluster {
         content.setPadding(M3.px(themed, 24), M3.px(themed, 8), M3.px(themed, 24), M3.px(themed, 8));
         ScrollView root = new ScrollView(themed);
         root.addView(content);
-        content.addView(line(themed, colors, language.choose("Shown during guidance only", "แสดงเฉพาะตอนนำทาง",
-                "Se muestra solo durante la navegación")));
+        content.addView(line(themed, colors, language.text(Text.HUD_CLUSTER_SHOWN_DURING_GUIDANCE_ONLY)));
         int has = has(host);
         if ((has & HUD_BIT) != 0) {
             content.addView(TrafficDelay.choice(host, themed, colors, "HUD", new String[]{OFF, ON},
-                    new String[]{language.choose("Off", "ปิด", "Desactivado"), language.choose("On", "เปิด", "Activado")},
-                    new String[]{language.choose("The HUD as it is", "HUD เหมือนเดิม", "El HUD tal como está"),
-                            language.choose("Arrow, distance and next road", "ลูกศร ระยะ และถนนถัดไป", "Flecha, distancia y próxima calle")},
+                    new String[]{language.text(Text.HUD_CLUSTER_OFF), language.text(Text.HUD_CLUSTER_ON)},
+                    new String[]{language.text(Text.HUD_CLUSTER_THE_HUD_AS_IT_IS),
+                            language.text(Text.HUD_CLUSTER_ARROW_DISTANCE_AND_NEXT_ROAD)},
                     () -> hudChosen(host) ? ON : OFF, value -> setHud(host, value.equals(ON))));
         }
-        TextView crashed = line(themed, colors, language.choose(
-                "Maps crashed while its map was on the cluster, so the map was turned off. Choose a map to try again.",
-                "Maps ปิดตัวเองตอนแสดงแผนที่บนหน้าปัด จึงหยุดแสดงแผนที่ไว้ เลือกแผนที่อีกครั้งเพื่อลองใหม่",
-                "Maps se cerró al mostrar el mapa en el cuadro, así que se desactivó el mapa. Elige un mapa para reintentar."));
+        TextView crashed = line(themed, colors, language.text(Text.HUD_CLUSTER_MAPS_CRASHED_WHILE_ITS_MAP_WAS_ON));
         View permission = permission(host, themed, colors, language);
         Runnable update = () -> {
             crashed.setVisibility(preferences(host).getBoolean(KEY_MAP_CRASHED, false) ? View.VISIBLE : View.GONE);
@@ -847,7 +836,7 @@ public final class HudCluster {
                 names[i] = name(views.get(i), language);
                 captions[i] = caption(views.get(i), language);
             }
-            content.addView(TrafficDelay.choice(host, themed, colors, language.choose("Instrument cluster", "หน้าปัดรถ", "Cuadro de instrumentos"), views.toArray(new String[0]),
+            content.addView(TrafficDelay.choice(host, themed, colors, language.text(Text.HUD_CLUSTER_INSTRUMENT_CLUSTER), views.toArray(new String[0]),
                     names, captions, () -> offered(has, clusterChosen(host)), value -> {
                         setCluster(host, value);
                         update.run();
@@ -882,20 +871,15 @@ public final class HudCluster {
         section.setOrientation(LinearLayout.VERTICAL);
         Intent page = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + host.getPackageName()));
         if (page.resolveActivity(host.getPackageManager()) == null) {
-            TextView command = line(themed, colors, (language.choose("The map needs \"Display over other apps\". Run this once over ADB:\n",
-                    "แผนที่ต้องได้สิทธิ์แสดงทับแอปอื่น สั่งครั้งเดียวผ่าน ADB:\n",
-                    "El mapa necesita \"Mostrar sobre otras apps\". Ejecuta esto una vez por ADB:\n")
+            TextView command = line(themed, colors, (language.text(Text.HUD_CLUSTER_THE_MAP_NEEDS_DISPLAY_OVER_OTHER_APPS)
                     + "adb shell appops set " + host.getPackageName() + " SYSTEM_ALERT_WINDOW allow"));
             command.setTextIsSelectable(true);
             section.addView(command);
             return section;
         }
-        section.addView(line(themed, colors, language.choose(
-                "The map needs \"Display over other apps\". Tap Allow, then turn it on for Maps on the page that opens.",
-                "แผนที่ต้องได้สิทธิ์แสดงทับแอปอื่น กด อนุญาต แล้วเปิดสวิตช์ของ Maps ในหน้าที่เปิดขึ้น",
-                "El mapa necesita \"Mostrar sobre otras apps\". Toca Permitir y actívalo para Maps en la página que se abre.")));
+        section.addView(line(themed, colors, language.text(Text.HUD_CLUSTER_THE_MAP_NEEDS_DISPLAY_OVER_OTHER_APPS_2)));
         TextView allow = M3.text(themed, 16, colors.primary, true);
-        allow.setText(language.choose("Allow", "อนุญาต", "Permitir"));
+        allow.setText(language.text(Text.HUD_CLUSTER_ALLOW));
         allow.setMinHeight(M3.px(themed, 48));
         allow.setGravity(Gravity.CENTER_VERTICAL);
         M3.selectable(allow, colors);

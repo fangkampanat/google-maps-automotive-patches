@@ -1410,7 +1410,7 @@ public final class FloatingMaps {
         LinearLayout lines = (LinearLayout) strip.getChildAt(1);
         // Room for the text: the window less the strip's margins, padding and icon.
         int room = decor.getWidth() - Math.round(12 * density) - 2 * pad - (picture != null ? iconSize + pad : 0);
-        CharSequence title = blank(head) ? UiDensityPatch.language(activity).choose("Navigating", "กำลังนำทาง", "Navegando") : head;
+        CharSequence title = blank(head) ? UiDensityPatch.language(activity).text(Text.FLOATING_MAPS_NAVIGATING) : head;
         setStripLine((TextView) lines.getChildAt(0), title, 16 * text, room, metrics);
         setStripLine((TextView) lines.getChildAt(1), body, 12 * text, room, metrics);
         pipStrip = (blank(head) ? "" : "title ") + (blank(body) ? "" : "text ") + (large != null ? "large_icon" : "small_icon");
@@ -2166,30 +2166,27 @@ public final class FloatingMaps {
 
     /** Injection point: the row title. */
     public static String getSettingsTitle(Context context) {
-        return UiDensityPatch.language(context).choose("Floating window", "หน้าต่างลอย", "Ventana flotante");
+        return UiDensityPatch.language(context).text(Text.FLOATING_MAPS_FLOATING_WINDOW);
     }
 
     /** Injection point: the row subtitle, the state. */
     public static String getSettingsSummary(Context context) {
         AppLanguage.Language language = UiDensityPatch.language(context);
         if (!SafeMode.on(context, SafeMode.FLOATING_MAPS)) {
-            return language.choose("Off for now (back on in ", "ปิดชั่วคราว (เปิดคืนใน ", "Desactivado por ahora (se reactiva en ")
+            return language.text(Text.FLOATING_MAPS_OFF_FOR_NOW_BACK_ON_IN)
                     + ReportPatch.reportPlace(context, language) + ")";
         }
-        if (!userOn(context)) return language.choose("Off", "ปิด", "Desactivado");
-        if (pipChosen(context)) return language.choose("On · picture-in-picture", "เปิด · ภาพซ้อนภาพ", "Activado · imagen en imagen");
+        if (!userOn(context)) return language.text(Text.FLOATING_MAPS_OFF);
+        if (pipChosen(context)) return language.text(Text.FLOATING_MAPS_ON_PICTURE_IN_PICTURE);
         if (refusal(context) != null) {
             return pipAvailable(context)
-                    ? language.choose("On · this system refuses the window, try picture-in-picture",
-                    "เปิด · ระบบนี้ไม่ยอมเปิดหน้าต่าง ลองใช้ภาพซ้อนภาพ",
-                    "Activado · este sistema rechaza la ventana; prueba imagen en imagen")
-                    : language.choose("On · this system refuses the window", "เปิด · ระบบนี้ไม่ยอมเปิดหน้าต่าง",
-                    "Activado · este sistema rechaza la ventana");
+                    ? language.text(Text.FLOATING_MAPS_ON_THIS_SYSTEM_REFUSES_THE_WINDOW_TRY)
+                    : language.text(Text.FLOATING_MAPS_ON_THIS_SYSTEM_REFUSES_THE_WINDOW);
         }
         if (!Settings.canDrawOverlays(context)) {
-            return language.choose("On · not allowed yet", "เปิด · ยังไม่ได้อนุญาต", "Activado · aún sin permiso");
+            return language.text(Text.FLOATING_MAPS_ON_NOT_ALLOWED_YET);
         }
-        return language.choose("On", "เปิด", "Activado");
+        return language.text(Text.FLOATING_MAPS_ON);
     }
 
     /** Injection point: the row's click action. */
@@ -2208,16 +2205,16 @@ public final class FloatingMaps {
         AppLanguage.Language language = UiDensityPatch.language(host);
         M3.Builder builder = new M3.Builder(host).setTitle(getSettingsTitle(host));
         if (!SafeMode.on(host, SafeMode.FLOATING_MAPS)) {
-            builder.setMessage(language.choose("It is switched off in ", "ตอนนี้ปิดอยู่ในสวิตช์ของ ", "Está desactivado en ")
-                            + ReportPatch.reportPlace(host, language) + language.choose(".", "", "."))
-                    .setPositiveButton(language.choose("Close", "ปิดหน้าต่าง", "Cerrar"), null)
+            builder.setMessage(language.text(Text.FLOATING_MAPS_IT_IS_SWITCHED_OFF_IN)
+                            + ReportPatch.reportPlace(host, language) + language.text(Text.FLOATING_MAPS_TEXT))
+                    .setPositiveButton(language.text(Text.FLOATING_MAPS_CLOSE), null)
                     .show();
             return;
         }
         // The builder's context and colors (Maps' night or day), so the views match the dialog.
         SettingsViews views = new SettingsViews(host, builder.getContext(), builder.colors());
         M3.Dialog dialog = builder.setView(views.root)
-                .setPositiveButton(language.choose("Close", "ปิดหน้าต่าง", "Cerrar"), null).create();
+                .setPositiveButton(language.text(Text.FLOATING_MAPS_CLOSE), null).create();
         views.dialog = dialog;
         views.update();
         dialog.show();
@@ -2273,7 +2270,7 @@ public final class FloatingMaps {
             // On/off. The whole row is the touch target.
             status = text(14, secondary, false);
             toggle = new M3.Switch(themed, colors);
-            LinearLayout switchRow = switchRow(language.choose("Show during guidance", "แสดงระหว่างนำทาง", "Mostrar durante la navegación"),
+            LinearLayout switchRow = switchRow(language.text(Text.FLOATING_MAPS_SHOW_DURING_GUIDANCE),
                     18, status, toggle,
                     () -> setUserOn(host, !userOn(host)));
             switchRow.setMinimumHeight(px(64));
@@ -2292,22 +2289,16 @@ public final class FloatingMaps {
             permissionText.setLineSpacing(0, 1.2f);
             permission.addView(permissionText);
             if (hasPage) {
-                permissionText.setText(language.choose(
-                        "The window needs \"Display over other apps\". Tap Allow, then turn it on for Maps on the page that opens.",
-                        "หน้าต่างต้องได้สิทธิ์แสดงทับแอปอื่น กด อนุญาต แล้วเปิดสวิตช์ของ Maps ในหน้าที่เปิดขึ้น",
-                        "La ventana necesita \"Mostrar sobre otras apps\". Toca Permitir y actívalo para Maps en la página que se abre."));
+                permissionText.setText(language.text(Text.FLOATING_MAPS_THE_WINDOW_NEEDS_DISPLAY_OVER_OTHER_APPS));
                 TextView allow = text(16, accent, true);
-                allow.setText(language.choose("Allow", "อนุญาต", "Permitir"));
+                allow.setText(language.text(Text.FLOATING_MAPS_ALLOW));
                 allow.setMinHeight(px(48));
                 allow.setGravity(Gravity.CENTER_VERTICAL);
                 selectable(allow);
                 allow.setOnClickListener(view -> openPage(page));
                 permission.addView(allow);
             } else {
-                permissionText.setText(language.choose(
-                        "The window needs \"Display over other apps\". Run this once over ADB:\n",
-                        "หน้าต่างต้องได้สิทธิ์แสดงทับแอปอื่น สั่งครั้งเดียวผ่าน ADB:\n",
-                        "La ventana necesita \"Mostrar sobre otras apps\". Ejecuta esto una vez por ADB:\n")
+                permissionText.setText(language.text(Text.FLOATING_MAPS_THE_WINDOW_NEEDS_DISPLAY_OVER_OTHER_APPS_2)
                         + "adb shell appops set " + host.getPackageName() + " SYSTEM_ALERT_WINDOW allow");
                 permissionText.setTextIsSelectable(true);
             }
@@ -2318,14 +2309,14 @@ public final class FloatingMaps {
             // The window's choices.
             windowSection = vertical();
             windowSection.setPadding(px(24), px(20), px(24), 0);
-            TextView header = M3.label(themed, colors, language.choose("Window", "หน้าต่าง", "Ventana"));
+            TextView header = M3.label(themed, colors, language.text(Text.FLOATING_MAPS_WINDOW));
             header.setPadding(0, 0, 0, px(8));
             windowSection.addView(header);
 
             // Card or picture-in-picture.
             pipStatusText = text(14, secondary, false);
             pipToggle = new M3.Switch(themed, colors);
-            LinearLayout pipRow = switchRow(language.choose("Use picture-in-picture", "ใช้ภาพซ้อนภาพ (PiP)", "Usar imagen en imagen (PiP)"),
+            LinearLayout pipRow = switchRow(language.text(Text.FLOATING_MAPS_USE_PICTURE_IN_PICTURE),
                     16, pipStatusText, pipToggle,
                     () -> setUsePip(host, !preference(host, KEY_PIP, false)));
             pipRow.setMinimumHeight(px(56));
@@ -2333,7 +2324,7 @@ public final class FloatingMaps {
             windowSection.addView(pipRow);
             String[] ratioNames = new String[PIP_RATIOS.length];
             for (int i = 0; i < PIP_RATIOS.length; i++) ratioNames[i] = PIP_RATIOS[i][0] + ":" + PIP_RATIOS[i][1];
-            ratioChips = chipRow(language.choose("PiP window shape", "สัดส่วนหน้าต่าง PiP", "Forma de la ventana PiP"),
+            ratioChips = chipRow(language.text(Text.FLOATING_MAPS_PIP_WINDOW_SHAPE),
                     ratioNames, choice -> setPipRatio(host, choice));
             View ratioTitle = windowSection.getChildAt(windowSection.getChildCount() - 2);
             View ratioRow = windowSection.getChildAt(windowSection.getChildCount() - 1);
@@ -2341,7 +2332,7 @@ public final class FloatingMaps {
             gearStatusText = text(14, secondary, false);
             gearToggle = new M3.Switch(themed, colors);
             // On BYD. Without a gear reader only with PiP, whose rule waits for a reading.
-            gearRow = byd ? switchRow(language.choose("Only in D", "แสดงเฉพาะเกียร์ D", "Solo en D"), 16, gearStatusText, gearToggle,
+            gearRow = byd ? switchRow(language.text(Text.FLOATING_MAPS_ONLY_IN_D), 16, gearStatusText, gearToggle,
                     () -> setOnlyInDrive(host, !onlyInDrive(host))) : null;
             if (gearRow != null) {
                 gearRow.setMinimumHeight(px(56));
@@ -2351,25 +2342,24 @@ public final class FloatingMaps {
 
             homeStatusText = text(14, secondary, false);
             homeToggle = new M3.Switch(themed, colors);
-            homeRow = switchRow(language.choose("Hide over Home", "ซ่อนบนหน้า Home", "Ocultar sobre Inicio"), 16, homeStatusText, homeToggle,
+            homeRow = switchRow(language.text(Text.FLOATING_MAPS_HIDE_OVER_HOME), 16, homeStatusText, homeToggle,
                     () -> setHideOverHome(host, !hideOverHome(host)));
             homeRow.setMinimumHeight(px(56));
             homeRow.setPadding(0, px(4), 0, px(4));
             windowSection.addView(homeRow);
 
-            String[] sizeNames = language.choose(new String[]{"Small", "Medium", "Large"},
-                    new String[]{"เล็ก", "กลาง", "ใหญ่"}, new String[]{"Pequeña", "Mediana", "Grande"});
-            sizeChips = chipRow(language.choose("Size", "ขนาด", "Tamaño"), sizeNames, choice -> setSize(host, choice));
+            String[] sizeNames = language.texts(Text.FLOATING_MAPS_SMALL_MEDIUM);
+            sizeChips = chipRow(language.text(Text.FLOATING_MAPS_SIZE), sizeNames, choice -> setSize(host, choice));
             sizeTitle = (TextView) windowSection.getChildAt(windowSection.getChildCount() - 2);
             String[] opacityNames = new String[OPACITIES.length];
             for (int i = 0; i < OPACITIES.length; i++) opacityNames[i] = OPACITIES[i] + "%";
-            opacityChips = chipRow(language.choose("Opacity", "ความทึบ", "Opacidad"), opacityNames,
+            opacityChips = chipRow(language.text(Text.FLOATING_MAPS_OPACITY), opacityNames,
                     choice -> setOpacity(host, OPACITIES[choice]));
             View opacityTitle = windowSection.getChildAt(windowSection.getChildCount() - 2);
             View opacityRow = windowSection.getChildAt(windowSection.getChildCount() - 1);
 
             reset = text(16, accent, true);
-            reset.setText(language.choose("Reset place", "ตำแหน่งเริ่มต้น", "Restablecer posición"));
+            reset.setText(language.text(Text.FLOATING_MAPS_RESET_PLACE));
             reset.setMinHeight(px(48));
             reset.setGravity(Gravity.CENTER_VERTICAL);
             reset.setPadding(0, px(8), 0, 0);
@@ -2378,10 +2368,7 @@ public final class FloatingMaps {
             resetCaption.setLineSpacing(0, 1.2f);
             reset.setOnClickListener(view -> {
                 resetSpot(host);
-                resetCaption.setText(language.choose(
-                        "The window goes back to the bottom right at medium size the next time it shows.",
-                        "หน้าต่างจะกลับไปมุมขวาล่าง ขนาดกลาง ตั้งแต่ครั้งถัดไปที่แสดง",
-                        "La ventana vuelve a la esquina inferior derecha en tamaño mediano la próxima vez que se muestre."));
+                resetCaption.setText(language.text(Text.FLOATING_MAPS_THE_WINDOW_GOES_BACK_TO_THE_BOTTOM));
                 update();
             });
             windowSection.addView(reset);
@@ -2405,76 +2392,39 @@ public final class FloatingMaps {
             boolean noGear = pip && only && byd && !gearReadable;
             String version = "(Android " + Build.VERSION.RELEASE + ")";
             toggle.setChecked(on);
-            status.setText(!on ? language.choose("Off", "ปิด", "Desactivado")
-                    : refused && pipSupported ? language.choose(
-                    "This system refuses the floating window " + version + ". Use picture-in-picture below instead.",
-                    "ระบบนี้ไม่ยอมเปิดหน้าต่างลอย " + version + " ใช้ภาพซ้อนภาพด้านล่างแทนได้",
-                    "Este sistema rechaza la ventana flotante " + version + ". Usa imagen en imagen abajo.")
-                    : refused ? language.choose(
-                    "This system refuses the floating window " + version + ". Turn it off and on to try again.",
-                    "ระบบนี้ไม่ยอมเปิดหน้าต่างลอย " + version + " ปิดแล้วเปิดสวิตช์เพื่อลองใหม่",
-                    "Este sistema rechaza la ventana flotante " + version + ". Desactívala y actívala para reintentar.")
-                    : allowed ? language.choose("On · shows when another screen covers Maps",
-                    "เปิด · ขึ้นเมื่อหน้าจออื่นบัง Maps", "Activado · aparece cuando otra pantalla cubre Maps")
-                    : language.choose("On · not allowed to display over other apps yet",
-                    "เปิด · ยังไม่ได้อนุญาตให้แสดงทับแอปอื่น", "Activado · aún sin permiso para mostrar sobre otras apps"));
+            status.setText(!on ? language.text(Text.FLOATING_MAPS_OFF)
+                    : refused && pipSupported ? language.format(Text.FLOATING_MAPS_THIS_SYSTEM_REFUSES_THE_FLOATING_WINDOW_USE, version)
+                    : refused ? language.format(Text.FLOATING_MAPS_THIS_SYSTEM_REFUSES_THE_FLOATING_WINDOW_TURN, version)
+                    : allowed ? language.text(Text.FLOATING_MAPS_ON_SHOWS_WHEN_ANOTHER_SCREEN_COVERS_MAPS)
+                    : language.text(Text.FLOATING_MAPS_ON_NOT_ALLOWED_TO_DISPLAY_OVER_OTHER));
             permission.setVisibility(on && !allowed ? View.VISIBLE : View.GONE);
             intro.setText(pip
-                    ? language.choose("When you leave Maps during guidance, Maps shrinks into Android's picture-in-picture window"
-                            + " with the map and the next turn.",
-                    "เมื่อออกจาก Maps ระหว่างนำทาง Maps จะย่อเป็นหน้าต่างภาพซ้อนภาพของ Android แสดงแผนที่และจุดเลี้ยวถัดไป",
-                    "Al salir de Maps durante la navegación, Maps se reduce a la ventana de imagen en imagen de Android"
-                            + " con el mapa y el próximo giro.")
-                    : language.choose("When the camera, another app or Home covers Maps, a small window shows the next turn, the map"
-                            + " and the arrival time.",
-                    "เมื่อกล้อง แอปอื่น หรือหน้า Home บัง Maps หน้าต่างเล็กจะแสดงจุดเลี้ยวถัดไป แผนที่ และเวลาถึง",
-                    "Cuando la cámara, otra app o Inicio cubren Maps, una ventana pequeña muestra el próximo giro, el mapa"
-                            + " y la hora de llegada."));
+                    ? language.text(Text.FLOATING_MAPS_WHEN_YOU_LEAVE_MAPS_DURING_GUIDANCE_MAPS)
+                    : language.text(Text.FLOATING_MAPS_WHEN_THE_CAMERA_ANOTHER_APP_OR_HOME));
             pipToggle.setChecked(pip);
             pipStatusText.setText(!pipSupported
-                    ? (Build.VERSION.SDK_INT >= 31 ? language.choose("Not available on this system", "ระบบนี้ไม่รองรับ",
-                    "No disponible en este sistema")
-                    : language.choose("Not available on this system (needs Android 12+)", "ระบบนี้ไม่รองรับ (ต้องใช้ Android 12 ขึ้นไป)",
-                    "No disponible en este sistema (requiere Android 12+)"))
-                    : noGear ? language.choose(
-                    "Not shown: Maps can't read this car's gear. To show it in every gear, reversing included, turn off \"Only in D\".",
-                    "ยังไม่ขึ้น: Maps อ่านเกียร์ของรถคันนี้ไม่ได้ ถ้าจะให้ขึ้นทุกเกียร์ (รวมตอนถอย) ให้ปิด \"แสดงเฉพาะเกียร์ D\"",
-                    "No se muestra: Maps no puede leer la marcha de este coche. Para mostrarla en todas las marchas,"
-                            + " incluida la marcha atrás, desactiva \"Solo en D\".")
-                    : pip ? language.choose("Instead of the floating window", "ใช้แทนหน้าต่างลอย", "En lugar de la ventana flotante")
-                    : refusedBefore ? language.choose("Recommended: this system refuses the floating window",
-                    "แนะนำ: ระบบนี้ไม่ยอมเปิดหน้าต่างลอย", "Recomendado: este sistema rechaza la ventana flotante")
-                    : language.choose("If the floating window doesn't show in your car",
-                    "ถ้าหน้าต่างลอยไม่ขึ้นในรถของคุณ", "Si la ventana flotante no aparece en tu coche"));
+                    ? (Build.VERSION.SDK_INT >= 31 ? language.text(Text.FLOATING_MAPS_NOT_AVAILABLE_ON_THIS_SYSTEM)
+                    : language.text(Text.FLOATING_MAPS_NOT_AVAILABLE_ON_THIS_SYSTEM_NEEDS_ANDROID))
+                    : noGear ? language.text(Text.FLOATING_MAPS_NOT_SHOWN_MAPS_CAN_T_READ_THIS)
+                    : pip ? language.text(Text.FLOATING_MAPS_INSTEAD_OF_THE_FLOATING_WINDOW)
+                    : refusedBefore ? language.text(Text.FLOATING_MAPS_RECOMMENDED_THIS_SYSTEM_REFUSES_THE_FLOATING_WINDOW)
+                    : language.text(Text.FLOATING_MAPS_IF_THE_FLOATING_WINDOW_DOESN_T_SHOW));
             for (View view : cardOnly) view.setVisibility(pip ? View.GONE : View.VISIBLE);
             for (View view : pipOnly) view.setVisibility(pip ? View.VISIBLE : View.GONE);
-            sizeTitle.setText(pip ? language.choose("Directions size in PiP", "ขนาดข้อความบอกทางใน PiP",
-                    "Tamaño de las indicaciones en PiP") : language.choose("Size", "ขนาด", "Tamaño"));
+            sizeTitle.setText(pip ? language.text(Text.FLOATING_MAPS_DIRECTIONS_SIZE_IN_PIP) : language.text(Text.FLOATING_MAPS_SIZE));
             handling.setText(pip
-                    ? language.choose("Tap the PiP window for its buttons, then the middle one to go back to full screen. Drag it"
-                            + " to move it.",
-                    "แตะหน้าต่าง PiP เพื่อดูปุ่ม แล้วกดปุ่มตรงกลางเพื่อกลับไปเต็มจอ ลากเพื่อย้าย",
-                    "Toca la ventana PiP para ver sus botones y luego el central para volver a pantalla completa."
-                            + " Arrástrala para moverla.")
-                    : language.choose("Tap the window to open Maps. Drag it to move it, drag its top-left corner to resize it, and"
-                            + " tap X to hide it until you are back in Maps.",
-                    "แตะหน้าต่างเพื่อเปิด Maps ลากเพื่อย้าย ลากมุมซ้ายบนเพื่อปรับขนาด และกด X เพื่อซ่อนจนกว่าจะกลับมาที่ Maps",
-                    "Toca la ventana para abrir Maps. Arrástrala para moverla, arrastra su esquina superior izquierda para"
-                            + " cambiar el tamaño y toca X para ocultarla hasta volver a Maps."));
+                    ? language.text(Text.FLOATING_MAPS_TAP_THE_PIP_WINDOW_FOR_ITS_BUTTONS)
+                    : language.text(Text.FLOATING_MAPS_TAP_THE_WINDOW_TO_OPEN_MAPS_DRAG));
             paintSegments(ratioChips, pipRatioChoice(host));
             if (gearRow != null) gearRow.setVisibility(gearAvailable || pip ? View.VISIBLE : View.GONE);
             gearToggle.setChecked(only);
-            gearStatusText.setText(!only ? language.choose("Shown in every gear", "แสดงทุกเกียร์", "Se muestra en todas las marchas")
-                    : pip ? language.choose("Closes in P, R and N; opens again when you leave Maps after 30 s in D",
-                    "ปิดตอน P, R และ N · เปิดอีกครั้งเมื่อออกจาก Maps หลังอยู่ D ครบ 30 วินาที",
-                    "Se cierra en P, R y N; se abre de nuevo al salir de Maps tras 30 s en D")
-                    : language.choose("Hidden in P, R and N; shows again after 30 s in D",
-                    "ซ่อนตอน P, R และ N · กลับมาเมื่ออยู่ D ครบ 30 วินาที", "Oculta en P, R y N; vuelve a mostrarse tras 30 s en D"));
+            gearStatusText.setText(!only ? language.text(Text.FLOATING_MAPS_SHOWN_IN_EVERY_GEAR)
+                    : pip ? language.text(Text.FLOATING_MAPS_CLOSES_IN_P_R_AND_N_OPENS)
+                    : language.text(Text.FLOATING_MAPS_HIDDEN_IN_P_R_AND_N_SHOWS));
             boolean offHome = hideOverHome(host);
             homeToggle.setChecked(offHome);
-            homeStatusText.setText(offHome ? language.choose("Hidden while Home is on screen", "ซ่อนขณะอยู่หน้า Home",
-                    "Oculta mientras Inicio está en pantalla")
-                    : language.choose("Shown over Home too", "แสดงบนหน้า Home ด้วย", "También se muestra sobre Inicio"));
+            homeStatusText.setText(offHome ? language.text(Text.FLOATING_MAPS_HIDDEN_WHILE_HOME_IS_ON_SCREEN)
+                    : language.text(Text.FLOATING_MAPS_SHOWN_OVER_HOME_TOO));
             paintSegments(sizeChips, savedSizeChoice(host));
             int chosen = opacity(host), chosenIndex = -1;
             for (int i = 0; i < OPACITIES.length; i++) if (OPACITIES[i] == chosen) chosenIndex = i;
