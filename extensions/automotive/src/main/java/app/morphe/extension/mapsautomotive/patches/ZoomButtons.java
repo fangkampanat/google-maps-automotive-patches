@@ -132,24 +132,23 @@ public final class ZoomButtons {
 
     /** Injection point: the row title. */
     public static String getSettingsTitle(Context context) {
-        return UiDensityPatch.language(context).choose("Zoom buttons", "ปุ่มซูม", "Botones de zoom");
+        return UiDensityPatch.language(context).text(Text.ZOOM_BUTTONS_ZOOM_BUTTONS);
     }
 
     /** Injection point: the row subtitle, the current choice. */
     public static String getSettingsSummary(Context context) {
         AppLanguage.Language language = UiDensityPatch.language(context);
         if (!SafeMode.on(context, SafeMode.ZOOM_BUTTONS)) {
-            return language.choose("Shown for now (back on in ", "แสดงชั่วคราว (เปิดคืนใน ", "Mostrados por ahora (se reactiva en ")
+            return language.text(Text.ZOOM_BUTTONS_SHOWN_FOR_NOW_BACK_ON_IN)
                     + ReportPatch.reportPlace(context, language) + ")";
         }
         return label(chosen(context), cardEdge(context), language);
     }
 
     private static String label(boolean shown, boolean edge, AppLanguage.Language language) {
-        if (shown) return language.choose("Shown", "แสดง", "Mostrados");
-        if (edge) return language.choose("Hidden, with the arrival time card at the edge",
-                "ซ่อน และเลื่อนการ์ดเวลาถึงไปชิดขอบ", "Ocultos, con la tarjeta de hora de llegada al borde");
-        return language.choose("Hidden", "ซ่อน", "Ocultos");
+        if (shown) return language.text(Text.ZOOM_BUTTONS_SHOWN);
+        if (edge) return language.text(Text.ZOOM_BUTTONS_HIDDEN_WITH_THE_ARRIVAL_TIME_CARD_AT);
+        return language.text(Text.ZOOM_BUTTONS_HIDDEN);
     }
 
     /** Injection point: the row's click action. */
@@ -172,13 +171,12 @@ public final class ZoomButtons {
         String[] labels = {label(false, true, language), label(false, false, language), label(true, false, language)};
         new M3.Builder(host)
                 .setTitle(getSettingsTitle(host))
-                .setMessage(language.choose("Two fingers always zoom the map.", "ใช้สองนิ้วซูมแผนที่ได้เสมอ",
-                        "Dos dedos siempre hacen zoom en el mapa."))
+                .setMessage(language.text(Text.ZOOM_BUTTONS_TWO_FINGERS_ALWAYS_ZOOM_THE_MAP))
                 .setSingleChoiceItems(labels, current, (dialog, which) -> {
                     dialog.dismiss();
                     if (which != current) choose(host, which == 2, which == 0, container, subtitle);
                 })
-                .setNegativeButton(language.choose("Cancel", "ยกเลิก", "Cancelar"), null)
+                .setNegativeButton(language.text(Text.ZOOM_BUTTONS_CANCEL), null)
                 .show();
     }
 

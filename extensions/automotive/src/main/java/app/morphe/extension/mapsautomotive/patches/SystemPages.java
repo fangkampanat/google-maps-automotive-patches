@@ -24,8 +24,7 @@ public final class SystemPages {
             return true;
         } catch (ActivityNotFoundException | SecurityException error) {
             ReportLog.w(TAG, "page not opened: " + page.getAction(), error);
-            Toast.makeText(context, UiDensityPatch.language(context).choose("This car can't open that page.", "รถคันนี้เปิดหน้านี้ไม่ได้",
-                    "Este coche no puede abrir esa página."), Toast.LENGTH_LONG).show();
+            Toast.makeText(context, UiDensityPatch.language(context).text(Text.SYSTEM_PAGES_THIS_CAR_CAN_T_OPEN_THAT_PAGE), Toast.LENGTH_LONG).show();
             return false;
         }
     }

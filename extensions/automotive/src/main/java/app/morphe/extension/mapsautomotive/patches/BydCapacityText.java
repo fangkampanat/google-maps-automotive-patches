@@ -32,18 +32,15 @@ final class BydCapacityText {
 
     /** The details label: "Usable capacity" from the car's readings, else "Capacity". */
     static String label(int from, AppLanguage.Language language) {
-        return fromReadings(from) ? language.choose("Usable capacity", "ความจุที่ใช้ได้", "Capacidad utilizable")
-                : language.choose("Capacity", "ความจุ", "Capacidad");
+        return fromReadings(from) ? language.text(Text.BYD_CAPACITY_TEXT_USABLE_CAPACITY)
+                : language.text(Text.BYD_CAPACITY_TEXT_CAPACITY);
     }
 
     /** The battery line beside the percentage: "48.6 of 87.6 kWh usable"; without "usable" for a set capacity. */
     static String energyLine(int energyWh, int capacityWh, int from, AppLanguage.Language language) {
         boolean usable = fromReadings(from);
-        return String.format(Locale.ROOT, language.choose(
-                "%.1f of %.1f" + NBSP + "kWh" + (usable ? " usable" : ""),
-                "%.1f จาก %.1f" + NBSP + "kWh" + (usable ? " ที่ใช้ได้" : ""),
-                "%.1f de %.1f" + NBSP + "kWh" + (usable ? " utilizables" : "")),
-                energyWh / 1000.0, capacityWh / 1000.0);
+        String format = language.format(usable ? Text.BYD_CAPACITY_TEXT_ENERGY_LINE_USABLE : Text.BYD_CAPACITY_TEXT_ENERGY_LINE, NBSP);
+        return String.format(Locale.ROOT, format, energyWh / 1000.0, capacityWh / 1000.0);
     }
 
     /** The details value of the usable capacity, with where it comes from. */
@@ -52,29 +49,13 @@ final class BydCapacityText {
         switch (from) {
             case FROM_MEASURED:
                 // Measured at a higher SOC, so Maps' percentage may differ from the car's by a point.
-                return String.format(Locale.ROOT, language.choose(
-                        "%.1f" + NBSP + "kWh, measured earlier from the car's readings. Usually a few percent below the"
-                        + " size on the spec sheet.",
-                        "%.1f" + NBSP + "kWh วัดไว้ก่อนหน้าจากค่าที่รถรายงาน มักน้อยกว่าความจุในสเปคไม่กี่ %%",
-                        "%.1f" + NBSP + "kWh, medidos antes a partir de las lecturas del coche. Suelen ser unos puntos"
-                        + " porcentuales menos que la capacidad de la ficha técnica."), kwh);
+                return String.format(Locale.ROOT, language.format(Text.BYD_CAPACITY_TEXT_KWH_MEASURED_EARLIER_FROM_THE_CAR_S, NBSP), kwh);
             case FROM_MANUAL:
-                return String.format(Locale.ROOT, language.choose(
-                        "%.1f" + NBSP + "kWh, set by hand",
-                        "%.1f" + NBSP + "kWh ค่าที่ตั้งเอง",
-                        "%.1f" + NBSP + "kWh, fijados a mano"), kwh);
+                return String.format(Locale.ROOT, language.format(Text.BYD_CAPACITY_TEXT_KWH_SET_BY_HAND, NBSP), kwh);
             case FROM_DEFAULT:
-                return String.format(Locale.ROOT, language.choose(
-                        "%.1f" + NBSP + "kWh, a default until the battery reaches 10%%",
-                        "%.1f" + NBSP + "kWh ค่าเริ่มต้น จนกว่าแบตจะถึง 10%%",
-                        "%.1f" + NBSP + "kWh, valor predeterminado hasta que la batería llegue al 10%%"), kwh);
+                return String.format(Locale.ROOT, language.format(Text.BYD_CAPACITY_TEXT_KWH_A_DEFAULT_UNTIL_THE_BATTERY_REACHES, NBSP), kwh);
             default:
-                return String.format(Locale.ROOT, language.choose(
-                        "%.1f" + NBSP + "kWh from the car's readings, so Maps shows the same %% as the car. Usually a few"
-                        + " percent below the size on the spec sheet.",
-                        "%.1f" + NBSP + "kWh จากค่าที่รถรายงาน Maps จึงแสดง %% ตรงกับรถ มักน้อยกว่าความจุในสเปคไม่กี่ %%",
-                        "%.1f" + NBSP + "kWh a partir de las lecturas del coche, así que Maps muestra el mismo %% que el"
-                        + " coche. Suelen ser unos puntos porcentuales menos que la capacidad de la ficha técnica."), kwh);
+                return String.format(Locale.ROOT, language.format(Text.BYD_CAPACITY_TEXT_KWH_FROM_THE_CAR_S_READINGS_SO, NBSP), kwh);
         }
     }
 }

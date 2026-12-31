@@ -1,0 +1,23 @@
+{
+  "source": "en",
+  "languages": [
+    {
+      "code": "en",
+      "name": "English",
+      "locale": "en-GB",
+      "lowercase": true
+    },
+    {
+      "code": "th",
+      "name": "ไทย",
+      "locale": "th-TH",
+      "lowercase": false
+    },
+    {
+      "code": "es",
+      "name": "Español",
+      "locale": "es-ES",
+      "lowercase": true
+    }
+  ]
+}

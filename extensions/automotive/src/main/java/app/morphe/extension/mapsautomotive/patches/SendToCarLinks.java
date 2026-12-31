@@ -364,9 +364,7 @@ public final class SendToCarLinks {
             Context context = Utils.getContext();
             if (context == null) return;
             Toast.makeText(context, UiDensityPatch.language(context)
-                    .choose("Couldn't open the maps.app.goo.gl link",
-                            "เปิดลิงก์ maps.app.goo.gl ไม่ได้",
-                            "No se pudo abrir el enlace maps.app.goo.gl"), Toast.LENGTH_LONG).show();
+                    .text(Text.SEND_TO_CAR_LINKS_COULDN_T_OPEN_THE_MAPS_APP_GOO), Toast.LENGTH_LONG).show();
         } catch (Throwable ignored) {
         }
     }

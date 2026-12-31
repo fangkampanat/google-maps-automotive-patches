@@ -957,9 +957,7 @@ final class MusicPlayer {
     private static void sayGaveUp() {
         try {
             Context app = context;
-            Toast.makeText(app, UiDensityPatch.language(app).choose("The music did not start. Open the music app and press play there.",
-                    "เพลงยังไม่เล่น เปิดแอปเพลงแล้วกดเล่นเอง",
-                    "La música no ha empezado. Abre la app de música y pulsa reproducir allí."), Toast.LENGTH_LONG).show();
+            Toast.makeText(app, UiDensityPatch.language(app).text(Text.MUSIC_PLAYER_THE_MUSIC_DID_NOT_START_OPEN_THE), Toast.LENGTH_LONG).show();
         } catch (Throwable error) {
             ReportLog.w(TAG, "start's result not shown", error);
         }

@@ -127,8 +127,8 @@ public final class MapsUnits {
         Shown(boolean miles, AppLanguage.Language language) {
             this.miles = miles;
             this.language = language;
-            distance = language.choose(miles ? "mi" : "km", miles ? "ไมล์" : "กม.", miles ? "mi" : "km");
-            speed = language.choose(miles ? "mph" : "km/h", miles ? "ไมล์/ชม." : "กม./ชม.", miles ? "mph" : "km/h");
+            distance = language.text(miles ? Text.MAPS_UNITS_DISTANCE_MILES : Text.MAPS_UNITS_DISTANCE_KM);
+            speed = language.text(miles ? Text.MAPS_UNITS_SPEED_MPH : Text.MAPS_UNITS_SPEED_KMH);
             per100Plain = miles ? "kWh/100 mi" : "kWh/100 km";
             per100 = per100Plain.replace(' ', NBSP);
         }

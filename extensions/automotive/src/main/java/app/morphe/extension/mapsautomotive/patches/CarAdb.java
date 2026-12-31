@@ -133,13 +133,10 @@ public final class CarAdb {
         AppLanguage.Language language = UiDensityPatch.language(activity);
         Context app = activity.getApplicationContext();
         run(activity, new Job("MicroG-RE whitelist", command(gmsPackage), adbCommand, () -> whitelisted(app, gmsPackage),
-                language.choose("Morphe MicroG setting", "ตั้งค่า Morphe MicroG", "Ajuste de Morphe MicroG"),
-                language.choose("Done. Morphe MicroG is on the battery whitelist.",
-                        "เรียบร้อย Morphe MicroG อยู่ใน whitelist แบตแล้ว", "Hecho. Morphe MicroG está en la lista blanca de batería."),
-                language.choose("Morphe MicroG is not on the battery whitelist yet.",
-                        "Morphe MicroG ยังไม่อยู่ใน whitelist แบต", "Morphe MicroG aún no está en la lista blanca de batería."),
-                language.choose("Try again at the next start", "ลองอีกครั้งตอนเปิดแอปครั้งหน้า",
-                        "Vuelve a intentarlo en el próximo inicio")), attempt -> save(app, attempt), null);
+                language.text(Text.CAR_ADB_MORPHE_MICROG_SETTING),
+                language.text(Text.CAR_ADB_DONE_MORPHE_MICROG_IS_ON_THE_BATTERY),
+                language.text(Text.CAR_ADB_MORPHE_MICROG_IS_NOT_ON_THE_BATTERY),
+                language.text(Text.CAR_ADB_TRY_AGAIN_AT_THE_NEXT_START)), attempt -> save(app, attempt), null);
     }
 
     /**
@@ -151,24 +148,16 @@ public final class CarAdb {
         AppLanguage.Language language = UiDensityPatch.language(activity);
         if (!running.compareAndSet(false, true)) {
             // A trip-log read (BYD battery) holds the connection for a few seconds.
-            Toast.makeText(activity, language.choose("Maps is using the car's ADB. Try again in a moment.",
-                    "Maps กำลังใช้ ADB ของรถ ลองอีกครั้งในอีกสักครู่",
-                    "Maps está usando el ADB del coche. Inténtalo de nuevo en un momento."), Toast.LENGTH_LONG).show();
+            Toast.makeText(activity, language.text(Text.CAR_ADB_MAPS_IS_USING_THE_CAR_S_ADB), Toast.LENGTH_LONG).show();
             return;
         }
         M3.Dialog waiting;
         try {
             waiting = new M3.Builder(activity)
                     .setTitle(job.title)
-                    .setMessage(language.choose(
-                            "If Android asks \"Allow USB debugging?\", tick \"Always allow from this computer\" and tap Allow."
-                            + " Next time Maps can do this without asking. Maps waits up to 1 minute.",
-                            "ถ้า Android ถามเรื่องการแก้ไขข้อบกพร่องผ่าน USB ให้ติ๊ก อนุญาตจากคอมพิวเตอร์เครื่องนี้เสมอ"
-                            + " แล้วกด อนุญาต ครั้งต่อไป Maps จะทำได้เองโดยไม่ต้องถามอีก Maps รอได้ถึง 1 นาที",
-                            "Si Android pregunta \"¿Permitir depuración USB?\", marca \"Permitir siempre desde este ordenador\""
-                            + " y toca Permitir. La próxima vez Maps podrá hacerlo sin preguntar. Maps espera hasta 1 minuto."))
+                    .setMessage(language.text(Text.CAR_ADB_IF_ANDROID_ASKS_ALLOW_USB_DEBUGGING_TICK))
                     .setCancelable(false)
-                    .setNegativeButton(language.choose("Cancel", "ยกเลิก", "Cancelar"), (dialog, which) -> cancel())
+                    .setNegativeButton(language.text(Text.CAR_ADB_CANCEL), (dialog, which) -> cancel())
                     .show();
         } catch (RuntimeException error) {
             running.set(false);
@@ -650,32 +639,25 @@ public final class CarAdb {
             String reason;
             switch (attempt.result) {
                 case "canceled":
-                    reason = language.choose("You canceled it.", "คุณยกเลิกแล้ว", "Lo has cancelado.");
+                    reason = language.text(Text.CAR_ADB_YOU_CANCELED_IT);
                     break;
                 case "no_answer":
-                    reason = language.choose(
-                            "Android did not let Maps in within 1 minute. If a computer is connected to the car's ADB,"
-                            + " disconnect it, or tick \"Always allow from this computer\", then try again.",
-                            "Android ไม่ให้ Maps เข้าภายใน 1 นาที ถ้ามีคอมพิวเตอร์ต่อ ADB ของรถอยู่ ให้ตัดการเชื่อมต่อ"
-                            + " หรือติ๊ก อนุญาตจากคอมพิวเตอร์เครื่องนี้เสมอ แล้วลองใหม่",
-                            "Android no dejó entrar a Maps en 1 minuto. Si hay un ordenador conectado al ADB del coche,"
-                            + " desconéctalo o marca \"Permitir siempre desde este ordenador\" y vuelve a intentarlo.");
+                    reason = language.text(Text.CAR_ADB_ANDROID_DID_NOT_LET_MAPS_IN_WITHIN);
                     break;
                 case "connection":
-                    reason = language.choose("The car's ADB did not answer.", "ADB ของรถไม่ตอบ", "El ADB del coche no ha respondido.");
+                    reason = language.text(Text.CAR_ADB_THE_CAR_S_ADB_DID_NOT_ANSWER);
                     break;
                 default:
-                    reason = language.choose("The command did not work.", "คำสั่งไม่สำเร็จ", "El comando no funcionó.");
+                    reason = language.text(Text.CAR_ADB_THE_COMMAND_DID_NOT_WORK);
             }
             message = job.notYet + " " + reason + " " + job.again
-                    + language.choose(", or run this from a computer:\n", " หรือสั่งจากคอมพิวเตอร์:\n",
-                    " o ejecuta esto desde un ordenador:\n") + job.adbCommand;
+                    + language.text(Text.CAR_ADB_OR_RUN_THIS_FROM_A_COMPUTER) + job.adbCommand;
         }
         try {
             new M3.Builder(activity)
                     .setTitle(job.title)
                     .setMessage(message)
-                    .setPositiveButton(language.choose("OK", "ตกลง", "Aceptar"), null)
+                    .setPositiveButton(language.text(Text.CAR_ADB_OK), null)
                     .show();
         } catch (RuntimeException error) {
             ReportLog.w(TAG, job.name + ": result not shown", error);

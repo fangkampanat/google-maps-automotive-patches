@@ -119,21 +119,21 @@ public final class HomeWorkShortcuts {
 
     private static String homeLabel() {
         String label = homeLabel;
-        if (label == null) homeLabel = label = mapsString("HOME_LOCATION", "บ้าน", "Home", "Casa");
+        if (label == null) homeLabel = label = mapsString("HOME_LOCATION", Text.HOME_WORK_SHORTCUTS_HOME);
         return label;
     }
 
     private static String workLabel() {
         String label = workLabel;
-        if (label == null) workLabel = label = mapsString("WORK_LOCATION", "ที่ทำงาน", "Work", "Trabajo");
+        if (label == null) workLabel = label = mapsString("WORK_LOCATION", Text.HOME_WORK_SHORTCUTS_WORK);
         return label;
     }
 
     /**
-     * Maps' own string [name] in the app's language, else the extension's Thai, English or Spanish text. Maps' resources keep their
+     * Maps' own string [name] in the app's language, else the extension's text for [fallback]. Maps' resources keep their
      * original package name, so the name is looked up in the package of the app's icon.
      */
-    private static String mapsString(String name, String thai, String english, String spanish) {
+    private static String mapsString(String name, Text fallback) {
         Context context = Utils.getContext();
         try {
             Resources resources = context.getResources();
@@ -154,7 +154,7 @@ public final class HomeWorkShortcuts {
         } catch (Throwable error) {
             // English below.
         }
-        return language.choose(english, thai, spanish);
+        return language.text(fallback);
     }
 
     /** The tap: Maps' own navigation link to MapsActivity, which routes to the saved place. */

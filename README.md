@@ -149,7 +149,7 @@ Eligible versions: 26.11.300005.E.
 
 ## Credits and license
 
-Built on [Morphe](https://github.com/MorpheApp) and [Morphe MicroG](https://github.com/MorpheApp/MicroG-RE). The project is unofficial and not endorsed by Google, BYD or Morphe. Source code is licensed under [GPL-3.0](LICENSE); preserve [NOTICE](NOTICE). Build instructions: [docs/build-setup.md](docs/build-setup.md).
+Built on [Morphe](https://github.com/MorpheApp) and [Morphe MicroG](https://github.com/MorpheApp/MicroG-RE). The project is unofficial and not endorsed by Google, BYD or Morphe. Source code is licensed under [GPL-3.0](LICENSE); preserve [NOTICE](NOTICE). Build instructions: [docs/build-setup.md](docs/build-setup.md). Translations and adding a language: [docs/translations.md](docs/translations.md).
 
 Many features came from BYD owners' pull requests (Seal, Atto 3 and Yuan Up).
 

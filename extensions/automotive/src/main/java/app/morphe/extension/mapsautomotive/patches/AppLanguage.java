@@ -14,7 +14,8 @@ import java.util.Locale;
 import app.morphe.extension.shared.Utils;
 
 /**
- * The app's language, chosen in Maps' Settings (row "Language"): the system's (the default), English, Thai or Spanish.
+ * The app's language, chosen in Maps' Settings (row "Language"): the system's (the default) or one of the languages in
+ * translations/languages.json (English, Thai and Spanish today).
  * <p>
  * Maps follows the head unit's language, and a head unit offers few. The chosen language goes into the
  * configuration override that carries the UI density ({@link UiDensityPatch#wrap}), so the Application and each
@@ -23,7 +24,7 @@ import app.morphe.extension.shared.Utils;
  * from scratch, so {@link #carConfiguration} adds the language there too (without it, Maps' own
  * texts stay in the system's language). Only the language changes: the region stays the system's. It is read once per
  * process, so a new choice applies after the app restarts. Maps carries about 80 resource languages; here only the
- * languages whose own texts the extension translates are offered: English, Thai and Spanish.
+ * languages listed in translations/languages.json, whose own texts the extension translates, are offered.
  * <p>
  * The report screen's process runs no feature, so nothing wraps its Application: {@link ReportActivity} wraps its
  * own context with {@link #wrapReportScreen}, reading the choice again each time it opens, and is built again when
@@ -35,37 +36,99 @@ public final class AppLanguage {
     private static final String PREFERENCES = "morphe_language", KEY_LANGUAGE = "language";
     /** No override. */
     static final String SYSTEM = "system";
-    private static final String[] CHOICES = {SYSTEM, "en", "th", "es"};
+    private static final String[] CHOICES = choices();
 
-    /** The languages the extension's own texts are written in. */
-    public enum Language {
-        ENGLISH, THAI, SPANISH;
+    private static String[] choices() {
+        Language[] languages = Language.values();
+        String[] choices = new String[languages.length + 1];
+        choices[0] = SYSTEM;
+        for (int index = 0; index < languages.length; index++) choices[index + 1] = languages[index].code();
+        return choices;
+    }
 
-        /** Picks the text in this language; Spanish falls back to English if a text has no translation. */
-        public String choose(String english, String thai, String spanish) {
-            if (this == THAI) return thai;
-            if (this == SPANISH) return spanish != null ? spanish : english;
-            return english;
+    /**
+     * One of the languages listed in translations/languages.json. The generated LanguageCatalog and Text classes
+     * carry the list, names, locales and texts, so adding a language needs no Java change.
+     */
+    public static final class Language {
+        private static final Language[] VALUES = createValues();
+        public static final Language ENGLISH = byCode("en");
+        public static final Language THAI = byCode("th");
+        public static final Language SPANISH = byCode("es");
+
+        private final int index;
+        private final String code;
+
+        private Language(int index, String code) {
+            this.index = index;
+            this.code = code;
         }
 
-        /** Picks an array of texts, for lists such as chip names. */
-        public String[] choose(String[] english, String[] thai, String[] spanish) {
-            if (this == THAI) return thai;
-            if (this == SPANISH) return spanish != null ? spanish : english;
-            return english;
+        private static Language[] createValues() {
+            String[] codes = LanguageCatalog.CODES;
+            Language[] values = new Language[codes.length];
+            for (int index = 0; index < codes.length; index++) values[index] = new Language(index, codes[index]);
+            return values;
         }
 
-        public boolean isThai() {
-            return this == THAI;
+        /** All languages the extension has texts for, in languages.json order. */
+        public static Language[] values() {
+            return VALUES.clone();
         }
 
-        public boolean isSpanish() {
-            return this == SPANISH;
+        /** The language with [code], or null when the extension has no texts for it. */
+        public static Language byCode(String code) {
+            if (code == null) return null;
+            for (Language language : VALUES) if (language.code.equals(code)) return language;
+            return null;
         }
 
-        /** The language tag stored in preferences. */
+        /** The language with [code], else English. */
+        public static Language of(String code) {
+            Language language = byCode(code);
+            return language != null ? language : ENGLISH;
+        }
+
+        /** The language tag stored in preferences and used by the report server. */
         public String code() {
-            return this == THAI ? "th" : this == SPANISH ? "es" : "en";
+            return code;
+        }
+
+        /** The language's own name, for the chooser. */
+        public String name() {
+            return LanguageCatalog.NAMES[index];
+        }
+
+        /** The locale for dates and numbers, from languages.json. */
+        public Locale locale() {
+            return Locale.forLanguageTag(LanguageCatalog.LOCALES[index]);
+        }
+
+        /** Whether the language's script has letter case (not Thai). */
+        public boolean lowercases() {
+            return LanguageCatalog.LOWERCASE[index];
+        }
+
+        /** Position of the language in languages.json, used by the generated Text class. */
+        int index() {
+            return index;
+        }
+
+        public String text(Text key) {
+            return key.get(this);
+        }
+
+        public String format(Text key, Object... args) {
+            return key.format(this, args);
+        }
+
+        public String[] texts(Text key) {
+            return key.lines(this);
+        }
+
+        @Override
+        public String toString() {
+            return code;
         }
     }
     /**
@@ -205,9 +268,7 @@ public final class AppLanguage {
     static Language language(Context context) {
         String language = textLanguage(context);
         if (language == null || SYSTEM.equals(language)) return null;
-        if ("th".equals(language)) return Language.THAI;
-        if ("es".equals(language)) return Language.SPANISH;
-        return Language.ENGLISH;
+        return Language.of(language);
     }
 
     // The language in use: what this process applied; in the report screen's process, what the screen read when it
@@ -283,14 +344,14 @@ public final class AppLanguage {
 
     /** Injection point: the row title. */
     public static String getSettingsTitle(Context context) {
-        return UiDensityPatch.language(context).choose("Language", "ภาษา", "Idioma");
+        return UiDensityPatch.language(context).text(Text.APP_LANGUAGE_LANGUAGE);
     }
 
     /** Injection point: the row subtitle, the current choice. */
     public static String getSettingsSummary(Context context) {
         Language language = UiDensityPatch.language(context);
         if (!SafeMode.on(context, SafeMode.LANGUAGE)) {
-            return language.choose("System language for now (back on in ", "ใช้ภาษาของระบบชั่วคราว (เปิดคืนใน ", "Idioma del sistema por ahora (se reactiva en ")
+            return language.text(Text.APP_LANGUAGE_SYSTEM_LANGUAGE_FOR_NOW_BACK_ON_IN)
                     + ReportPatch.reportPlace(context, language) + ")";
         }
         return choiceLabel(context, stored(context));
@@ -328,7 +389,7 @@ public final class AppLanguage {
                     if (SafeMode.on(host, SafeMode.LANGUAGE)) confirmRestart(host, CHOICES[which]);
                     else saveForLater(host, CHOICES[which]);
                 })
-                .setNegativeButton(language.choose("Cancel", "ยกเลิก", "Cancelar"), null)
+                .setNegativeButton(language.text(Text.APP_LANGUAGE_CANCEL), null)
                 .show();
     }
 
@@ -343,12 +404,8 @@ public final class AppLanguage {
         new M3.Builder(activity)
                 .setTitle(getSettingsTitle(activity))
                 .setMessage(text
-                        .choose("Saved. " + label + " is used once Language is switched on again in "
-                                        + ReportPatch.reportPlace(activity, text) + ".",
-                                "บันทึกแล้ว จะใช้ " + label + " เมื่อเปิด Language อีกครั้งใน " + ReportPatch.reportPlace(activity, text),
-                                "Guardado. " + label + " se usará cuando Idioma se reactive en "
-                                        + ReportPatch.reportPlace(activity, text) + "."))
-                .setPositiveButton(text.choose("OK", "ตกลง", "Aceptar"), null)
+                        .format(Text.APP_LANGUAGE_SAVED_IS_USED_ONCE_LANGUAGE_IS_SWITCHED, label, ReportPatch.reportPlace(activity, text)))
+                .setPositiveButton(text.text(Text.APP_LANGUAGE_OK), null)
                 .show();
     }
 
@@ -359,15 +416,13 @@ public final class AppLanguage {
         new M3.Builder(activity)
                 .setTitle(getSettingsTitle(activity))
                 .setMessage(text
-                        .choose("Maps restarts to use " + label + ". Active navigation stops.",
-                                "Maps จะเริ่มใหม่เพื่อใช้ " + label + " การนำทางที่กำลังทำงานจะหยุด",
-                                "Maps se reiniciará para usar " + label + ". La navegación activa se detendrá."))
-                .setPositiveButton(text.choose("Restart", "เริ่มใหม่", "Reiniciar"), (dialog, which) -> {
+                        .format(Text.APP_LANGUAGE_MAPS_RESTARTS_TO_USE_ACTIVE_NAVIGATION_STOPS, label))
+                .setPositiveButton(text.text(Text.APP_LANGUAGE_RESTART), (dialog, which) -> {
                     boolean saved = save(activity, language);
                     ReportLog.i(TAG, "Language set to " + language + " (saved " + saved + "), restarting");
                     Utils.restartApp(activity);
                 })
-                .setNegativeButton(text.choose("Cancel", "ยกเลิก", "Cancelar"), null)
+                .setNegativeButton(text.text(Text.APP_LANGUAGE_CANCEL), null)
                 .show();
     }
 
@@ -383,12 +438,11 @@ public final class AppLanguage {
 
     // A language in its own name, so it can be found from any language; the system's with its language in brackets.
     private static String choiceLabel(Context context, String language) {
-        if ("en".equals(language)) return "English";
-        if ("th".equals(language)) return "ไทย";
-        if ("es".equals(language)) return "Español";
+        Language chosen = Language.byCode(language);
+        if (chosen != null) return chosen.name();
         Locale system = system(context);
         String name = system == null ? "" : system.getDisplayLanguage(system);
-        String label = UiDensityPatch.language(context).choose("System", "ตามระบบ", "Sistema");
+        String label = UiDensityPatch.language(context).text(Text.APP_LANGUAGE_SYSTEM);
         return name == null || name.isEmpty() ? label : label + " (" + name + ")";
     }
 }

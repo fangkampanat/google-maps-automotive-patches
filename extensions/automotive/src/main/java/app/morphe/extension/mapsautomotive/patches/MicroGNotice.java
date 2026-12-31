@@ -162,21 +162,17 @@ public final class MicroGNotice {
     }
 
     static String title(AppLanguage.Language language) {
-        return language.choose("This Morphe MicroG has a problem", "Morphe MicroG รุ่นนี้มีปัญหา",
-                "Este Morphe MicroG tiene un problema");
+        return language.text(Text.MICRO_G_NOTICE_THIS_MORPHE_MICROG_HAS_A_PROBLEM);
     }
 
     /** The dialog's text: the note (or a plain one), then the version to use and the link. */
     static String message(UpdateCheck.State s, String version, AppLanguage.Language language) {
-        String note = language.isThai() ? s.microgNoteTh : s.microgNoteEn;
-        if (note == null) note = language.isThai() ? s.microgNoteEn : s.microgNoteTh;
-        StringBuilder text = new StringBuilder(note != null ? note : language.choose(
-                "Morphe MicroG " + version + " keeps Maps from working properly.",
-                "Morphe MicroG " + version + " ทำให้ Maps ทำงานไม่ปกติ",
-                "Morphe MicroG " + version + " impide que Maps funcione correctamente."));
+        boolean thai = "th".equals(language.code());
+        String note = thai ? s.microgNoteTh : s.microgNoteEn;
+        if (note == null) note = thai ? s.microgNoteEn : s.microgNoteTh;
+        StringBuilder text = new StringBuilder(note != null ? note : language.format(Text.MICRO_G_NOTICE_MORPHE_MICROG_KEEPS_MAPS_FROM_WORKING_PROPERLY, version));
         if (s.microgUse != null) {
-            text.append("\n\n").append(language.choose("Use Morphe MicroG " + s.microgUse + " instead.",
-                    "ให้ใช้ Morphe MicroG " + s.microgUse + " แทน", "Usa Morphe MicroG " + s.microgUse + " en su lugar."));
+            text.append("\n\n").append(language.format(Text.MICRO_G_NOTICE_USE_MORPHE_MICROG_INSTEAD, s.microgUse));
         }
         if (s.microgUrl != null) text.append("\n").append(s.microgUrl);
         return text.toString();
@@ -184,11 +180,8 @@ public final class MicroGNotice {
 
     /** Send to car's line for the problem. */
     static String fixLine(UpdateCheck.State s, String version, AppLanguage.Language language) {
-        return language.choose("Morphe MicroG " + version + " has a problem with Maps",
-                        "Morphe MicroG " + version + " มีปัญหากับ Maps",
-                        "Morphe MicroG " + version + " tiene un problema con Maps")
-                + (s.microgUse == null ? "" : language.choose(". Use " + s.microgUse + " instead.",
-                " ให้ใช้ " + s.microgUse + " แทน", ". Usa " + s.microgUse + " en su lugar."));
+        return language.format(Text.MICRO_G_NOTICE_MORPHE_MICROG_HAS_A_PROBLEM_WITH_MAPS, version)
+                + (s.microgUse == null ? "" : language.format(Text.MICRO_G_NOTICE_USE_INSTEAD, s.microgUse));
     }
 
     /** For the problem report (provider.microg_notice). */
@@ -288,7 +281,7 @@ public final class MicroGNotice {
                 Dialog dialog = new M3.Builder(activity)
                         .setTitle(title)
                         .setMessage(message)
-                        .setPositiveButton(language.choose("OK", "ตกลง", "Aceptar"), null)
+                        .setPositiveButton(language.text(Text.MICRO_G_NOTICE_OK), null)
                         .setCancelable(true)
                         .create();
                 Utils.showDialog(activity, dialog, true, shown -> markShown(app, key, version));

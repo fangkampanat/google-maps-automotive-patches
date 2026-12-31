@@ -56,8 +56,7 @@ public final class MicroGReminders {
 
     /** Injection point: the row title. */
     public static String getSettingsTitle(Context context) {
-        return UiDensityPatch.language(context).choose("Morphe MicroG reminder", "เตือนตั้งค่า Morphe MicroG",
-                "Recordatorio de Morphe MicroG");
+        return UiDensityPatch.language(context).text(Text.MICRO_G_REMINDERS_MORPHE_MICROG_REMINDER);
     }
 
     /** Injection point: the row subtitle, the state. */
@@ -67,8 +66,8 @@ public final class MicroGReminders {
 
     // Both texts are this row's alone: the row's subtitle is found by its text among all rows (another row's "Off").
     private static String summary(AppLanguage.Language language, boolean on) {
-        return on ? language.choose("Shown when Maps starts", "เตือนตอนเปิด Maps", "Se muestra al abrir Maps")
-                : language.choose("Not shown when Maps starts", "ไม่เตือนตอนเปิด Maps", "No se muestra al abrir Maps");
+        return on ? language.text(Text.MICRO_G_REMINDERS_SHOWN_WHEN_MAPS_STARTS)
+                : language.text(Text.MICRO_G_REMINDERS_NOT_SHOWN_WHEN_MAPS_STARTS);
     }
 
     /** Injection point: the row's click action. */
@@ -87,10 +86,8 @@ public final class MicroGReminders {
         AppLanguage.Language language = UiDensityPatch.language(host);
         boolean before = whitelistReminder(host);
         String[] labels = {
-                language.choose("Show (default) · when Morphe MicroG is not on the battery whitelist",
-                        "เตือน (ค่าเริ่มต้น) · เมื่อ Morphe MicroG ไม่อยู่ใน whitelist แบต",
-                        "Mostrar (predeterminado) · cuando Morphe MicroG no está en la lista blanca de batería"),
-                language.choose("Don't show", "ไม่เตือน", "No mostrar"),
+                language.text(Text.MICRO_G_REMINDERS_SHOW_DEFAULT_WHEN_MORPHE_MICROG_IS_NOT),
+                language.text(Text.MICRO_G_REMINDERS_DON_T_SHOW),
         };
         new M3.Builder(host)
                 .setTitle(getSettingsTitle(host))
@@ -104,7 +101,7 @@ public final class MicroGReminders {
                             summary(language, before));
                     if (row != null) row.setText(summary(language, after));
                 })
-                .setNegativeButton(language.choose("Cancel", "ยกเลิก", "Cancelar"), null)
+                .setNegativeButton(language.text(Text.MICRO_G_REMINDERS_CANCEL), null)
                 .show();
     }
 

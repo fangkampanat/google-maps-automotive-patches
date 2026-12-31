@@ -85,21 +85,21 @@ public final class VoiceVolume {
 
     /** Injection point: the row title. */
     public static String getSettingsTitle(Context context) {
-        return UiDensityPatch.language(context).choose("Voice volume", "ความดังเสียงนำทาง", "Volumen de la voz");
+        return UiDensityPatch.language(context).text(Text.VOICE_VOLUME_VOICE_VOLUME);
     }
 
     /** Injection point: the row subtitle, the level now. */
     public static String getSettingsSummary(Context context) {
         AppLanguage.Language language = UiDensityPatch.language(context);
         if (!SafeMode.on(context, SafeMode.BYD_NAVIGATION_VOLUME)) {
-            return language.choose("100% for now (back on in ", "100% ชั่วคราว (เปิดคืนใน ", "100% por ahora (se reactiva en ")
+            return language.text(Text.VOICE_VOLUME_FOR_NOW_BACK_ON_IN)
                     + ReportPatch.reportPlace(context, language) + ")";
         }
         return label(percent(context), language);
     }
 
     private static String label(int percent, AppLanguage.Language language) {
-        if (percent == FULL) return language.choose("100% (Maps' own level)", "100% (ปกติของ Maps)", "100% (nivel propio de Maps)");
+        if (percent == FULL) return language.text(Text.VOICE_VOLUME_MAPS_OWN_LEVEL);
         return percent + "%";
     }
 
@@ -150,14 +150,8 @@ public final class VoiceVolume {
             help.setLineSpacing(0, 1.2f);
             help.setPadding(0, M3.px(themed, 16), 0, M3.px(themed, 8));
             String place = ReportPatch.reportPlace(host, language);
-            help.setText(on ? language.choose("Makes Maps' spoken directions and alerts quieter than the volume set in the car. Music stays as it is."
-                            + " Each tap plays a sample.",
-                    "ลดเสียงบอกทางและเสียงเตือนของ Maps ให้เบากว่าระดับเสียงที่ตั้งในรถ เสียงเพลงไม่เปลี่ยน ทุกครั้งที่กดจะมีเสียงตัวอย่าง",
-                    "Baja las indicaciones de voz y los avisos de Maps respecto al volumen del coche. La música no cambia."
-                            + " Cada toque reproduce una muestra.")
-                    : language.choose("Off now. This level is used once it is switched on again in " + place + ".",
-                    "ตอนนี้ปิดอยู่ จะใช้ค่านี้เมื่อเปิดอีกครั้งใน " + place,
-                    "Ahora está desactivado. Este nivel se usará cuando lo reactives en " + place + "."));
+            help.setText(on ? language.text(Text.VOICE_VOLUME_MAKES_MAPS_SPOKEN_DIRECTIONS_AND_ALERTS_QUIETER)
+                    : language.format(Text.VOICE_VOLUME_OFF_NOW_THIS_LEVEL_IS_USED_ONCE, place));
 
             LinearLayout content = new LinearLayout(themed);
             content.setOrientation(LinearLayout.VERTICAL);
@@ -167,7 +161,7 @@ public final class VoiceVolume {
             ScrollView scroll = new ScrollView(themed);
             scroll.addView(content);
             dialog = builder.setView(scroll)
-                    .setPositiveButton(language.choose("Close", "ปิดหน้าต่าง", "Cerrar"), null)
+                    .setPositiveButton(language.text(Text.VOICE_VOLUME_CLOSE), null)
                     .setOnDismissListener(closed -> {
                         Sample.stop();
                         // Maps keeps its Settings screen, so the row's subtitle is changed in place.
@@ -190,7 +184,7 @@ public final class VoiceVolume {
             button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
             button.setMinWidth(M3.px(themed, 88));
             button.setMinHeight(M3.px(themed, 56));
-            button.setContentDescription(up ? language.choose("Louder", "ดังขึ้น", "Más alto") : language.choose("Quieter", "เบาลง", "Más bajo"));
+            button.setContentDescription(up ? language.text(Text.VOICE_VOLUME_LOUDER) : language.text(Text.VOICE_VOLUME_QUIETER));
             button.setOnClickListener(view -> choose(percent + (up ? STEP : -STEP)));
             return button;
         }
