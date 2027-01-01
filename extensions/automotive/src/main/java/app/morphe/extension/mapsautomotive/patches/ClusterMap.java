@@ -34,6 +34,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.lang.reflect.Constructor;
+import java.util.concurrent.CountDownLatch;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -239,9 +240,20 @@ public final class ClusterMap {
         }
     }
 
-    /** Takes the map off the cluster. Any thread; the listener hears nothing. */
-    static void close(String why) {
-        main.post(() -> closeNow(why));
+    /**
+     * Takes the map off the cluster. Any thread; the listener hears nothing. What it returns opens once the window is gone;
+     * the main thread must not wait for it.
+     */
+    static CountDownLatch close(String why) {
+        CountDownLatch gone = new CountDownLatch(1);
+        main.post(() -> {
+            try {
+                closeNow(why);
+            } finally {
+                gone.countDown();
+            }
+        });
+        return gone;
     }
 
     // With "Display over other apps" a window of that type, as other apps use there; else the one for presentations.

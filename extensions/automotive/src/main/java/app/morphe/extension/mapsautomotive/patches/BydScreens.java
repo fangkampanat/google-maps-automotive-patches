@@ -604,6 +604,19 @@ final class BydScreens {
         lastMode = cluster.number("getInsNaviDisplayMode");
     }
 
+    /**
+     * Gives the picture's place back once more, a moment after {@link #stopCluster}. Not when the place is open for another
+     * source by now: that is another app's.
+     */
+    void stopPictureAgain() {
+        if (cluster == null) return;
+        int mode = cluster.number("getInsNaviDisplayMode"), focus = cluster.number("getFocusMapType");
+        boolean theirs = mode > MODE_OTHER && focus > 0 && focus != PICTURE;
+        if (!theirs) stopCluster(PICTURE);
+        ReportLog.i(TAG, "cluster off, a moment later: place " + mode + ", source " + focus
+                + (theirs ? ", another app's, not told again" : "; told again, place " + lastMode));
+    }
+
     /** The last answer to each call, for the log. */
     String answers(boolean fromHud) {
         Device device = fromHud ? hud : cluster;

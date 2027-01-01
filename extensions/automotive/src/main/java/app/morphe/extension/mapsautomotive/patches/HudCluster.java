@@ -30,6 +30,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import app.morphe.extension.mapsautomotive.patches.TurnReader.Turn;
 
@@ -49,6 +51,11 @@ import app.morphe.extension.mapsautomotive.patches.TurnReader.Turn;
  * On a Sealion 7 all of it went from the head-up display when the cluster's map came up. The same values sent again did not
  * bring it back, switching it off and on by hand did; how the car decides that is not known. So the map opens first and the head-up display starts after it
  * ({@link #mapFirst}), or once more when it is on already ({@link #hud}).
+ * <p>
+ * On a Sealion 7 the cluster's navigation area stayed white after guidance (0.3.3), until its page was changed. The car was told
+ * to take its place back while our window was still there, up to 1.4 s too early. So the window goes first now, and the car
+ * is told after it ({@link #leave}) and once more a second later ({@link #leaveAgain}). Where Maps is being closed the car is
+ * also told at once: Maps may not live until the window is gone. That this was the cause is not known.
  * <p>
  * The cluster map is not possible: the turn card for the rest of the trip. Maps crashed while the map was up: the turn card
  * is chosen from then on ({@link #onCrash}, {@link #onCrashesChecked}).
@@ -82,6 +89,11 @@ public final class HudCluster {
     private static final long CAR_START_MS = 15_000;
     /** The readers of the car's shared adapter wait no longer than this for the head-up display. */
     private static final long FIRST_MS = 30_000;
+    /**
+     * The car is told that the map is gone so long after its window went, and no later than this if Maps is busy; then once
+     * more, so long after that and after the window, which is waited for so long at most.
+     */
+    private static final long GONE_MS = 100, GONE_WAIT_MS = 1_500, LEAVE_AGAIN_MS = 1_000, GONE_LATE_MS = 15_000;
     private static final int CARD_LETTERS = 13, MAP_REOPENS = 3, PICTURES = 16;
 
     /** Null in other processes and on other cars. */
@@ -91,6 +103,8 @@ public final class HudCluster {
     /** Null until this run of Maps looked at the car. */
     private static volatile BydScreens screens;
     private static volatile boolean allowed, wanted, looking, guiding, ticking, crashesChecked, mapOpened;
+    /** The guidance that ended was ended by closing Maps. */
+    private static volatile boolean closing;
     /** This car has something to show turns on, as this run or an earlier one found. */
     private static volatile boolean equipped;
     /** What the car shows, and what Maps said last: the same but for a state without a distance ({@link #onGuidance}). */
@@ -108,6 +122,9 @@ public final class HudCluster {
      */
     private static long mapUpAt, pictureAt, hudStartedAt, hudEndedAt, hudHeldSince;
     private static int hudRestarts;
+    /** When the car was told that the map is gone, 0 once it was told again; and the map's window, null once it is gone. */
+    private static long leftMapAt;
+    private static CountDownLatch windowLeft;
     private static volatile boolean hudRunning;
     private static volatile String showing = OFF, mapProblem;
     private static String cardSent, cardRoad = "";
@@ -118,7 +135,7 @@ public final class HudCluster {
     /** On in the car as far as this run knows; of these, what a class that did not open keeps for the next start. */
     private static int leftOn, notOpened;
     // For the report.
-    private static volatile int readings, withoutDistance, offRouteWithDistance, closings, hudAgain;
+    private static volatile int readings, withoutDistance, offRouteWithDistance, closings, hudAgain, windowsLate;
     /** The longest time between two arrows on the head-up display, ms; not where none was to be shown. */
     private static volatile long hudGap;
     /** The last arrows sent to the car, each once: the number and the kind of turn. */
@@ -284,6 +301,7 @@ public final class HudCluster {
         if (on == guiding) return;
         // A turn from an earlier trip must not show again.
         if (!on || SystemClock.elapsedRealtime() - turnAt > STALE_TICK_MS) turn = null;
+        if (on) closing = false;
         guiding = on;
         wake();
     }
@@ -321,6 +339,7 @@ public final class HudCluster {
     public static void closed() {
         closings++;
         ReportLog.i(TAG, guiding ? "Maps closed during guidance" : "Maps closed");
+        if (guiding) closing = true;
         guidance(false);
     }
 
@@ -341,7 +360,7 @@ public final class HudCluster {
         if (handler == null) return;
         handler.removeCallbacks(tick);
         long next = TICK_MS;
-        boolean clearing = false, opening = false;
+        boolean clearing = false, opening = false, leaving = false;
         try {
             BydScreens car = screens;
             Turn current = turn;
@@ -367,6 +386,7 @@ public final class HudCluster {
             String view = active ? view(car) : OFF;
             boolean waits = hud(car, active && hud, view, current, now);
             cluster(car, view, current, now);
+            leaving = leaveAgain(car, view);
             clearing = clear(car, now);
             ticking = active;
             if (stale && !waits) next = hudRunning ? HUD_RESEND_MS : STALE_TICK_MS;
@@ -374,7 +394,7 @@ public final class HudCluster {
             problem("update failed: " + BydEnergyReader.describe(error));
             next = STALE_TICK_MS;
         }
-        if (ticking || clearing || opening) handler.postDelayed(tick, ticking ? next : TICK_MS);
+        if (ticking || clearing || opening || leaving) handler.postDelayed(tick, ticking ? next : TICK_MS);
         else rest();
     }
 
@@ -530,18 +550,61 @@ public final class HudCluster {
         showing = OFF;
         if (was.equals(OFF)) return;
         boolean map = isMap(was);
+        String window = "";
         if (map) {
             mapUpAt = 0;
-            ClusterMap.close("cluster off");
+            CountDownLatch gone = ClusterMap.close("cluster off");
             preferences(app).edit().remove(KEY_MAP_SINCE).apply();
+            if (closing && car != null && car.picture()) car.stopCluster(BydScreens.PICTURE);
+            window = gone(gone);
+            windowLeft = gone;
         }
         if (car != null && (map ? car.picture() : car.card())) {
             car.stopCluster(map ? BydScreens.PICTURE : BydScreens.CARD);
+            if (map) leftMapAt = SystemClock.elapsedRealtime();
             leftOn(map ? MAP_BIT : CARD_BIT, false);
-            stopped("cluster off, the car's answers: " + car.answers(false));
+            stopped("cluster off" + window + ", the car's answers: " + car.answers(false));
         } else {
-            stopped("cluster off");
+            stopped("cluster off" + window);
         }
+    }
+
+    // Waits for the map's window to go, and a moment more for the car to draw without it. For the log.
+    private static String gone(CountDownLatch gone) {
+        long from = SystemClock.elapsedRealtime();
+        boolean went = false;
+        try {
+            went = gone.await(GONE_WAIT_MS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+        }
+        long waited = SystemClock.elapsedRealtime() - from;
+        if (!went) {
+            windowsLate++;
+            return ", its window still there after " + waited + " ms";
+        }
+        SystemClock.sleep(GONE_MS);
+        return ", its window gone after " + waited + " ms";
+    }
+
+    // The car is told once more that the map is gone, unless the cluster has something new to show by then. Whether that waits.
+    private static boolean leaveAgain(BydScreens car, String view) {
+        if (leftMapAt == 0) return false;
+        if (car != null && showing.equals(OFF) && view.equals(OFF)) {
+            long now = SystemClock.elapsedRealtime();
+            if (windowLeft != null) {
+                boolean went = windowLeft.getCount() == 0;
+                if (!went && now - leftMapAt < GONE_LATE_MS) return true;
+                windowLeft = null;
+                // It went after the car was told: the second counts from now.
+                if (went && now - leftMapAt > TICK_MS) leftMapAt = now;
+            }
+            if (now - leftMapAt < LEAVE_AGAIN_MS) return true;
+            car.stopPictureAgain();
+        }
+        leftMapAt = 0;
+        windowLeft = null;
+        return false;
     }
 
     private static void stopped(String text) {
@@ -923,6 +986,7 @@ public final class HudCluster {
                 .put("hud_started_again", hudAgain)
                 .put("closed", closings)
                 .put("cluster_shows", showing)
+                .put("map_window_late", windowsLate)
                 .put("map_problem", mapProblem == null ? JSONObject.NULL : mapProblem)
                 .put("problem", problem == null ? JSONObject.NULL : problem)
                 .put("maps_says", last == null ? JSONObject.NULL : new JSONObject()
