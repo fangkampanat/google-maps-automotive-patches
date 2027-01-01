@@ -1,9 +1,12 @@
 package app.morphe.patches.mapsautomotive
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
+import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.util.smali.ExternalLabel
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -25,9 +28,11 @@ import java.util.logging.Logger
 // lifts a list of countries. The source keeps both, and the list, from its constructor. The patch gives the source true
 // for both flags at the start of its constructor (SpeedLimits.freeDrive and everyCountry: true while the feature is on,
 // else Google's value), so Maps computes the limit on every road whose data has one; the sign is Maps' own.
+// In guidance Maps' location path leaves the road's limit out (the source's guidance flag), also where the route has none:
+// SpeedLimits.routeOnly answers that check for it, and SpeedLimits.sign keeps the sign until the road's limit comes.
 // The other hooks only count, for the report: locations with and without road data (Maps' location path), the roads'
-// limits and countries (the free-drive computation), the source's switch between free drive and guidance, what the sign
-// got, and the fixed speed cameras Maps received.
+// limits and countries (the computation from the road data), the source's switch between free drive and guidance, what the
+// sign got, and the fixed speed cameras Maps received.
 // Anchors: the sign's view model dumps "isSpeedometerEligible: false" and "speedLimit: "; its constructor's second
 // parameter is the source, whose constructor takes (…, Executor, boolean, a set, boolean, …) and stores the three in
 // fields. The fixed cameras' holder dumps "  latestFixedCameraDiff: " from a field whose class takes (added, removed).
@@ -46,7 +51,7 @@ private val speedLogger = Logger.getLogger("app.morphe.patches.mapsautomotive.Sp
 val speedLimitsPatch = bytecodePatch(
     name = "Speed limits",
     description = "Shows Maps' own speed limit sign also without guidance, on every road where Google's map data has a " +
-        "limit. Google turns it on for this app only in some countries.",
+        "limit, and during guidance also where the route itself has none. Google turns it on for this app only in some countries.",
     default = true,
 ) {
     compatibleWith(compatibility)
@@ -57,9 +62,9 @@ val speedLimitsPatch = bytecodePatch(
         val source = limitSource()
         forceSourceFlags(source)
         countRoads(source)
-        countLocations(source)
+        hookLocations(source)
         hookGuidanceFlag(source.type, "$SPEED_LIMITS_CLASS->guidance(Z)V")
-        countSignUpdates(source)
+        hookSignUpdates(source)
         countFixedCameras()
         IncludedFeatures.features += "speed_limits"
     }
@@ -103,10 +108,12 @@ private fun BytecodePatchContext.requireSpeedLimitsMethods() {
     requireExtensionMethod(SPEED_LIMITS_CLASS, "source", listOf("Z", "Ljava/lang/Object;", "Z"), "V")
     requireExtensionMethod(SPEED_LIMITS_CLASS, "freeDrive", listOf("Z"), "Z")
     requireExtensionMethod(SPEED_LIMITS_CLASS, "everyCountry", listOf("Z"), "Z")
-    requireExtensionMethod(SPEED_LIMITS_CLASS, "roadData", listOf("Z"), "V")
+    requireExtensionMethod(SPEED_LIMITS_CLASS, "routeOnly", listOf("Z"), "Z")
+    requireExtensionMethod(SPEED_LIMITS_CLASS, "roadData", listOf("Z"), "Z")
+    requireExtensionMethod(SPEED_LIMITS_CLASS, "roadDone", emptyList(), "V")
     requireExtensionMethod(SPEED_LIMITS_CLASS, "road", listOf("Ljava/lang/Object;", STRING), "V")
     requireExtensionMethod(SPEED_LIMITS_CLASS, "guidance", listOf("Z"), "V")
-    requireExtensionMethod(SPEED_LIMITS_CLASS, "sign", listOf("I", "Ljava/lang/Object;"), "V")
+    requireExtensionMethod(SPEED_LIMITS_CLASS, "sign", listOf("I", "Ljava/lang/Object;"), "Z")
     requireExtensionMethod(SPEED_LIMITS_CLASS, "fixedCameras", listOf(LIST, LIST), "V")
 }
 
@@ -202,7 +209,7 @@ private fun BytecodePatchContext.forceSourceFlags(source: LimitSource) {
     speedLogger.info("Speed limits: both flags of ${source.type} pass through SpeedLimits from its constructor")
 }
 
-// The free-drive computation: the source's only method that reads the every-country flag. Before that read it loads the
+// The computation from the road data: the source's only method that reads the every-country flag. Before that read it loads the
 // road's limits and country (a string) from the same road object and checks both for null:
 // iget-object vL, vR, limits; iget-object vC, vR, country; if-eqz vL; if-eqz vC; iget-boolean every country.
 private fun BytecodePatchContext.countRoads(source: LimitSource) {
@@ -245,15 +252,18 @@ private fun BytecodePatchContext.countRoads(source: LimitSource) {
     speedLogger.info("Speed limits: the road's limits ${limitsField.name} and country ${countryField.name} in $site go to SpeedLimits.road")
 }
 
-// Maps' location path: iget-boolean free-drive flag; if-eqz; invoke-virtual has-road-data()Z; move-result vY; if-eqz vY;
-// invoke-virtual the free-drive computation. One such place.
-private fun BytecodePatchContext.countLocations(source: LimitSource) {
+// Maps' location path: iget-boolean guidance flag; if-nez; iget-boolean free-drive flag; if-eqz; invoke-virtual
+// has-road-data()Z; move-result vY; if-eqz vY; invoke-virtual the computation from the road data. One such place. Both the
+// guidance flag and has-road-data pass through SpeedLimits before their checks; roadDone follows the computation (the
+// checks' jumps past it may or may not pass roadDone, which only ends the computation).
+private fun BytecodePatchContext.hookLocations(source: LimitSource) {
+    val guidanceKey = guidanceFlagKey(source.type)
     val matches = mutableListOf<Pair<Method, Int>>()
     classDefForEach { classDef ->
         if (isExtension(classDef.type)) return@classDefForEach
         classDef.methods.forEach { method ->
             val code = method.implementation?.instructions?.toList() ?: return@forEach
-            for (i in 0 until code.size - 5) {
+            for (i in 0 until code.size - 6) {
                 if (code[i].opcode != Opcode.IGET_BOOLEAN || code[i].speedField()?.speedKey() != source.freeDrive.speedKey()) continue
                 val flag = (code[i] as TwoRegisterInstruction).registerA
                 val check = code[i + 1]
@@ -271,32 +281,58 @@ private fun BytecodePatchContext.countLocations(source: LimitSource) {
                     computeMethod.parameterTypes.size == 1 && computeMethod.parameterTypes[0].toString() == hasMethod.definingClass &&
                     compute.speedRegisters().getOrNull(1) == has.speedRegisters().singleOrNull()
                 ) {
-                    matches += method to i + 4
+                    matches += method to i
                 }
             }
         }
     }
-    val (site, index) = matches.singleOrNull() ?: throw PatchException("Expected one location path into the free-drive limit, found ${matches.map { it.first }}")
+    val (site, free) = matches.singleOrNull() ?: throw PatchException("Expected one location path into the road's limit, found ${matches.map { it.first }}")
     val code = site.implementation!!.instructions.toList()
-    if (index in jumpTargets(site, code)) throw PatchException("No straight-line point after the road data check in $site")
-    val register = (code[index - 1] as OneRegisterInstruction).registerA
-    mutableMethodOf(site).addInstructions(
-        index,
-        "invoke-static/range { v$register .. v$register }, $SPEED_LIMITS_CLASS->roadData(Z)V",
+    val guidance = code.getOrNull(free - 2)
+    val guidanceCheck = code.getOrNull(free - 1)
+    if (guidance?.opcode != Opcode.IGET_BOOLEAN || guidance.speedField()?.speedKey() != guidanceKey || guidanceCheck?.opcode != Opcode.IF_NEZ ||
+        (guidanceCheck as OneRegisterInstruction).registerA != (guidance as TwoRegisterInstruction).registerA
+    ) {
+        throw PatchException("No check of $guidanceKey before the road's limit in $site")
+    }
+    val targets = jumpTargets(site, code)
+    if (free - 1 in targets || free + 4 in targets || free + 5 in targets) throw PatchException("No straight-line points around the road's limit in $site")
+    val guidanceRegister = guidanceCheck.registerA
+    val hasRegister = (code[free + 3] as OneRegisterInstruction).registerA
+    val method = mutableMethodOf(site)
+    method.addInstructions(free + 6, "invoke-static { }, $SPEED_LIMITS_CLASS->roadDone()V")
+    method.addInstructions(
+        free + 4,
+        """
+            invoke-static/range { v$hasRegister .. v$hasRegister }, $SPEED_LIMITS_CLASS->roadData(Z)Z
+            move-result v$hasRegister
+        """.trimIndent(),
     )
-    speedLogger.info("Speed limits: $site gives whether a location has road data to SpeedLimits.roadData")
+    method.addInstructions(
+        free - 1,
+        """
+            invoke-static/range { v$guidanceRegister .. v$guidanceRegister }, $SPEED_LIMITS_CLASS->routeOnly(Z)Z
+            move-result v$guidanceRegister
+        """.trimIndent(),
+    )
+    speedLogger.info("Speed limits: in $site the road's limit also counts in guidance while the route has none")
 }
 
 // The source's only boolean that changes (its two Google flags are final): true while it reads the route in guidance.
-// Every write outside its constructor (two in 26.11.300005.E, in one method: false in free drive, true when guidance starts)
-// first goes to [callback], a static method taking the boolean. Also used by Traffic delay and trip bar, in either order.
-internal fun BytecodePatchContext.hookGuidanceFlag(sourceType: String, callback: String) {
+private fun BytecodePatchContext.guidanceFlagKey(sourceType: String): String {
     val sourceClass = classDefByOrNull(sourceType) ?: throw PatchException("Missing $sourceType")
     val flags = sourceClass.fields.filter {
         it.type == "Z" && !AccessFlags.STATIC.isSet(it.accessFlags) && !AccessFlags.FINAL.isSet(it.accessFlags)
     }
     val guidance = flags.singleOrNull() ?: throw PatchException("Expected one changing boolean in $sourceType, found ${flags.map { it.name }}")
-    val key = "$sourceType->${guidance.name}:Z"
+    return "$sourceType->${guidance.name}:Z"
+}
+
+// Every write of the source's guidance flag outside its constructor (two in 26.11.300005.E, in one method: false in free
+// drive, true when guidance starts) first goes to [callback], a static method taking the boolean. Also used by Traffic delay
+// and trip bar, in either order.
+internal fun BytecodePatchContext.hookGuidanceFlag(sourceType: String, callback: String) {
+    val key = guidanceFlagKey(sourceType)
     val writes = mutableListOf<Pair<Method, Int>>()
     classDefForEach { classDef ->
         if (isExtension(classDef.type)) return@classDefForEach
@@ -319,12 +355,13 @@ internal fun BytecodePatchContext.hookGuidanceFlag(sourceType: String, callback:
         val register = (code[index] as TwoRegisterInstruction).registerA
         method.addInstructions(index, "invoke-static/range { v$register .. v$register }, $callback")
     }
-    speedLogger.info("Guidance flag: $site gives the speed limit source's ${guidance.name} to $callback")
+    speedLogger.info("Guidance flag: $site gives $key to $callback")
 }
 
 // The sign's limit field: read last before "speedLimit: " in its dump and appended as an int after it. Its only writer
-// outside the sign's constructor, an instance method (int limit, units), passes both to SpeedLimits.sign at its start.
-private fun BytecodePatchContext.countSignUpdates(source: LimitSource) {
+// outside the sign's constructor, an instance method (int limit, units), passes both to SpeedLimits.sign at its start and
+// leaves the sign as it is when that says so.
+private fun BytecodePatchContext.hookSignUpdates(source: LimitSource) {
     val dump = source.signDump.implementation!!.instructions.toList()
     val label = dump.indexOfFirst { it.speedString() == SIGN_LIMIT_DUMP }
     if (label < 0) throw PatchException("No '$SIGN_LIMIT_DUMP' in ${source.signDump}")
@@ -361,7 +398,19 @@ private fun BytecodePatchContext.countSignUpdates(source: LimitSource) {
     if ((code[write] as TwoRegisterInstruction).registerA != register || (0 until write).any { code[it].writesRegister(register) }) {
         throw PatchException("The sign's limit in $writer is not its first parameter")
     }
-    mutableMethodOf(writer).addInstructions(0, "invoke-static/range { p1 .. p2 }, $SPEED_LIMITS_CLASS->sign(ILjava/lang/Object;)V")
+    // v0 is a local register, unset on entry.
+    if (writer.implementation!!.registerCount <= 3) throw PatchException("No free register in $writer")
+    val method = mutableMethodOf(writer)
+    method.addInstructionsWithLabels(
+        0,
+        """
+            invoke-static/range { p1 .. p2 }, $SPEED_LIMITS_CLASS->sign(ILjava/lang/Object;)Z
+            move-result v0
+            if-nez v0, :show
+            return-void
+        """.trimIndent(),
+        ExternalLabel("show", method.getInstruction(0)),
+    )
     speedLogger.info("Speed limits: the sign's limit ${limit.name} and its units go from $writer to SpeedLimits.sign")
 }
 

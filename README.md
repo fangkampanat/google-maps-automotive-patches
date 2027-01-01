@@ -15,7 +15,7 @@ Google Maps Automotive on a BYD DiLink 3 head unit (Android 10) with [Morphe Mic
 - **Driver side**: Puts Maps' cards on the driver's side.
 - **Day/night colors**: By headlights, by time (18:00 to 06:00 by default) or the head unit's own mode.
 - **3D buildings** in the map layer menu.
-- **Speed limits**: Maps' speed limit sign also shows without guidance, where Google's map data has a limit (few on Thai roads so far).
+- **Speed limits**: Maps' speed limit sign also shows without guidance, where Google's map data has a limit (few on Thai roads so far). During guidance, it also shows the road's limit where the route has none.
 - **Home and Work** replace the third and fourth icons under the search box. Tap one to start the route to the place saved in your Google account.
 - **Search card starts collapsed**, off by default (choose it in Morphe Desktop): The search card opens with only the search box.
 - **Vehicle icon**: A 3D car on the map instead of the arrow: a BYD Dolphin, Atto 3, Seal or Sealion 7, or Google's car, SUV or truck. The one you choose is downloaded once (up to 0.3 MB): BYD cars from this project's server, the others from Google. The arrow is the default.
@@ -110,7 +110,7 @@ Reports leave out your location, e-mail, VIN and push tokens, and are deleted af
 ## Patches list
 
 <!-- PATCHES_START -->
-[v0.3.4-dev.1](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.4-dev.1) · 28 patches
+[v0.3.4-dev.2](https://github.com/fangkampanat/google-maps-automotive-patches/releases/tag/v0.3.4-dev.2) · 28 patches
 
 Eligible versions: 26.11.300005.E.
 
@@ -137,7 +137,7 @@ Eligible versions: 26.11.300005.E.
 | Search card starts collapsed | The home screen's search card opens collapsed to the search box; the chevron expands it. |  |
 | Send to car | Lets phone Maps send a trip to the head unit through Morphe MicroG (push routes, the notification service identity and maps.app.goo.gl links). A sent trip opens on the display Maps is on, so Maps stays in a launcher's map frame, and navigation starts by itself 10 seconds later. Adds a Send to car row in Settings: a status check, the car's name in phone Maps (default "Vehicle 1") and the switch for that start. |  |
 | Smooth arrow | Stops the arrow from jumping back while driving or stopping: it aims at where the car is now, not where a late position put it. A switch in the Position and arrow row in Settings. |  |
-| Speed limits | Shows Maps' own speed limit sign also without guidance, on every road where Google's map data has a limit. Google turns it on for this app only in some countries. |  |
+| Speed limits | Shows Maps' own speed limit sign also without guidance, on every road where Google's map data has a limit, and during guidance also where the route itself has none. Google turns it on for this app only in some countries. |  |
 | Stuck position fix | Keeps Maps from starting at an old place: with a good GPS fix it leaves out the position it saved when the car last stopped. If the arrow still stays more than 200 m from GPS while the car is parked, Maps works out its position again. |  |
 | Traffic delay and trip bar | While navigating, shows "(+N min)" after the travel time when traffic adds to it, and a trip progress bar in the trip box or beside the map. Slow stretches and long waits are orange or red on the bar and on the route line. Off by default: turn each part on in the Traffic delay and trip bar row in Settings. Tested on a Dolphin and a Seal. |  |
 | Tunnel arrow | In tunnels, keeps the arrow normal (no grey arrow, no "Searching for GPS") for up to 3 minutes while Maps gets the car's speed from BYD motion sensors. A switch in the Position and arrow row in Settings. |  |

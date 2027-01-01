@@ -1,6 +1,7 @@
 package app.morphe.extension.mapsautomotive.patches;
 
 import android.content.Context;
+import android.os.SystemClock;
 import android.util.Base64;
 
 import org.json.JSONException;
@@ -24,6 +25,11 @@ import app.morphe.extension.shared.Utils;
  * {@link #freeDrive} and {@link #everyCountry} give the source true at its construction, so Maps computes the limit on
  * every road whose data has one. The sign, its colours and its place stay Maps' own.
  * <p>
+ * In guidance (0.3.4) the route's limit comes first, but Google's routes have one for some stretches only (3 of 10 updates
+ * in a report from Brazil, where free drive had one in 3240 of 3254), so the sign came and went. Maps still gets the road
+ * data then and leaves it out. While the route has no limit, {@link #routeOnly} lets Maps compute the road's, as in free
+ * drive, and {@link #sign} keeps the sign as it is until that one comes with the next location, so it does not blink.
+ * <p>
  * The other injection points only count, for the report: locations with and without road data, the roads' limits and
  * countries, the source's switch between free drive and guidance, what the sign got in each, and the fixed speed cameras
  * Maps received. Whether Google has limits and cameras for a country shows only in these counts after a drive there.
@@ -43,6 +49,10 @@ public final class SpeedLimits {
     private static final String MAPS_PREFERENCES = "settings_preference", OEM_SETTINGS_KEY = "car_oem_settings";
     private static final int UI_SETTINGS = 1, SIGN = 1, CAMERAS = 2, CAMERA_SOUNDS = 4;
     private static final int UNSET = Integer.MIN_VALUE;
+    /** In guidance: how long the sign keeps a limit while the route has none and no location has road data. */
+    private static final long KEEP_MS = 3000;
+    /** Maps hands over all the limits passed so far on a step at once: one that ends this soon was never the car's. */
+    private static final long BURST_MS = 100;
 
     private static final Object lock = new Object();
     /** Whether this process forces the flags and counts, null before the source's construction. */
@@ -56,12 +66,19 @@ public final class SpeedLimits {
     private static long locations, withoutRoadData, roads, roadsWithoutLimits, roadsWithoutCountry;
     private static final Map<String, Long> countries = new LinkedHashMap<>();
     private static String lastCountry;
-    private static boolean guided, roadLogged, limitLogged, guidedLimitLogged, cameraLogged;
+    private static boolean guided, roadLogged, limitLogged, guidedLimitLogged, roadLimitLogged, cameraLogged;
     private static long guidanceStarts, freeDriveUpdates, freeDriveLimits, guidanceUpdates, guidanceLimits, lastLimitAt;
     private static int lastLimit = UNSET;
     private static String lastUnits;
-    private static boolean lastInGuidance;
+    private static String lastFrom;
     private static long cameraChanges, camerasAdded, camerasRemoved;
+    // In guidance: whether the route's last word was a limit, whether the location Maps handles now is one of guidance,
+    // whether the limit it computes now is the road's or only hides the sign, what the sign shows (-1: none), when the route
+    // last gave a limit, and since when the sign keeps one that neither the route nor the road gives now (0: it does not).
+    private static boolean routeLimit, guidedLocation, fromRoad, hiding, guidedRoadLogged;
+    private static int shown = -1;
+    private static long routeLimitAt, keptSince, hidden;
+    private static long guidedLocations, guidedWithoutRoadData, guidedRoads, guidedRoadsWithoutLimits, roadUpdates, roadLimits, kept;
 
     private SpeedLimits() {
     }
@@ -78,6 +95,11 @@ public final class SpeedLimits {
                 googleCountries = listed;
                 googleCountryCount = set != null ? set.size() : -1;
                 sources++;
+                // A new source comes with a new sign, and starts in free drive.
+                guided = false;
+                shown = -1;
+                routeLimit = false;
+                keptSince = 0;
             }
             boolean feature = decide();
             ReportLog.i(TAG, "Google's speed limits: free drive " + freeDrive + ", every country " + everyCountry + ", countries "
@@ -106,16 +128,53 @@ public final class SpeedLimits {
         }
     }
 
-    /** Injection point: Maps' location path checked a location for road data (free drive). */
-    public static void roadData(boolean has) {
-        if (!counting()) return;
+    /**
+     * Injection point: Maps' location path, before it leaves the road's limit out in [guidance]. False while the route has
+     * no limit: Maps then computes the road's, as in free drive.
+     */
+    public static boolean routeOnly(boolean guidance) {
+        if (!counting()) return guidance;
         synchronized (lock) {
-            locations++;
-            if (!has) withoutRoadData++;
+            guidedLocation = guidance;
+            return guidance && routeLimit;
         }
     }
 
-    /** Injection point: the free-drive computation read a road's limits (null: none) and country (null: none). */
+    /**
+     * Injection point: Maps' location path checked a location for road data; true makes Maps compute the road's limit. Also
+     * true when the sign has kept a limit too long in guidance without road data: Maps then finds none and hides the sign.
+     */
+    public static boolean roadData(boolean has) {
+        if (!counting()) return has;
+        synchronized (lock) {
+            if (!guidedLocation) {
+                locations++;
+                if (!has) withoutRoadData++;
+                return has;
+            }
+            guidedLocations++;
+            fromRoad = has;
+            hiding = false;
+            if (has) return true;
+            guidedWithoutRoadData++;
+            if (shown < 0) return false;
+            long now = SystemClock.elapsedRealtime();
+            if (keptSince == 0) keptSince = now;
+            if (now - keptSince < KEEP_MS) return false;
+            hidden++;
+            fromRoad = hiding = true;
+            return true;
+        }
+    }
+
+    /** Injection point: Maps' location path is past the road's limit. */
+    public static void roadDone() {
+        synchronized (lock) {
+            fromRoad = hiding = false;
+        }
+    }
+
+    /** Injection point: Maps' computation from the road data read a road's limits (null: none) and country (null: none). */
     public static void road(Object limits, String country) {
         if (!counting()) return;
         try {
@@ -123,6 +182,15 @@ public final class SpeedLimits {
             boolean first;
             Boolean listed;
             synchronized (lock) {
+                if (hiding) return;
+                if (fromRoad) {
+                    guidedRoads++;
+                    if (limits == null) guidedRoadsWithoutLimits++;
+                    if (guidedRoadLogged) return;
+                    guidedRoadLogged = true;
+                    ReportLog.i(TAG, "first road data in guidance: " + (limits != null ? "with" : "without") + " limits, country " + name);
+                    return;
+                }
                 roads++;
                 if (limits == null) roadsWithoutLimits++;
                 if (name == null) {
@@ -146,36 +214,64 @@ public final class SpeedLimits {
         }
     }
 
-    /** Injection point: the source switches to the route's limits (true, guidance) or the road data (false, free drive). */
+    /**
+     * Injection point: the source switches to the route's limits (true, once as guidance starts) or the road data (false, free
+     * drive).
+     */
     public static void guidance(boolean guidance) {
         if (!counting()) return;
         boolean changed;
         synchronized (lock) {
             changed = guided != guidance;
             guided = guidance;
+            routeLimit = false;
+            keptSince = 0;
             if (changed && guidance) guidanceStarts++;
         }
-        if (changed) ReportLog.i(TAG, guidance ? "speed limits from the route (guidance)" : "speed limits from the road data (free drive)");
+        if (changed) ReportLog.i(TAG, guidance ? "speed limits from the route, and from the road data where it has none (guidance)" : "speed limits from the road data (free drive)");
     }
 
-    /** Injection point: the sign gets a limit (-1: none) in [units]. */
-    public static void sign(int limit, Object units) {
-        if (!counting()) return;
+    /**
+     * Injection point: the sign is about to get a limit (-1: none) in [units]. False: it stays as it is, because the route's
+     * limit ended and the road's comes with the next location. A limit that ends within {@link #BURST_MS} is no such one: it
+     * replaced what the sign showed a moment ago, so the sign goes blank until then instead of keeping it.
+     */
+    public static boolean sign(int limit, Object units) {
+        if (!counting()) return true;
         try {
-            boolean first = false, firstGuided = false, changed, inGuidance;
+            boolean first = false, firstGuided = false, changed, inGuidance, road;
             synchronized (lock) {
                 inGuidance = guided;
-                if (inGuidance) {
+                road = inGuidance && fromRoad;
+                if (road) {
+                    if (!hiding) roadUpdates++;
+                    if (limit > 0) roadLimits++;
+                } else if (inGuidance) {
                     guidanceUpdates++;
                     if (limit > 0) guidanceLimits++;
+                    long now = SystemClock.elapsedRealtime();
+                    boolean ended = routeLimit && limit < 0;
+                    routeLimit = limit >= 0;
+                    if (routeLimit) {
+                        routeLimitAt = now;
+                    } else if (shown >= 0 && !(ended && now - routeLimitAt < BURST_MS)) {
+                        if (ended) kept++;
+                        if (keptSince == 0) keptSince = now;
+                        return false;
+                    }
                 } else {
                     freeDriveUpdates++;
                     if (limit > 0) freeDriveLimits++;
                 }
+                shown = limit;
+                keptSince = 0;
                 if (limit > 0) {
                     first = !limitLogged;
                     limitLogged = true;
-                    if (inGuidance) {
+                    if (road) {
+                        firstGuided = !roadLimitLogged;
+                        roadLimitLogged = true;
+                    } else if (inGuidance) {
                         firstGuided = !guidedLimitLogged;
                         guidedLimitLogged = true;
                     }
@@ -184,16 +280,18 @@ public final class SpeedLimits {
                 changed = limit != lastLimit;
                 if (changed || lastUnits == null) lastUnits = units == null ? null : String.valueOf(units);
                 lastLimit = limit;
-                lastInGuidance = inGuidance;
+                lastFrom = road ? "road" : inGuidance ? "route" : "free_drive";
             }
             if (first || firstGuided) {
-                ReportLog.i(TAG, "speed limit " + limit + " " + units + (inGuidance ? " in guidance" : " in free drive")
-                        + (first ? ", the first in this process" : ", the first in guidance"));
+                ReportLog.i(TAG, "speed limit " + limit + " " + units
+                        + (road ? " in guidance from the road data" : inGuidance ? " in guidance from the route" : " in free drive")
+                        + (first ? ", the first in this process" : ", the first from there in guidance"));
             }
             if (changed && Utils.isContextSet()) ReportBuilder.saveSnapshot(Utils.getContext(), false);
         } catch (Throwable error) {
             ReportLog.w(TAG, "sign update not counted", error);
         }
+        return true;
     }
 
     /** Injection point: a change of Maps' fixed speed cameras (added, removed). */
@@ -285,15 +383,28 @@ public final class SpeedLimits {
                             .put("countries", countryCounts)
                             .put("last_country", lastCountry != null ? lastCountry : JSONObject.NULL)
                             .put("last_country_listed", listed != null ? listed : JSONObject.NULL))
-                    .put("guidance", new JSONObject().put("now", guided).put("starts", guidanceStarts))
+                    // Its roads: only while the route has no limit.
+                    .put("guidance", new JSONObject()
+                            .put("now", guided)
+                            .put("starts", guidanceStarts)
+                            .put("route_has_limit", guided ? routeLimit : JSONObject.NULL)
+                            .put("locations", guidedLocations)
+                            .put("without_road_data", guidedWithoutRoadData)
+                            .put("hidden_without_road_data", hidden)
+                            .put("roads", guidedRoads)
+                            .put("roads_without_limits", guidedRoadsWithoutLimits))
                     .put("sign", new JSONObject()
                             .put("free_drive_updates", freeDriveUpdates)
                             .put("free_drive_limits", freeDriveLimits)
                             .put("guidance_updates", guidanceUpdates)
                             .put("guidance_limits", guidanceLimits)
+                            .put("guidance_kept", kept)
+                            .put("guidance_road_updates", roadUpdates)
+                            .put("guidance_road_limits", roadLimits)
                             .put("last", limitSeen ? lastLimit : JSONObject.NULL)
                             .put("units", limitSeen && lastUnits != null ? lastUnits : JSONObject.NULL)
-                            .put("last_in_guidance", limitSeen ? lastInGuidance : JSONObject.NULL)
+                            .put("last_in_guidance", limitSeen ? !"free_drive".equals(lastFrom) : JSONObject.NULL)
+                            .put("last_from", limitSeen ? lastFrom : JSONObject.NULL)
                             .put("last_limit_age_s", lastLimitAt != 0
                                     ? Math.max(0, (System.currentTimeMillis() - lastLimitAt) / 1000) : JSONObject.NULL))
                     .put("fixed_cameras", new JSONObject()

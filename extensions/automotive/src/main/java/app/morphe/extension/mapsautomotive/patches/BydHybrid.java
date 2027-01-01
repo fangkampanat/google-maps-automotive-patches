@@ -17,7 +17,8 @@ import java.util.Locale;
  * units and speed are read as on an electric car.
  * <p>
  * A car is a hybrid when BYD's energy type says so, when it gives a fuel level and range but no battery of an electric
- * car ({@link #verdict}), or when its battery has a hybrid's size (BydBatteryPatch.hybridBattery). A model that is on by
+ * car ({@link #verdict}; a Sealion 6 DM-i gives the type of an electric car and 0 kWh), or when its battery has a
+ * hybrid's size (BydBatteryPatch.hybridBattery). A model that is on by
  * default from its owners' reports never is: there the values are read a few times for the report only. The verdict is
  * stored and holds from the start of the next process. Readings in a row of an electric car's battery, with nothing else
  * that speaks for a hybrid, withdraw it: in the process that found it at once, else from the next start.
@@ -205,8 +206,11 @@ final class BydHybrid {
         boolean fullSize = wh >= minimumWh;
         // With a battery of an electric car's size the type alone is not enough.
         if (type == HYBRID && (tank || !fullSize)) return BY_TYPE;
-        // Without the type: a tank, and a battery that never reads in full or has a hybrid's size.
-        return type != ELECTRIC && tank && fuelRange > 0 && (!batteryReads || wh > 0 && !fullSize) ? BY_FUEL : null;
+        // Without the type: a tank with a range (electric cars give 0% or 255%, and 2046 or 2047 for the range), and a battery
+        // that never reads in full or has a hybrid's size. Against the type of an electric car only the first counts.
+        if (!tank || fuelRange <= 0) return null;
+        if (type == ELECTRIC) return batteryReads || fullSize ? null : BY_FUEL;
+        return !batteryReads || wh > 0 && !fullSize ? BY_FUEL : null;
     }
 
     /**

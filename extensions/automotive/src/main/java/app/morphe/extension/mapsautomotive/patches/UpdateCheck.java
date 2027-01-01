@@ -1255,7 +1255,7 @@ public final class UpdateCheck {
             dialog.show();
             layout.apply(dialog);
             ReportLog.i(TAG, "Update dialog: " + (!asks ? "server not asked" : install.offer != null ? "APK " + install.offer.version + " to install"
-                    : "no APK to install") + ", signer " + (sameSigner == null ? "unreadable or not set" : sameSigner ? "same" : "different")
+                    : "no APK to install") + ", " + ApkInstaller.permissionText(host) + ", signer " + (sameSigner == null ? "unreadable or not set" : sameSigner ? "same" : "different")
                     + ", " + layout.describe(views));
             Button check = dialog.getButton(M3.Dialog.BUTTON_NEUTRAL);
             if (check != null) check.setOnClickListener(button -> checkFromDialog(host, container, dialog, message, check, shown, rowText, language, asks, install));

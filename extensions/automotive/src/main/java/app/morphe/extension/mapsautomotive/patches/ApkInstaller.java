@@ -40,8 +40,9 @@ import app.morphe.extension.shared.Utils;
  * installer, which asks the user to confirm. Android installs it over this app, so the data stays, and closes the
  * app. Android also refuses an update signed with another key, whatever the server says.
  * <ul>
- * <li>Without the permission to install apps it opens Android's screen for it, or gives the ADB command when the
- * car has no such screen.</li>
+ * <li>Without the permission to install apps it opens Android's screen for it. A car without that screen (a Sealion 7,
+ * Android 11) gets "Do it now" ({@link CarAdb}) while its ADB answers, else the ADB command. Android 11 and newer close
+ * the app that gets this permission, so the dialog says what to do after that.</li>
  * <li>Before downloading it asks the server again, so an APK the owner withdrew is not installed.</li>
  * <li>One install at a time per process; each download has its own file, so the main process and the report
  * screen's process do not share one. Closing the dialog stops a download. A later dialog shows the running job.</li>
@@ -95,6 +96,8 @@ final class ApkInstaller {
     }
 
     private static volatile Job current;
+    /** Whether the car's ADB is being asked for the permission's dialog. Main thread only. */
+    private static boolean asking;
 
     private ApkInstaller() {
     }
@@ -104,9 +107,18 @@ final class ApkInstaller {
         return String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0));
     }
 
-    /** The ADB command that lets this app install apps, for a car without Android's screen for it. */
-    static String adbCommand(String packageName) {
-        return "adb shell appops set " + packageName + " REQUEST_INSTALL_PACKAGES allow";
+    /** The command that lets this app install apps, for a car without Android's screen for it. */
+    private static String permissionCommand(String packageName) {
+        return "appops set " + packageName + " REQUEST_INSTALL_PACKAGES allow";
+    }
+
+    /** For the log: after "Do it now" on Android 11 and newer, the next dialog's line is all that says whether it worked. */
+    static String permissionText(Context context) {
+        try {
+            return context.getPackageManager().canRequestPackageInstalls() ? "may install apps" : "may not install apps";
+        } catch (RuntimeException error) {
+            return "no install permission in the manifest";
+        }
     }
 
     /** Whether an install runs in this process; one that waited too long or whose session is gone is given up here. */
@@ -200,8 +212,59 @@ final class ApkInstaller {
                 ReportLog.w(TAG, "install permission screen not opened", error);
             }
         }
+        if (asking) return;
+        asking = true;
+        try {
+            Utils.runOnBackgroundThread(() -> {
+                boolean carAdb = CarAdb.portOpen();
+                Utils.runOnMainThread(() -> {
+                    asking = false;
+                    ReportLog.i(TAG, "Update install: the car's ADB " + (carAdb ? "answers" : "is closed"));
+                    if (host.isFinishing() || host.isDestroyed()) return;
+                    if (!carAdb || !offerCarAdb(host, app, language, listener)) showCommand(app, language, listener);
+                });
+            });
+        } catch (RuntimeException error) {
+            asking = false;
+            ReportLog.w(TAG, "car's ADB not asked", error);
+            showCommand(app, language, listener);
+        }
+    }
+
+    private static void showCommand(Context app, AppLanguage.Language language, Listener listener) {
         listener.show(language.text(Text.APK_INSTALLER_MAPS_HAS_NO_PERMISSION_TO_INSTALL_APPS)
-                + "\n" + adbCommand(app.getPackageName()), false);
+                + "\nadb shell " + permissionCommand(app.getPackageName()), false);
+    }
+
+    // "Do it now" over the car's own ADB; false when the dialog did not open.
+    private static boolean offerCarAdb(Activity host, Context app, AppLanguage.Language language, Listener listener) {
+        String command = permissionCommand(app.getPackageName()), title = UpdateCheck.getSettingsTitle(host);
+        // Android 11 and newer kill the app whose permission to install apps changes (StorageManagerService), so there no
+        // result shows: this process ends with the command.
+        boolean closes = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R;
+        try {
+            new M3.Builder(host)
+                    .setTitle(title)
+                    .setMessage(language.text(Text.APK_INSTALLER_MAPS_NEEDS_PERMISSION_TO_INSTALL_APPS) + "\n\n"
+                            + (closes ? language.text(Text.APK_INSTALLER_ANDROID_CLOSES_MAPS_WHEN_IT_GIVES) + "\n\n" : "")
+                            + language.text(Text.COMMON_TAP_DO_IT_NOW))
+                    .setPositiveButton(language.text(Text.COMMON_DO_IT_NOW), (dialog, which) -> CarAdb.run(host,
+                            new CarAdb.Job("install permission", command, "adb shell " + command,
+                                    () -> app.getPackageManager().canRequestPackageInstalls(), title,
+                                    language.text(Text.APK_INSTALLER_DONE_MAPS_CAN_INSTALL_UPDATES_NOW),
+                                    language.text(Text.APK_INSTALLER_MAPS_DOES_NOT_HAVE_THE_PERMISSION_YET),
+                                    language.text(Text.APK_INSTALLER_TO_RETRY_TAP_DOWNLOAD_AND_INSTALL)),
+                            null, attempt -> {
+                                // An earlier try may have left the command on the status line.
+                                if (attempt.done) listener.show("", false);
+                            }))
+                    .setNegativeButton(language.text(Text.COMMON_LATER), null)
+                    .show();
+            return true;
+        } catch (RuntimeException error) {
+            ReportLog.w(TAG, "install permission dialog not shown", error);
+            return false;
+        }
     }
 
     /** A reason for the log, and the dialog's text. */
