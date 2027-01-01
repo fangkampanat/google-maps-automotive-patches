@@ -390,7 +390,7 @@ public final class HudCluster {
             if (car != null && wanted && !clusterChosen(app).equals(OFF)) car.takesCalls(false);
             String view = active ? view(car) : OFF;
             boolean waits = hud(car, active && hud, view, current, now);
-            cluster(car, view, current, now);
+            waits |= cluster(car, view, current, now);
             clearing = clear(car, now);
             leaving = sizeBack(car, view);
             ticking = active;
@@ -428,9 +428,13 @@ public final class HudCluster {
                 waits = true;
             } else if (car.takesCalls(ofHud)) {
                 leftOn &= ~bit;
-                if (ofHud) car.stopHud();
-                else car.stopCluster(bit == CARD_BIT ? BydScreens.CARD : BydScreens.PICTURE);
-                if (!ofHud) sizeAt = SystemClock.elapsedRealtime();
+                if (ofHud) {
+                    car.stopHud();
+                    hudEndedAt = SystemClock.elapsedRealtime();
+                } else {
+                    car.stopCluster(bit == CARD_BIT ? BydScreens.CARD : BydScreens.PICTURE);
+                    sizeAt = SystemClock.elapsedRealtime();
+                }
                 ReportLog.i(TAG, (ofHud ? "head-up display" : "cluster") + " of an earlier run off, the car's answers: " + car.answers(ofHud));
             } else if (car.connecting(ofHud)) {
                 waits = true;
@@ -519,12 +523,17 @@ public final class HudCluster {
         return view.equals(SMALL) || view.equals(FULL);
     }
 
-    private static void cluster(BydScreens car, String view, Turn turn, long now) {
+    /** Whether it waits for the place's last change. */
+    private static boolean cluster(BydScreens car, String view, Turn turn, long now) {
         if (!view.equals(showing)) {
             leave(car);
-            if (view.equals(OFF) || car != null && (now - startedAt < CAR_START_MS || car.connecting(false))) return;
+            if (view.equals(OFF) || car != null && (now - startedAt < CAR_START_MS || car.connecting(false))) return false;
+            // A trip can be back right after Maps' start. What the last run left there as another source is taken off first
+            // (clear()), and the cluster drops a change that comes too soon after another.
+            int other = leftOn & ~notOpened & (isMap(view) ? CARD_BIT : MAP_BIT);
+            if (car != null && (other != 0 || sizeAt != 0 && SystemClock.elapsedRealtime() - sizeAt < SIZE_STEP_MS)) return true;
             // Maps is busy when guidance starts, and the map waits for the look at how the last run of Maps ended.
-            if (isMap(view) && (now - activeSince < MAP_DELAY_MS || !crashesChecked && now - startedAt < CRASH_CHECK_MS)) return;
+            if (isMap(view) && (now - activeSince < MAP_DELAY_MS || !crashesChecked && now - startedAt < CRASH_CHECK_MS)) return false;
             showing = view;
             windowLeft = null;
             if (isMap(view)) {
@@ -552,6 +561,7 @@ public final class HudCluster {
                 if (mapUpAt != 0) mapUpAt = now;
             }
         }
+        return false;
     }
 
     private static void leave(BydScreens car) {

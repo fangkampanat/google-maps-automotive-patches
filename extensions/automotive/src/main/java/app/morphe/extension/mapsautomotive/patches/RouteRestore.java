@@ -1,10 +1,12 @@
 package app.morphe.extension.mapsautomotive.patches;
 
+import android.content.Context;
 import android.os.SystemClock;
+import android.os.UserManager;
 
 /**
- * Why Maps does or does not take up the last trip as it starts, for the problem report (part of the core patch). Maps
- * decides that by itself and keeps the reason in memory only. Nothing is changed.
+ * Maps takes up the last trip as it starts, or not (part of the core patch). It decides that by itself and keeps the reason in
+ * memory only: here it goes to the problem report. Changed is only whom it turns away as a guest ({@link #isGuest}).
  */
 @SuppressWarnings("unused")
 public final class RouteRestore {
@@ -16,6 +18,18 @@ public final class RouteRestore {
     private static String steps = "";
 
     private RouteRestore() {
+    }
+
+    /**
+     * Injection point: whether the driver is a guest, who gets no trip back. Maps takes everyone for one who may not change
+     * the accounts. BYD's Android 11 (seen on a Sealion 7) bans that for user 0 too, the car's own user, who is never a guest.
+     */
+    public static boolean isGuest(Context context) {
+        UserManager users = (UserManager) context.getSystemService(Context.USER_SERVICE);
+        if (!users.hasUserRestriction(UserManager.DISALLOW_MODIFY_ACCOUNTS)) return false;
+        boolean guest = !users.isSystemUser();
+        ReportLog.i(TAG, "changing accounts is banned here; " + (guest ? "a guest" : "the car's own user, not a guest"));
+        return guest;
     }
 
     /** Injection point: Maps is at [step] of taking up the last trip. Some ends come without {@link #outcome}. */

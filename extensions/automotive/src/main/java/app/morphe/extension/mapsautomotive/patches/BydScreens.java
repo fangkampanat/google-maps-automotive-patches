@@ -85,6 +85,8 @@ final class BydScreens {
     /** What the cluster was asked for ({@link #CARD} or {@link #PICTURE}); 0 while its class takes no calls. */
     private int asked;
     private boolean cardFilled;
+    /** The place had the turn card's size before ours: left by Maps that was closed by force, or the driver's own. */
+    private boolean cardBefore;
     private int refocused;
     private long refocusedAt, reopenedAt;
     /**
@@ -518,6 +520,7 @@ final class BydScreens {
         asked = cluster.takesCalls() ? CARD : 0;
         cardFilled = false;
         if (asked == 0) return;
+        cardBefore = cluster.number("getInsNaviDisplayMode") == MODE_CARD;
         keepSize(MODE_CARD);
         boolean had = cluster.number("getFocusMapType") == CARD;
         cluster.call("requestMapFocus", CARD);
@@ -536,10 +539,11 @@ final class BydScreens {
         Object[] values = {CARD, icon, road, distance[0], distance[1], 0, "", "", trip[0], trip[1], timeLeft, "", arrival, "", "", ""};
         cluster.call("sendTbtSimpleNaviInfo", values);
         if (cardFilled) return;
-        // The card shows its first values only once its place was closed and opened again.
+        // The card shows its first values only once its place was closed and opened again. One that was open before ours is
+        // closed for longer: that is the cluster's first change here, and it drops a second one that comes too soon.
         cardFilled = true;
         cluster.call("setInsNaviDisplayMode", MODE_OTHER);
-        SystemClock.sleep(150);
+        SystemClock.sleep(cardBefore ? 1_000 : 150);
         cluster.call("setInsNaviDisplayMode", MODE_CARD);
         cluster.call("sendNaviPresentationState", CARD, 7);
         cluster.call("sendTbtSimpleNaviInfo", values);
