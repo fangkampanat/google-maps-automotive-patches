@@ -1,6 +1,7 @@
 package app.morphe.extension.mapsautomotive.patches;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -21,6 +22,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentSkipListMap;
@@ -44,7 +46,10 @@ import dalvik.system.PathClassLoader;
 final class BydScreens {
     static final int PICTURE = 1, CARD = 3;
     static final int UNKNOWN = -999;
-    /** What the cluster shows where navigation goes: another card the driver chose, the turn card, a small or full picture. */
+    /**
+     * What the cluster shows where navigation goes: another card the driver chose, the turn card, a small or full picture. The
+     * same numbers are the driver's own setting for the car's navigation there: off, simple, small, full.
+     */
     static final int MODE_OTHER = 1, MODE_CARD = 2, MODE_SMALL = 3, MODE_FULL = 4;
 
     private static final String TAG = HudCluster.TAG;
@@ -82,6 +87,14 @@ final class BydScreens {
     private boolean cardFilled;
     private int refocused;
     private long refocusedAt, reopenedAt;
+    /**
+     * The size of the place that the driver had before ours, 0 when nothing is to be put back; what was asked for last, 0
+     * before; and the steps until the driver's is back ({@link #sizeBack}).
+     */
+    private volatile int ownSize, leftSize, stepsBack;
+    /** Our place was closed, and what it had shown. */
+    private boolean ended;
+    private int endedSource;
 
     BydScreens(Context context) {
         this.context = context.getApplicationContext();
@@ -505,6 +518,7 @@ final class BydScreens {
         asked = cluster.takesCalls() ? CARD : 0;
         cardFilled = false;
         if (asked == 0) return;
+        keepSize(MODE_CARD);
         boolean had = cluster.number("getFocusMapType") == CARD;
         cluster.call("requestMapFocus", CARD);
         cluster.call("setInsNaviDisplayMode", MODE_CARD);
@@ -534,6 +548,7 @@ final class BydScreens {
     void startPicture(boolean small) {
         asked = cluster.takesCalls() ? PICTURE : 0;
         if (asked == 0) return;
+        keepSize(small ? MODE_SMALL : MODE_FULL);
         cluster.call("requestMapFocus", PICTURE);
         cluster.call("setInsNaviDisplayMode", small ? MODE_SMALL : MODE_FULL);
         cluster.call("sendNaviState", PICTURE, 1);
@@ -584,37 +599,154 @@ final class BydScreens {
         return true;
     }
 
-    /** Gives the cluster's place back; [source] is {@link #CARD} or {@link #PICTURE}. */
+    // The place's size is the driver's own setting for the cluster's navigation: off, simple, small or full. Ours takes its
+    // place for a trip, so the driver's is kept before that, also for the next start of Maps, and put back at the end. One that
+    // is picked during the trip stays. The cluster draws its own navigation again only for a size that changes, and needs about
+    // a second between two changes (public code for the Sealion 7; an owner's tries fit it): see sizeBack.
+
+    private void keepSize(int ours) {
+        int size = cluster.number("getInsNaviDisplayMode");
+        // What an earlier end still had to put back counts, unless the driver picked a size since.
+        if (ownSize == 0 || isSize(size) && size != leftSize) ownSize = isSize(size) ? size : MODE_OTHER;
+        leftSize = ours;
+        stepsBack = 0;
+        ended = false;
+        saveSize();
+        ReportLog.i(TAG, "cluster size before ours: " + size + ", source " + cluster.number("getFocusMapType") + ", to be put back: " + ownSize);
+    }
+
+    private static boolean isSize(int size) {
+        return size >= MODE_OTHER && size <= MODE_FULL;
+    }
+
+    private void saveSize() {
+        SharedPreferences preferences = HudCluster.preferences(context);
+        String kept = ownSize == 0 ? null : ownSize + ":" + leftSize;
+        if (Objects.equals(kept, preferences.getString(HudCluster.KEY_SIZE, null))) return;
+        if (kept == null) preferences.edit().remove(HudCluster.KEY_SIZE).commit();
+        else preferences.edit().putString(HudCluster.KEY_SIZE, kept).commit();
+    }
+
+    /**
+     * What an earlier run of Maps had to put back. [open]: it also left the place open, and {@link #stopCluster} comes first.
+     * Whether the size alone is left to do.
+     */
+    boolean readSize(boolean open) {
+        String kept = HudCluster.preferences(context).getString(HudCluster.KEY_SIZE, null);
+        if (kept == null) return false;
+        if (kept.matches("[1-4]:[0-4]") && (cardReady || pictureReady)) {
+            ownSize = kept.charAt(0) - '0';
+            leftSize = kept.charAt(2) - '0';
+            if (open) return false;
+            ended = true;
+            stepsBack = ownSize == MODE_OTHER && leftSize <= MODE_OTHER ? 2 : ownSize == leftSize ? 0 : 1;
+        }
+        if (stepsBack == 0) ownSize = 0;
+        saveSize();
+        return stepsBack > 0;
+    }
+
+    /** The next start of Maps does not find the size noted: while the class opens for it, should that end Maps. */
+    void hideSize() {
+        SharedPreferences preferences = HudCluster.preferences(context);
+        if (preferences.contains(HudCluster.KEY_SIZE)) preferences.edit().remove(HudCluster.KEY_SIZE).commit();
+    }
+
+    /** The class did not open: the next start of Maps puts the size back. */
+    void leaveSize() {
+        stepsBack = 0;
+        saveSize();
+    }
+
+    /**
+     * Gives the cluster's place back and closes it; [source] is {@link #CARD} or {@link #PICTURE}. The driver's size comes
+     * after it ({@link #sizeWaits}). Said twice for one end, the second changes nothing of that.
+     */
     void stopCluster(int source) {
         asked = 0;
         if (cluster == null) return;
+        if (!ended) {
+            int size = cluster.number("getInsNaviDisplayMode");
+            boolean ours = leftSize == 0 || size == leftSize || !isSize(size);
+            if (!ours) ownSize = size;
+            else if (ownSize == 0) ownSize = MODE_OTHER;
+            // Off is also what it reads while the driver looks at another page: that page stays, and has drawn since.
+            stepsBack = ownSize != MODE_OTHER ? 1 : ours && source == PICTURE ? 2 : 0;
+            ended = true;
+            endedSource = source;
+            ReportLog.i(TAG, "cluster size at the end: " + size + ", to be put back: " + ownSize);
+        }
+        // Maps may end at any of these calls: until the next note, whatever the place reads is ours.
+        leftSize = 0;
+        saveSize();
+        close(source);
+        cluster.call("setInsNaviDisplayMode", MODE_OTHER);
+        leftSize = MODE_OTHER;
+        if (stepsBack == 0) ownSize = 0;
+        saveSize();
+        SystemClock.sleep(150);
+        lastMode = cluster.number("getInsNaviDisplayMode");
+        if (lastMode <= MODE_OTHER) return;
+        close(source);
+        cluster.call("setInsNaviDisplayMode", MODE_OTHER);
+        lastMode = cluster.number("getInsNaviDisplayMode");
+    }
+
+    private void close(int source) {
         cluster.call("sendNaviPresentationState", source, 1);
         cluster.call("sendAutoNaviStatus", 4);
         cluster.call("sendDestinationSetStatus", 1);
         cluster.call("sendNaviState", source, 2);
         cluster.call("abandonMapFocus", source);
-        cluster.call("setInsNaviDisplayMode", MODE_OTHER);
-        SystemClock.sleep(150);
-        lastMode = cluster.number("getInsNaviDisplayMode");
-        if (lastMode <= MODE_OTHER) return;
-        cluster.call("sendNaviPresentationState", source, 1);
-        cluster.call("sendNaviState", source, 2);
-        cluster.call("abandonMapFocus", source);
-        cluster.call("setInsNaviDisplayMode", MODE_OTHER);
-        lastMode = cluster.number("getInsNaviDisplayMode");
+    }
+
+    /** {@link #stopCluster} once more, for a window that went only after it. */
+    void stopClusterAgain() {
+        if (cluster != null && !pickedSince()) stopCluster(endedSource);
+    }
+
+    /** The driver's size is not back yet. */
+    boolean sizeWaits() {
+        return stepsBack > 0;
+    }
+
+    /** What was asked for last shows a map, the car's own. */
+    boolean sizeShowsMap() {
+        return leftSize == MODE_SMALL || leftSize == MODE_FULL;
     }
 
     /**
-     * Gives the picture's place back once more, a moment after {@link #stopCluster}. Not when the place is open for another
-     * source by now: that is another app's.
+     * The next step to the driver's size; the caller leaves a second between them. Where that is off, which the place reads
+     * already, it goes through small: the cluster's area stayed empty without a change. Whether another step follows.
      */
-    void stopPictureAgain() {
-        if (cluster == null) return;
-        int mode = cluster.number("getInsNaviDisplayMode"), focus = cluster.number("getFocusMapType");
-        boolean theirs = mode > MODE_OTHER && focus > 0 && focus != PICTURE;
-        if (!theirs) stopCluster(PICTURE);
-        ReportLog.i(TAG, "cluster off, a moment later: place " + mode + ", source " + focus
-                + (theirs ? ", another app's, not told again" : "; told again, place " + lastMode));
+    boolean sizeBack() {
+        if (cluster == null || stepsBack == 0 || pickedSince()) return false;
+        int next = stepsBack == 2 ? MODE_SMALL : ownSize, before = leftSize;
+        stepsBack--;
+        leftSize = next;
+        if (stepsBack == 0) ownSize = 0;
+        // Before the call: a size that Maps did not live to note would pass for the driver's.
+        if (stepsBack > 0) saveSize();
+        cluster.call("setInsNaviDisplayMode", next);
+        if (stepsBack == 0) saveSize();
+        SystemClock.sleep(150);
+        lastMode = cluster.number("getInsNaviDisplayMode");
+        ReportLog.i(TAG, "cluster size " + before + " -> " + next + (stepsBack > 0 ? ", for a moment" : ", the driver's") + "; reads " + lastMode
+                + ", source " + cluster.number("getFocusMapType"));
+        return stepsBack > 0;
+    }
+
+    // The driver or another app picked another size since our last step: it stays. The source alone says nothing: the car's own
+    // map may have one while it shows for a moment.
+    private boolean pickedSince() {
+        int size = cluster.number("getInsNaviDisplayMode");
+        if (!isSize(size) || size == leftSize) return false;
+        ReportLog.i(TAG, "cluster size " + size + " picked since, source " + cluster.number("getFocusMapType") + ": stays; ours was " + leftSize);
+        lastMode = size;
+        stepsBack = 0;
+        ownSize = 0;
+        saveSize();
+        return true;
     }
 
     /** The last answer to each call, for the log. */
@@ -649,6 +781,7 @@ final class BydScreens {
                 .put("cluster", cluster == null ? "no class" : cluster.report())
                 .put("framework_files", names)
                 .put("place", lastMode == UNKNOWN ? JSONObject.NULL : lastMode)
-                .put("source", lastFocus == UNKNOWN ? JSONObject.NULL : lastFocus);
+                .put("source", lastFocus == UNKNOWN ? JSONObject.NULL : lastFocus)
+                .put("size_to_put_back", ownSize == 0 ? JSONObject.NULL : ownSize);
     }
 }
