@@ -4301,7 +4301,7 @@ public final class BydBatteryPatch {
     }
 
     // Without a log line, for the crash handler. Null when unreadable or empty.
-    private static String quietProperty(String name) {
+    static String quietProperty(String name) {
         try {
             String value = (String) Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, name);
             return value == null || value.isEmpty() ? null : value;

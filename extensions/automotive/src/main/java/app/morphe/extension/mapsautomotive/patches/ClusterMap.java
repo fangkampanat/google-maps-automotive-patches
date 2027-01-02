@@ -56,7 +56,7 @@ public final class ClusterMap {
     private static final String VISIBLE = "android.car:activityState.visible", UNOBSCURED = "android.car:activityState.unobscured";
     /** What the cluster leaves uncovered, in parts of the display: left, top, right, bottom. First values, for the reports. */
     private static final float[] SMALL_AREA = {0.715f, 0.28f, 0.955f, 0.78f}, FULL_AREA = {0.03f, 0.16f, 0.97f, 0.94f};
-    private static final long DISPLAY_WAIT_MS = 2_000, DISPLAY_LOOK_MS = 250;
+    private static final long DISPLAY_WAIT_MS = 2_000, DISPLAY_LOOK_MS = 250, DRAW_WAIT_MS = 3_000;
     private static final String WINDOW_NAME = "Maps Car cluster map";
     /** Android's window type for a display made for presentations: needs no permission there. Not in the public API. */
     private static final int TYPE_PRESENTATION = WindowManager.LayoutParams.FIRST_SYSTEM_WINDOW + 37;
@@ -69,6 +69,9 @@ public final class ClusterMap {
     /** Told on the main thread: the map shows, did not open, or went away without {@link #close}. */
     interface Listener {
         void opened();
+
+        /** After {@link #opened}: the window's first frame is on its way to the display; the map in it can come after. */
+        void drawn();
 
         void failed(String why);
 
@@ -230,6 +233,7 @@ public final class ClusterMap {
                     + ((WindowManager.LayoutParams) holder.getLayoutParams()).type + ", " + (SystemClock.elapsedRealtime() - from) + " ms";
             ReportLog.i(TAG, "map opened: " + last);
             told.opened();
+            watchDrawing(holder, told);
         } catch (Throwable error) {
             failures++;
             String why = step + ": " + BydEnergyReader.describe(error);
@@ -237,6 +241,25 @@ public final class ClusterMap {
             closeNow("not opened");
             last = "failed at " + why;
             told.failed(why);
+        }
+    }
+
+    // Nothing here may end the map.
+    private static void watchDrawing(View holder, Listener told) {
+        long from = SystemClock.elapsedRealtime();
+        boolean[] drawn = new boolean[1];
+        try {
+            holder.getViewTreeObserver().registerFrameCommitCallback(() -> main.post(() -> {
+                drawn[0] = true;
+                if (listener != told) return;
+                ReportLog.i(TAG, "map window's first frame after " + (SystemClock.elapsedRealtime() - from) + " ms");
+                told.drawn();
+            }));
+            main.postDelayed(() -> {
+                if (!drawn[0] && listener == told) ReportLog.w(TAG, "map open for " + DRAW_WAIT_MS + " ms, no frame of its window yet");
+            }, DRAW_WAIT_MS);
+        } catch (RuntimeException error) {
+            ReportLog.w(TAG, "map window's frames not watched", error);
         }
     }
 

@@ -45,6 +45,10 @@ import dalvik.system.PathClassLoader;
  */
 final class BydScreens {
     static final int PICTURE = 1, CARD = 3;
+    /** The car's numbers for whose map the cluster has: 1 is its own too, 2 CarPlay's, and Android Auto's is the turn card's. */
+    private static final int ANDROID_AUTO = CARD;
+    /** "1" while a phone is connected with Android Auto, as public code for the Sealion 7 reads it. */
+    private static final String ANDROID_AUTO_PHONE = "sys.androidauto.connect";
     static final int UNKNOWN = -999;
     /**
      * What the cluster shows where navigation goes: another card the driver chose, the turn card, a small or full picture. The
@@ -94,6 +98,10 @@ final class BydScreens {
      * before; and the steps until the driver's is back ({@link #sizeBack}).
      */
     private volatile int ownSize, leftSize, stepsBack;
+    /** What is left to try against Android Auto's map after our end: 2 nothing tried yet, 0 done; and how often it was there. */
+    private volatile int freeSteps, freed;
+    /** It came with the driver's size too, and that was answered once. */
+    private boolean freedAgain;
     /** Our place was closed, and what it had shown. */
     private boolean ended;
     private int endedSource;
@@ -565,6 +573,24 @@ final class BydScreens {
     }
 
     /**
+     * The picture is announced before its window is there, and some trips of a Sealion 7 began with an empty cluster. Once it is
+     * drawn the car is told again, unless the driver looks at another card. Whether it was.
+     */
+    boolean pictureDrawn(boolean small) {
+        if (asked != PICTURE) return false;
+        int mode = cluster.number("getInsNaviDisplayMode");
+        if (mode != MODE_SMALL && mode != MODE_FULL) return false;
+        cluster.call("sendNaviState", PICTURE, 1);
+        cluster.call("sendNaviPresentationState", PICTURE, small ? 5 : 6);
+        return true;
+    }
+
+    /** What the cluster's place reads now, for the log. */
+    String place() {
+        return cluster == null ? "no class" : "size " + cluster.number("getInsNaviDisplayMode") + ", source " + cluster.number("getFocusMapType");
+    }
+
+    /**
      * About once a second while a picture is up. A card that the driver chose instead stays; a place that closed by itself
      * is opened again, and another app's claim is answered three times at most. Whether the car was told of the picture again.
      */
@@ -613,8 +639,8 @@ final class BydScreens {
         // What an earlier end still had to put back counts, unless the driver picked a size since.
         if (ownSize == 0 || isSize(size) && size != leftSize) ownSize = isSize(size) ? size : MODE_OTHER;
         leftSize = ours;
-        stepsBack = 0;
-        ended = false;
+        stepsBack = freeSteps = 0;
+        ended = freedAgain = false;
         saveSize();
         ReportLog.i(TAG, "cluster size before ours: " + size + ", source " + cluster.number("getFocusMapType") + ", to be put back: " + ownSize);
     }
@@ -643,7 +669,9 @@ final class BydScreens {
             leftSize = kept.charAt(2) - '0';
             if (open) return false;
             ended = true;
-            stepsBack = ownSize == MODE_OTHER && leftSize <= MODE_OTHER ? 2 : ownSize == leftSize ? 0 : 1;
+            // The same size twice: it was back, and was to come once more for Android Auto's map.
+            stepsBack = ownSize == MODE_OTHER && leftSize <= MODE_OTHER || ownSize == leftSize ? 2 : 1;
+            freeSteps = 2;
         }
         if (stepsBack == 0) ownSize = 0;
         saveSize();
@@ -658,7 +686,7 @@ final class BydScreens {
 
     /** The class did not open: the next start of Maps puts the size back. */
     void leaveSize() {
-        stepsBack = 0;
+        stepsBack = freeSteps = 0;
         saveSize();
     }
 
@@ -669,6 +697,7 @@ final class BydScreens {
     void stopCluster(int source) {
         asked = 0;
         if (cluster == null) return;
+        freeSteps = 2;
         if (!ended) {
             int size = cluster.number("getInsNaviDisplayMode");
             boolean ours = leftSize == 0 || size == leftSize || !isSize(size);
@@ -677,6 +706,7 @@ final class BydScreens {
             // Off is also what it reads while the driver looks at another page: that page stays, and has drawn since.
             stepsBack = ownSize != MODE_OTHER ? 1 : ours && source == PICTURE ? 2 : 0;
             ended = true;
+            freedAgain = false;
             endedSource = source;
             ReportLog.i(TAG, "cluster size at the end: " + size + ", to be put back: " + ownSize);
         }
@@ -709,9 +739,49 @@ final class BydScreens {
         if (cluster != null && !pickedSince()) stopCluster(endedSource);
     }
 
-    /** The driver's size is not back yet. */
+    /** The source was not looked at yet after our end, or the driver's size is not back. */
     boolean sizeWaits() {
-        return stepsBack > 0;
+        return freeSteps > 0 || stepsBack > 0;
+    }
+
+    /**
+     * About a second after our place was closed, before the driver's size. On a Sealion 7 the car's own Android Auto app could
+     * have the cluster then, with no phone and no picture, and the car's own map stayed away until BYD's navigation guided
+     * once. Its map is closed as ours is, with the turn card's number; if it is still there a second later, the cluster is
+     * asked for with the number of the car's own map. One of a connected phone stays. Whether the car was told something: the
+     * next change waits a second.
+     */
+    boolean freeSource() {
+        if (cluster == null || freeSteps == 0) return false;
+        int source = cluster.number("getFocusMapType");
+        boolean first = freeSteps == 2;
+        if (!androidAutoHas(source)) {
+            freeSteps = 0;
+            ReportLog.i(TAG, "cluster source " + (first ? "after our end: " : "now: ") + source + ", Android Auto's phone: " + phone());
+            return false;
+        }
+        freeSteps--;
+        // For an earlier run of Maps the note was taken away while the class opened.
+        if (stepsBack > 0) saveSize();
+        if (first) {
+            freed++;
+            close(ANDROID_AUTO);
+        } else {
+            cluster.call("requestMapFocus", PICTURE);
+        }
+        SystemClock.sleep(150);
+        ReportLog.i(TAG, "cluster source " + source + ", Android Auto's: " + (first ? "closed" : "asked for the car's own map") + ", its phone: " + phone()
+                + "; reads " + cluster.number("getFocusMapType"));
+        return true;
+    }
+
+    private static boolean androidAutoHas(int source) {
+        return source == ANDROID_AUTO && !phone().equals("1");
+    }
+
+    private static String phone() {
+        String value = BydBatteryPatch.quietProperty(ANDROID_AUTO_PHONE);
+        return value == null ? "not known" : value.equals("0") || value.equals("1") ? value : "other";
     }
 
     /** What was asked for last shows a map, the car's own. */
@@ -721,11 +791,13 @@ final class BydScreens {
 
     /**
      * The next step to the driver's size; the caller leaves a second between them. Where that is off, which the place reads
-     * already, it goes through small: the cluster's area stayed empty without a change. Whether another step follows.
+     * already, it goes through small: the cluster's area stayed empty without a change. If Android Auto's map came with it
+     * all the same, the cluster is asked for with the number of the car's own map, which took it from there during a trip, and
+     * a size that shows something comes once more, through off. Whether another step follows.
      */
     boolean sizeBack() {
         if (cluster == null || stepsBack == 0 || pickedSince()) return false;
-        int next = stepsBack == 2 ? MODE_SMALL : ownSize, before = leftSize;
+        int own = ownSize, next = stepsBack == 1 ? own : own == MODE_OTHER ? MODE_SMALL : MODE_OTHER, before = leftSize;
         stepsBack--;
         leftSize = next;
         if (stepsBack == 0) ownSize = 0;
@@ -735,9 +807,20 @@ final class BydScreens {
         if (stepsBack == 0) saveSize();
         SystemClock.sleep(150);
         lastMode = cluster.number("getInsNaviDisplayMode");
+        int source = cluster.number("getFocusMapType");
         ReportLog.i(TAG, "cluster size " + before + " -> " + next + (stepsBack > 0 ? ", for a moment" : ", the driver's") + "; reads " + lastMode
-                + ", source " + cluster.number("getFocusMapType"));
-        return stepsBack > 0;
+                + ", source " + source);
+        if (stepsBack == 0 && !freedAgain && androidAutoHas(source)) {
+            freedAgain = true;
+            freed++;
+            freeSteps = 1;
+            if (own != MODE_OTHER) {
+                ownSize = own;
+                stepsBack = 2;
+                saveSize();
+            }
+        }
+        return sizeWaits();
     }
 
     // The driver or another app picked another size since our last step: it stays. The source alone says nothing: the car's own
@@ -786,6 +869,8 @@ final class BydScreens {
                 .put("framework_files", names)
                 .put("place", lastMode == UNKNOWN ? JSONObject.NULL : lastMode)
                 .put("source", lastFocus == UNKNOWN ? JSONObject.NULL : lastFocus)
-                .put("size_to_put_back", ownSize == 0 ? JSONObject.NULL : ownSize);
+                .put("size_to_put_back", ownSize == 0 ? JSONObject.NULL : ownSize)
+                .put("android_auto_closed", freed)
+                .put("android_auto_phone", phone());
     }
 }

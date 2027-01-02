@@ -96,6 +96,8 @@ public final class HudCluster {
      * when it went, which is waited for so long at most. And from there to each step of the place's size.
      */
     private static final long GONE_MS = 100, GONE_WAIT_MS = 1_500, GONE_LATE_MS = 15_000, SIZE_STEP_MS = 1_000;
+    /** So long after the last step the cluster's place is read once more, for the log. */
+    private static final long LAST_LOOK_MS = 5_000;
     private static final int CARD_LETTERS = 13, MAP_REOPENS = 3, PICTURES = 16;
 
     /** Null in other processes and on other cars. */
@@ -126,6 +128,8 @@ public final class HudCluster {
     private static int hudRestarts;
     /** When the cluster's place was closed or its size changed after that; and a window of the map that was still there then. */
     private static long sizeAt;
+    /** When the cluster's place was opened for the map. */
+    private static long placeAt;
     /** An earlier run of Maps left the driver's size to be put back, and the car's class did not take a call for it yet. */
     private static boolean sizeOfEarlierRun;
     private static CountDownLatch windowLeft;
@@ -541,6 +545,7 @@ public final class HudCluster {
                     leftOn(MAP_BIT, true);
                     car.startPicture(view.equals(SMALL));
                     pictureAt = now;
+                    placeAt = SystemClock.elapsedRealtime();
                 }
                 mapOpened = true;
                 preferences(app).edit().putLong(KEY_MAP_SINCE, System.currentTimeMillis()).remove(KEY_MAP_UNTIL).commit();
@@ -550,7 +555,7 @@ public final class HudCluster {
                 car.startCard();
                 cardSent = null;
             }
-            ReportLog.i(TAG, "cluster: " + view);
+            ReportLog.i(TAG, "cluster: " + view + (car == null ? "" : "; " + car.place()));
         }
         if (view.equals(CARD)) {
             card(car, turn, now);
@@ -582,7 +587,7 @@ public final class HudCluster {
             car.stopCluster(map ? BydScreens.PICTURE : BydScreens.CARD);
             sizeAt = SystemClock.elapsedRealtime();
             leftOn(map ? MAP_BIT : CARD_BIT, false);
-            stopped("cluster off" + window + ", the car's answers: " + car.answers(false));
+            stopped("cluster off" + window + "; " + car.place() + ", the car's answers: " + car.answers(false));
         } else {
             stopped("cluster off" + window);
         }
@@ -606,8 +611,9 @@ public final class HudCluster {
         return ", its window gone after " + waited + " ms";
     }
 
-    // After the cluster's place was closed: the car is told again when the window went only after that, and the driver's size
-    // comes back, a step a second. Something new to show stops that; what is left of it comes at its end. Whether it waits.
+    // After the cluster's place was closed: the car is told again when the window went only after that, Android Auto's map is
+    // taken off if it came there instead, and the driver's size comes back, a step a second. Something new to show stops that; what
+    // is left of it comes at its end. Whether it waits.
     private static boolean sizeBack(BydScreens car, String view) {
         if (car == null || !showing.equals(OFF) || !view.equals(OFF)) return false;
         long now = SystemClock.elapsedRealtime();
@@ -629,10 +635,21 @@ public final class HudCluster {
             return waits;
         }
         sizeOfEarlierRun = false;
-        boolean more = car.sizeBack();
-        sizeAt = SystemClock.elapsedRealtime();
-        // The car's own map may clear the head-up display as ours does.
-        if (hudRunning && car.sizeShowsMap()) pictureAt = sizeAt;
+        boolean more = car.freeSource();
+        if (more) {
+            sizeAt = SystemClock.elapsedRealtime();
+        } else if (car.sizeWaits()) {
+            more = car.sizeBack();
+            sizeAt = SystemClock.elapsedRealtime();
+            // The car's own map may clear the head-up display as ours does.
+            if (hudRunning && car.sizeShowsMap()) pictureAt = sizeAt;
+        }
+        if (!car.sizeWaits()) {
+            long done = sizeAt;
+            post(() -> {
+                if (sizeAt == done && showing.equals(OFF)) ReportLog.i(TAG, "cluster later: " + car.place());
+            }, LAST_LOOK_MS);
+        }
         return more;
     }
 
@@ -651,6 +668,12 @@ public final class HudCluster {
                 ReportBuilder.saveSnapshot(app, true);
             }
 
+            // Not sooner than a second after the cluster's place changed: what comes too soon after a change can be lost there.
+            @Override
+            public void drawn() {
+                post(() -> post(() -> tellAgain(view), Math.max(0, placeAt + SIZE_STEP_MS - SystemClock.elapsedRealtime())), 0);
+            }
+
             @Override
             public void failed(String why) {
                 post(() -> noMap(view, why), 0);
@@ -666,6 +689,14 @@ public final class HudCluster {
                 }, REOPEN_MS);
             }
         });
+    }
+
+    private static void tellAgain(String view) {
+        BydScreens car = screens;
+        if (!view.equals(showing) || mapUpAt == 0 || car == null || !car.picture()) return;
+        boolean told = car.pictureDrawn(view.equals(SMALL));
+        if (told) mapUpAt = pictureAt = SystemClock.elapsedRealtime();
+        ReportLog.i(TAG, "map drawn: " + (told ? "the car was told again; " : "the car was not told again; ") + car.place());
     }
 
     private static void noMap(String view, String why) {
